@@ -1,0 +1,41 @@
+# Concertina Android
+
+Native Kotlin/Compose UI, Canvas terminal rendering and Android input/lifecycle
+integration for the unofficial Concertina client. Open this directory in Android
+Studio. Gradle builds the Rust workspace in `../core/` automatically.
+
+See [root README](../README.md) and [BUILDING.md](../BUILDING.md) for complete
+toolchain requirements, reproducible commands and licensing.
+
+From the repository root, use `task dev`, `task test` and `task lint`. Build a
+signed ARM64 APK at `android/dist/concertina-release-<sha>.apk` with `task release:local`.
+Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`.
+
+## Usage
+
+- Add an authenticated HTTPS or SSH endpoint under **⋮ → Servers**. Concertina
+  can keep several servers connected at once. [Connection setup](../docs/connections.md)
+- Tap the four-window button to browse sessions across connected servers. Scroll down through tabs and swipe across a tab’s row to see its panes. Search in place by session, tab, pane, program or directory.
+- Tap a thumbnail to open its terminal. Swipe horizontally in the terminal to switch between visible panes in that tab. The four-window button and Android Back return to the browser.
+- Use a tab or pane’s menu to rename, reorder or close it. Pane menus also offer splitting and the available float, minimize and dock actions. Supported servers offer Undo after closing a pane or tab.
+- Opening a live pane requests control and the phone’s grid size. The terminal menu offers Take control and Release control. Browsing thumbnails uses read-only snapshots.
+- The terminal streams snapshot plus incremental VT, with real Ghostty
+  scrollback, copy selection, OSC 8/printed links, Nerd Fonts and mouse-aware
+  full-screen scrolling. Shared PTY dimensions affect other attached clients.
+- Typing uses Rex’s ordered key-event stream with up to eight requests in flight.
+  Delayed acknowledgments no longer stop terminal output or rendering. Adjacent
+  queued plain text can be combined without delaying the first keystroke.
+- The one-row keyboard dock offers modifiers, a hold-and-slide arrow joystick, a dedicated Enter key,
+  hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12.
+- In **Preferences → Display → Appearance**, choose a light and a dark theme independently. Both default to **System**, which uses Android’s dynamic colors on Android 12 and later and standard Material colors on earlier versions. The terminal uses Graphite’s dark ANSI colors and Folio’s light ANSI colors. Appearance follows the device by default.
+- Reconnect notices expose input-paused state and Retry now. Network changes
+  trigger a retry. Check the pane before resending input whose delivery is uncertain.
+
+See [protocol details](PROTOCOL.md) and [device testing](TESTING.md). Bundled third-party notices are in `app/src/main/assets/licenses/`. [Project license](../LICENSE) · [Third-party notices](../THIRD_PARTY_NOTICES.md)
+
+## File and image uploads
+
+Use **⋮ → Attach file** to upload a file or **⋮ → Image** to pick a photo. You
+can also paste an image from the clipboard or a supported keyboard. Uploads use
+the connected Rex server and require Rex API revision 11 or newer. Rex inserts
+the uploaded path into the pane where you started the upload. [Upload validation](../BUILDING.md#native-upload-checks)

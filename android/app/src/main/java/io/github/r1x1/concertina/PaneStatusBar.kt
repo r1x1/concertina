@@ -1,0 +1,419 @@
+package io.github.r1x1.concertina
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+internal data class PaneSibling(
+    val id: String,
+    val title: String,
+    val program: ProgramIdentity,
+    val status: PaneTileStatus? = null,
+)
+
+internal enum class PaneStatusTone { NEUTRAL, ACTIVE, POSITIVE, WARNING, DANGER }
+
+internal data class PaneStatusModel(
+    val statusLabel: String = "",
+    val statusTone: PaneStatusTone = PaneStatusTone.NEUTRAL,
+    val pulsing: Boolean = false,
+    val spinning: Boolean = false,
+    val progress: Int? = null,
+    val contextLabel: String = "",
+    val contextMono: Boolean = false,
+) {
+    val hasSecondaryLine: Boolean get() = statusLabel.isNotBlank() || contextLabel.isNotBlank()
+}
+
+/** Keeps the tail folder visible when a pane's working directory is deeply nested. */
+internal fun formatCompactPath(raw: String, maxChars: Int = 28): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val normalized = when {
+        trimmed == "/" || trimmed == "~" || trimmed == "~/" -> trimmed
+        else -> trimmed.trimEnd('/')
+    }
+    if (normalized.length <= maxChars) return normalized
+    val prefix = when {
+        normalized.startsWith("~/") -> "~/"
+        normalized.startsWith("/") -> "/"
+        else -> ""
+    }
+    val body = normalized.removePrefix(prefix)
+    val segments = body.split('/').filter { it.isNotEmpty() }
+    if (segments.size >= 2) {
+        val tailTwo = "${prefix}…/${segments[segments.size - 2]}/${segments.last()}"
+        if (tailTwo.length <= maxChars) return tailTwo
+        val tailOne = "${prefix}…/${segments.last()}"
+        if (tailOne.length <= maxChars) return tailOne
+        return tailOne
+    }
+    return "…${normalized.takeLast((maxChars - 1).coerceAtLeast(1))}"
+}
+
+internal fun resolvePaneStatusModel(
+    phase: String,
+    networkAvailable: Boolean?,
+    ready: Boolean,
+    controlled: Boolean,
+    paneStatus: PaneTileStatus?,
+    directory: String,
+    sessionLabel: String,
+    title: String,
+): PaneStatusModel {
+    val compactDir = formatCompactPath(directory)
+    val contextLabel = when {
+        compactDir.isNotBlank() -> compactDir
+        sessionLabel.isNotBlank() && !sessionLabel.equals(title, ignoreCase = true) -> sessionLabel
+        phase == "preview" && !title.equals("Preview", ignoreCase = true) -> "Preview"
+        else -> ""
+    }
+    val contextMono = compactDir.isNotBlank()
+
+    if (phase == "error") {
+        val offline = networkAvailable == false
+        return PaneStatusModel(
+            statusLabel = if (offline) "Offline" else "Connection error",
+            statusTone = if (offline) PaneStatusTone.WARNING else PaneStatusTone.DANGER,
+            contextLabel = contextLabel,
+            contextMono = contextMono,
+        )
+    }
+    if (phase == "connecting" || phase == "reconnecting") {
+        val offline = networkAvailable == false
+        return PaneStatusModel(
+            statusLabel = when {
+                offline -> "Offline"
+                phase == "connecting" -> "Connecting…"
+                else -> "Reconnecting"
+            },
+            statusTone = if (offline) PaneStatusTone.WARNING else PaneStatusTone.ACTIVE,
+            spinning = !offline,
+            contextLabel = contextLabel,
+            contextMono = contextMono,
+        )
+    }
+
+    val state = paneStatus?.state
+    if (paneStatus != null && ((state != null && state != ActivityState.IDLE) || paneStatus.busy)) {
+        val tone = when {
+            paneStatus.terminalProgress?.state == "error" || state == ActivityState.ERROR -> PaneStatusTone.DANGER
+            paneStatus.terminalProgress?.state == "pause" || state == ActivityState.BLOCKED -> PaneStatusTone.WARNING
+            state == ActivityState.DONE -> PaneStatusTone.POSITIVE
+            else -> PaneStatusTone.ACTIVE
+        }
+        val label = paneStatus.label.ifBlank {
+            if (paneStatus.busy) "Working" else state?.label.orEmpty()
+        }
+        return PaneStatusModel(
+            statusLabel = label,
+            statusTone = tone,
+            pulsing = tone == PaneStatusTone.ACTIVE && paneStatus.busy && paneStatus.progress == null,
+            progress = paneStatus.progress,
+            contextLabel = contextLabel,
+            contextMono = contextMono,
+        )
+    }
+
+    if (ready && !controlled) {
+        return PaneStatusModel(
+            statusLabel = "Read-only",
+            statusTone = PaneStatusTone.NEUTRAL,
+            contextLabel = contextLabel,
+            contextMono = contextMono,
+        )
+    }
+
+    return PaneStatusModel(
+        contextLabel = contextLabel,
+        contextMono = contextMono,
+    )
+}
+
+@Composable private fun paneToneColor(tone: PaneStatusTone): Color {
+    val colors = MaterialTheme.colorScheme
+    val palette = LocalTerminalPalette.current
+    return when (tone) {
+        PaneStatusTone.DANGER -> colors.error
+        PaneStatusTone.WARNING -> Color(palette.ansi[3])
+        PaneStatusTone.POSITIVE -> Color(palette.ansi[2])
+        PaneStatusTone.ACTIVE -> palette.workingColor
+        PaneStatusTone.NEUTRAL -> colors.onSurfaceVariant
+    }
+}
+
+@Composable internal fun PaneStatusBar(
+    title: String,
+    program: ProgramIdentity,
+    status: PaneTileStatus?,
+    phase: String,
+    networkAvailable: Boolean?,
+    ready: Boolean,
+    controlled: Boolean,
+    directory: String = "",
+    sessionLabel: String = "",
+    siblings: List<PaneSibling> = emptyList(),
+    selectedId: String = "",
+    onBrowser: () -> Unit,
+    onSelectPane: (String) -> Unit = {},
+    onMenu: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val displayTitle = title.ifBlank { program.title }
+    val statusModel = remember(phase, networkAvailable, ready, controlled, status, directory, sessionLabel, displayTitle) {
+        resolvePaneStatusModel(phase, networkAvailable, ready, controlled, status, directory, sessionLabel, displayTitle)
+    }
+    val toneColor = paneToneColor(statusModel.statusTone)
+    val statusTextColor = when (statusModel.statusTone) {
+        PaneStatusTone.DANGER, PaneStatusTone.WARNING, PaneStatusTone.POSITIVE -> toneColor
+        PaneStatusTone.ACTIVE, PaneStatusTone.NEUTRAL -> colors.onSurfaceVariant
+    }
+    val selectedIndex = remember(siblings, selectedId) { siblings.indexOfFirst { it.id == selectedId } }
+
+    Column(modifier.fillMaxWidth().background(colors.surfaceContainer)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(PaneStatusBarHeight)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            StatusBarIconButton(
+                icon = ChromeIcon.GRID,
+                description = "Workspace browser",
+                onClick = onBrowser,
+            )
+            Row(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceVariant.copy(alpha = 0.72f))
+                        .border(0.5.dp, colors.outline.copy(alpha = 0.48f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ProgramIcon(program, Modifier.size(15.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                    Text(
+                        displayTitle,
+                        style = SettingsType.paneTitle.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (statusModel.hasSecondaryLine) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (statusModel.statusLabel.isNotBlank()) {
+                                if (statusModel.spinning) {
+                                    OperationSpinner(
+                                        size = 10.dp,
+                                        strokeWidth = 1.4.dp,
+                                        color = toneColor,
+                                        indeterminateSemantics = true,
+                                    )
+                                } else {
+                                    CalmStatusDot(
+                                        color = toneColor,
+                                        pulsing = statusModel.pulsing,
+                                        size = 5.5.dp,
+                                    )
+                                }
+                                Text(
+                                    statusModel.statusLabel,
+                                    style = SettingsType.detail.copy(
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = statusTextColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (statusModel.statusLabel.isNotBlank() && statusModel.contextLabel.isNotBlank()) {
+                                Text(
+                                    "·",
+                                    style = SettingsType.detail.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
+                                    color = colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                )
+                            }
+                            if (statusModel.contextLabel.isNotBlank()) {
+                                Text(
+                                    statusModel.contextLabel,
+                                    Modifier.weight(1f, fill = false),
+                                    style = SettingsType.detail.copy(
+                                        fontSize = if (statusModel.contextMono) 11.sp else 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        fontFamily = if (statusModel.contextMono) MonoUi else null,
+                                    ),
+                                    color = colors.onSurfaceVariant.copy(alpha = 0.88f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (siblings.size > 1 && selectedIndex >= 0) {
+                PaneSiblingPill(
+                    siblings = siblings,
+                    selectedIndex = selectedIndex,
+                    enabled = ready,
+                    onSelect = onSelectPane,
+                )
+            }
+            StatusBarIconButton(
+                icon = ChromeIcon.MORE,
+                description = "Terminal actions",
+                onClick = onMenu,
+            )
+        }
+        if (statusModel.progress != null) {
+            DeterminateHairlineProgress(progress = statusModel.progress, color = toneColor)
+        } else {
+            HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
+        }
+    }
+}
+
+@Composable private fun StatusBarIconButton(
+    icon: ChromeIcon,
+    description: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .size(width = 40.dp, height = 36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        ChromeSymbol(icon, Modifier.size(19.dp), colors.onSurface.copy(alpha = if (enabled) 0.86f else 0.34f))
+    }
+}
+
+@Composable private fun PaneSiblingPill(
+    siblings: List<PaneSibling>,
+    selectedIndex: Int,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember(siblings, selectedIndex) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val pillShape = RoundedCornerShape(8.dp)
+    Box {
+        Row(
+            Modifier
+                .height(28.dp)
+                .clip(pillShape)
+                .background(colors.surfaceVariant.copy(alpha = 0.78f))
+                .border(0.8.dp, colors.outline.copy(alpha = 0.52f), pillShape)
+                .clickable(enabled = enabled, role = Role.Button) { expanded = true }
+                .padding(start = 8.dp, end = 5.dp)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Pane ${selectedIndex + 1} of ${siblings.size}, switch pane"
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                "${selectedIndex + 1}/${siblings.size}",
+                fontFamily = MonoUi,
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurfaceVariant,
+            )
+            ChromeSymbol(ChromeIcon.CHEVRON, Modifier.size(12.dp), colors.onSurfaceVariant.copy(alpha = 0.8f))
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(14.dp),
+            containerColor = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.55f)),
+        ) {
+            siblings.forEachIndexed { index, sibling ->
+                val current = index == selectedIndex
+                val statusState = sibling.status?.state
+                val hasIndicator = (statusState != null && statusState != ActivityState.IDLE) || sibling.status?.busy == true
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                sibling.title.ifBlank { sibling.program.title },
+                                Modifier.weight(1f, fill = false),
+                                style = SettingsType.detail.copy(
+                                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = if (current) colors.onSurface else colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (hasIndicator) {
+                                val dotColor = workspaceStatusColor(statusState, sibling.status?.terminalProgress)
+                                CalmStatusDot(
+                                    color = dotColor,
+                                    pulsing = sibling.status?.busy == true && sibling.status.progress == null,
+                                    size = 5.5.dp,
+                                )
+                            }
+                        }
+                    },
+                    leadingIcon = { ProgramIcon(sibling.program, Modifier.size(16.dp)) },
+                    trailingIcon = if (current) {
+                        { ChromeSymbol(ChromeIcon.CHECK, Modifier.size(16.dp), colors.primary) }
+                    } else null,
+                    enabled = enabled,
+                    onClick = {
+                        expanded = false
+                        if (!current) onSelect(sibling.id)
+                    },
+                )
+            }
+        }
+    }
+}

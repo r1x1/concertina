@@ -1,0 +1,24 @@
+[package]
+name = "concertina-jni"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+license = "Apache-2.0"
+
+[lib]
+name = "concertina_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1"
+jni = { version = "0.21.1", default-features = false }
+concertina-core = { path = ".." }
+percent-encoding = "2.3"
+serde_json = "1"
+url = "2.5"
+tokio = { version = "1", features = ["macros", "rt", "net", "time", "sync"] }
+# Already locked through concertina-core; the pane mirror waits on several streams at once.
+futures-util = { version = "0.3", features = ["sink"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"

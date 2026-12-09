@@ -1,0 +1,185 @@
+package io.github.r1x1.concertina
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun PortForwardSheet(servers: List<ForwardServer>,selectedServer: String,onClose: ()->Unit,onStart: ((String)->Unit)?=null,
+    onAdd: (ForwardServer,String,Int,Int)->Unit) {
+    val context=LocalContext.current
+    var editing by rememberSaveable {mutableStateOf(false)}
+    val listState=rememberLazyListState()
+    val canAdd=servers.any {it.connected && it.session.isNotBlank()} && PortForwards.items.size<64
+    if(!editing) SettingsDrawer("Port forwarding","Close port forwarding",onClose,
+        subtitle="${PortForwards.items.size} saved · ${PortForwards.items.count {it.running}} running",
+        surfaceColor=MaterialTheme.colorScheme.surface,headerActions={
+            ChromeButton(ChromeIcon.ADD,"Add port forward",enabled=canAdd) {editing=true}
+        }) {
+            if(PortForwards.items.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=28.dp),
+                    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text("No forwarded ports",style=SettingsType.row)
+                    Text(if(canAdd) "Open a localhost link in a terminal, or add a forward."
+                        else "Connect to a server with a session to add a forward.",style=SettingsType.detail,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick={editing=true},enabled=canAdd) {Text("Add port forward")}
+                }
+            }
+            LazyColumn(Modifier.fillMaxWidth().weight(1f),state=listState,
+                contentPadding=PaddingValues(bottom=20.dp)) {
+                PortForwards.items.groupBy {it.serverId.ifBlank {it.endpoint}}.forEach {(serverId,entries)->
+                    item(key="server:$serverId") {
+                        val profile=servers.firstOrNull {it.profile.id==serverId}?.profile
+                        Row(Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,top=14.dp,bottom=6.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            ServerGlyph(profile?.icon ?: ServerIcon.GLOBE,Modifier.size(16.dp))
+                            Text(profile?.label ?: entries.first().server,style=SettingsType.section,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    items(entries,key={it.id}) {item->
+                        val connection=connectedForwardServer(servers,item.serverId,item.endpoint)
+                        val canStart=item.running || connection!=null
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(Modifier.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+                                val stateColor=when(item.phase) {
+                                    "active"->MaterialTheme.colorScheme.primary
+                                    "connecting","reconnecting"->MaterialTheme.colorScheme.tertiary
+                                    "failed"->MaterialTheme.colorScheme.error
+                                    else->MaterialTheme.colorScheme.outline
+                                }
+                                Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) {
+                                    IconButton(enabled=canStart,onClick={
+                                        if(item.running) PortForwards.stop(context,item.id) else (onStart ?: {id: String->PortForwards.requestStart(id)})(item.id)
+                                    },modifier=Modifier.fillMaxSize().semantics {contentDescription=if(item.running) "Stop" else "Start"}) {
+                                        ChromeSymbol(if(item.running) ChromeIcon.STOP else ChromeIcon.PLAY,Modifier.size(19.dp),color=LocalContentColor.current)
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Box(Modifier.size(6.dp).background(stateColor,CircleShape).semantics {contentDescription="Forward ${item.phase}"})
+                                Spacer(Modifier.width(6.dp))
+                                Text("${item.boundPort.takeIf {it>0} ?: "auto"}",style=SettingsType.row.copy(fontFamily=MonoUi),color=MaterialTheme.colorScheme.onSurface)
+                                ChromeSymbol(ChromeIcon.RIGHT,Modifier.padding(horizontal=4.dp).size(16.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(item.target,Modifier.weight(1f),style=SettingsType.row.copy(fontFamily=MonoUi),color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(8.dp))
+                                IconButton(onClick={PortForwards.remove(context,item.id)},modifier=Modifier.size(48.dp).semantics {contentDescription="Remove forward to ${item.target}"}) {
+                                    ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(18.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            if(item.error.isNotBlank()) Text(item.error,Modifier.padding(start=68.dp,bottom=4.dp),style=SettingsType.detail,color=MaterialTheme.colorScheme.error)
+                            else if(!item.running && !canStart) Text("Connect ${item.server} to start this forward.",
+                                Modifier.padding(start=68.dp,end=16.dp,bottom=6.dp),style=SettingsType.detail,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            if(item.address.isNotBlank() && item.phase=="active") Row(Modifier.padding(start=68.dp).heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Text(item.url,Modifier.weight(1f),style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                TextButton(onClick={PortForwards.openBrowser(context,item.url)},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {Text("Open",style=SettingsType.detail)}
+                                IconButton(onClick={
+                                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Forwarded URL",item.url))
+                                },modifier=Modifier.size(48.dp).semantics {contentDescription="Copy forwarded URL"}) {
+                                    ChromeSymbol(ChromeIcon.COPY,Modifier.size(19.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            HorizontalDivider(Modifier.padding(start=68.dp),color=MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+            }
+    }
+    if(editing) ForwardEditor(servers,selectedServer,onClose={editing=false}) {target,host,port,local->editing=false;onAdd(target,host,port,local)}
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun ForwardEditor(
+    servers: List<ForwardServer>,selectedServer: String,onClose: ()->Unit,onSave: (ForwardServer,String,Int,Int)->Unit,
+) {
+    var serverId by rememberSaveable {
+        val available=servers.filter {it.connected && it.session.isNotBlank()}
+        mutableStateOf((available.firstOrNull {it.profile.id==selectedServer} ?: available.firstOrNull())?.profile?.id)
+    }
+    var serverMenu by remember {mutableStateOf(false)}
+    val server=servers.firstOrNull {it.profile.id==serverId}
+    var host by rememberSaveable {mutableStateOf("127.0.0.1")}
+    var port by rememberSaveable {mutableStateOf("")}
+    var local by rememberSaveable {mutableStateOf("")}
+    var error by remember {mutableStateOf<String?>(null)}
+    var advanced by rememberSaveable {mutableStateOf(false)}
+    val colors=MaterialTheme.colorScheme
+    val shape=RoundedCornerShape(10.dp)
+
+    fun forward() {
+        val remote=port.toIntOrNull()
+        val localPort=if(local.isBlank()) remote else local.toIntOrNull()
+        val name=host.trim().removeSurrounding("[","]")
+        if(remote==null || remote !in 1..65535) error="Enter valid ports from 1 to 65535."
+        else if(localPort==null || localPort !in 0..65535) {advanced=true;error="Enter a phone port from 0 to 65535."}
+        else if(name.isBlank() || name.length>253 || name.any {it.isWhitespace() || it=='/' || it.isISOControl()}) {
+            advanced=true;error="Enter a hostname or IP address."
+        }
+        else if(server==null || !server.connected || server.session.isBlank()) error="Connect a server first."
+        else onSave(server,name,remote,localPort)
+    }
+
+    SettingsDrawer("Add port forward","Close port forward editor",onClose,
+        onBack=onClose,backDescription="Back to port forwarding",surfaceColor=colors.surface,
+        headerActions={
+            TextButton(::forward,modifier=Modifier.padding(end=4.dp),
+                contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)) {
+                Text("Forward",style=SettingsType.row)
+            }
+        }) {
+        Column(Modifier.fillMaxWidth().weight(1f)
+            .verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(top=12.dp,bottom=28.dp),
+            verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            ExposedDropdownMenuBox(serverMenu,{serverMenu=it}) {
+                OutlinedTextField(server?.profile?.label.orEmpty(),{},Modifier.fillMaxWidth()
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                    readOnly=true,singleLine=true,label={Text("Server")},shape=shape,textStyle=SettingsType.body,
+                    placeholder={Text("Choose server",style=SettingsType.detail)},
+                    leadingIcon={server?.let {ServerGlyph(it.profile.icon,Modifier.size(20.dp))}},
+                    trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(serverMenu)})
+                ExposedDropdownMenu(serverMenu,{serverMenu=false}) {
+                    servers.forEach {target->
+                        val available=target.connected && target.session.isNotBlank()
+                        DropdownMenuItem(text={Text(target.profile.label+if(available) "" else " · connect first",style=SettingsType.row)},
+                            leadingIcon={ServerGlyph(target.profile.icon,Modifier.size(19.dp))},enabled=available,
+                            onClick={serverId=target.profile.id;serverMenu=false;error=null})
+                    }
+                }
+            }
+            OutlinedTextField(port,{port=it;error=null},Modifier.fillMaxWidth(),label={Text("Remote port")},singleLine=true,
+                shape=shape,textStyle=SettingsType.body.copy(fontFamily=MonoUi),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            TextButton(onClick={advanced=!advanced},contentPadding=PaddingValues(horizontal=12.dp)) {
+                Text(if(advanced) "Hide advanced" else "Advanced",style=SettingsType.row)
+            }
+            if(advanced) {
+                OutlinedTextField(host,{host=it;error=null},Modifier.fillMaxWidth(),label={Text("Remote host")},singleLine=true,
+                    shape=shape,textStyle=SettingsType.body.copy(fontFamily=MonoUi))
+                OutlinedTextField(local,{local=it;error=null},Modifier.fillMaxWidth(),label={Text("Phone port")},
+                    placeholder={Text("Same as remote port",style=SettingsType.detail)},
+                    supportingText={Text("Use 0 to choose an available port.",style=SettingsType.detail)},singleLine=true,
+                    shape=shape,textStyle=SettingsType.body.copy(fontFamily=MonoUi),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            }
+            error?.let {Text(it,style=SettingsType.detail,color=colors.error)}
+        }
+    }
+}

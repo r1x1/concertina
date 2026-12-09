@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Working indicator · Concertina</title>
+  <style>
+    :root {
+      font-family: "Source Sans 3", Roboto, system-ui, sans-serif;
+      color: #e5e5e5; background: #111; color-scheme: dark;
+      --accent: #d1d1d1; --muted: #acacac; --line: #3b3b3b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 58rem; margin: 0 auto; padding: clamp(1rem, 5vw, 3rem); }
+    header { border-bottom: 1px solid var(--line); padding-bottom: 1.25rem; }
+    h1 { font-size: clamp(1.75rem, 4vw, 2.4rem); letter-spacing: -.04em; margin: 0; }
+    fieldset { display: flex; flex-wrap: wrap; gap: .375rem; padding: 0; margin: 1.25rem 0; border: 0; }
+    legend { margin-bottom: .5rem; color: var(--muted); font-size: .875rem; }
+    fieldset label { position: relative; }
+    input { position: absolute; opacity: 0; }
+    fieldset span { display: block; padding: .65rem 1rem; border-radius: .6rem; border: 1px solid var(--line); font-size: .875rem; cursor: pointer; }
+    input:checked + span { background: var(--accent); color: #191919; border-color: var(--accent); }
+    input:focus-visible + span { outline: 2px solid white; outline-offset: 3px; }
+    .comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+    figure { margin: 0; min-width: 0; --working: var(--accent); }
+    .proposed { --working: #94afde; }
+    figcaption { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .65rem; margin-bottom: .65rem; }
+    figcaption strong { font-size: 1.125rem; }
+    figcaption small { font-size: .875rem; color: var(--muted); }
+    .workspace { background: #191919; border: 1px solid var(--line); border-radius: 1rem; padding: 1rem; }
+    .workspace h2 { margin: 0 0 .85rem; font-size: 1.25rem; }
+    .session { border: 1px solid #595959; border-radius: 1rem; overflow: hidden; }
+    .summary { display: flex; gap: .65rem; align-items: center; background: #202020; padding: .75rem; }
+    .glyph { width: 1.125rem; height: 1.125rem; flex-shrink: 0; }
+    .summary strong { font-size: .9375rem; }
+    .meta, .footer { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .8125rem; color: var(--muted); }
+    .meta { margin-top: .125rem; }
+    .pane { margin: .75rem; background: #191919; border: 1px solid var(--accent); border-radius: .75rem; overflow: hidden; }
+    .pane-title { display: flex; align-items: center; gap: .45rem; padding: .6rem .7rem; background: #2e2e2e; font-size: .875rem; font-weight: 600; }
+    pre { margin: 0; min-height: 6.5rem; padding: .65rem .7rem; background: #111; line-height: 1.5; font-size: .75rem; font-family: "Fira Mono", monospace; white-space: pre-wrap; }
+    .green { color: #91c191; }
+    .dim { color: #acacac; }
+    .footer { position: relative; padding: .45rem .7rem; border-top: 1px solid var(--line); }
+    .status { display: inline-flex; align-items: center; gap: .375rem; font-size: .75rem; }
+    .proposed .status { color: var(--working); }
+    .mark { width: .875rem; height: .875rem; display: block; flex: none; color: var(--working); }
+    .dot { animation: breathe 2s ease-in-out infinite alternate; }
+    .percent { display: none; }
+    .measured .percent { display: inline; }
+    .measured .dot { animation: none; }
+    .measured .footer::before { content: ""; position: absolute; inset: -2px 0 auto; height: 2px; background: linear-gradient(90deg, var(--working) 42%, #393939 42%); }
+    @keyframes breathe { from { opacity: .78; } to { opacity: 1; filter: drop-shadow(0 0 1.5px color-mix(in srgb, currentColor 53%, transparent)); } }
+    @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+    @media (max-width: 43rem) { .comparison { grid-template-columns: 1fr; gap: 1.25rem; } main { max-width: 29rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>Working indicator</h1></header>
+    <fieldset>
+      <legend>Task progress</legend>
+      <label><input type="radio" name="progress" value="unknown" checked><span>Unknown</span></label>
+      <label><input type="radio" name="progress" value="measured"><span>42% complete</span></label>
+    </fieldset>
+    <div class="comparison">
+      <figure class="proposed"><figcaption><strong>Proposed</strong><small>Theme blue</small></figcaption></figure>
+      <figure class="current"><figcaption><strong>Current</strong><small>Neutral gray</small></figcaption></figure>
+    </div>
+  </main>
+  <template id="status">
+    <span class="status">
+      <svg class="mark" viewBox="0 0 14 14" aria-hidden="true">
+        <circle class="dot" cx="7" cy="7" r="3" fill="currentColor"/>
+      </svg>
+      <span>Working<span class="percent"> · 42%</span></span>
+    </span>
+  </template>
+  <template id="workspace">
+    <section class="workspace">
+      <h2>Workspace</h2>
+      <div class="session">
+        <div class="summary">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>
+          <div><strong>Concertina</strong><div class="meta"><span class="counts">1 tab · 1 pane</span></div></div>
+        </div>
+        <div class="pane">
+          <div class="pane-title"><svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Android build</div>
+          <pre><span class="green">❯</span> ./gradlew assembleDebug
+<span class="dim">&gt; Task :app:processDebugResources
+&gt; Task :app:compileDebugKotlin</span></pre>
+          <div class="footer"><span class="path">· &nbsp; ~/concertina/android</span></div>
+        </div>
+      </div>
+    </section>
+  </template>
+  <script>
+    const workspace = document.querySelector('#workspace');
+    const status = document.querySelector('#status');
+    for (const figure of document.querySelectorAll('figure')) {
+      const preview = workspace.content.cloneNode(true);
+      const summary = preview.querySelector('.meta');
+      const separator = document.createElement('span');
+      separator.textContent = '·';
+      summary.append(separator, status.content.cloneNode(true));
+      preview.querySelector('.footer').prepend(status.content.cloneNode(true));
+      figure.append(preview);
+    }
+    const updateProgress = () => {
+      const value = document.querySelector('input[name="progress"]:checked').value;
+      document.querySelector('.comparison').classList.toggle('measured', value === 'measured');
+    };
+    document.querySelector('fieldset').addEventListener('change', updateProgress);
+    updateProgress();
+  </script>
+</body>
+</html>

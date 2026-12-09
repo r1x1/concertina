@@ -1,0 +1,67 @@
+version: '3'
+
+vars:
+  GRADLE: mise exec -- ./android/scripts/gradle.sh --no-daemon --max-workers=4
+  PY: mise exec -- uv run --no-project --python '>=3.12' -- python
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds: [task --list]
+  dev:
+    desc: Build a debug APK
+    cmds: ['{{.GRADLE}} :app:assembleDebug']
+  test:
+    desc: Run release task, Go, Rust/JNI and Android tests
+    cmds:
+      - task: test:release
+      - task: test:go
+      - task: test:native
+      - task: test:android
+  test:release:
+    desc: Check release task behavior without building or uploading an APK
+    cmds: ['{{.PY}} scripts/test_release_task.py']
+  test:go:
+    desc: Check the embedded Go transport with the race detector
+    dir: network
+    cmds: [mise exec -- go test -race -tags=ts_omit_logtail ./...]
+  test:native:
+    desc: Run the Rust workspace tests and JVM smoke test for JNI
+    cmds: ['{{.PY}} android/scripts/test_jni.py']
+  test:android:
+    desc: Run Android JVM unit tests
+    cmds: ['{{.GRADLE}} :app:testDebugUnitTest']
+  lint:
+    desc: Run Android release lint
+    cmds: ['{{.GRADLE}} :app:lintRelease']
+  clean:
+    desc: Clean Gradle module build outputs
+    cmds: ['{{.GRADLE}} clean']
+  signing:init:
+    desc: Create a private release identity outside the repository, once
+    cmds: ['{{.PY}} scripts/release.py init']
+  build:
+    desc: Build the unsigned ARM64 release APK from source
+    cmds: ['{{.GRADLE}} :app:assembleRelease']
+  release:
+    desc: Build and upload the signed APK to the GitHub development release
+    vars: &release_vars
+      BUILD_SHA:
+        sh: git rev-parse --short=10 HEAD
+      RELEASE_APK: android/dist/concertina-release-{{.BUILD_SHA}}.apk
+    env:
+      RELEASE_REPO: r1x1/concertina
+      RELEASE_TAG: development
+    cmds:
+      - task: release:local
+      - 'GH_PAGER=cat {{.PY}} scripts/release.py publish "{{.RELEASE_APK}}"'
+  release:local:
+    desc: Build, sign and verify a local release APK
+    vars: *release_vars
+    cmds:
+      - task: build
+      - '{{.PY}} scripts/release.py release "{{.RELEASE_APK}}"'
+  verify:
+    desc: Verify the packaged release and its signing identity
+    vars: *release_vars
+    cmds: ['{{.PY}} scripts/release.py verify "{{.RELEASE_APK}}"']

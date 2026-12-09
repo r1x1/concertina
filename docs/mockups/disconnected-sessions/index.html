@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disconnected sessions · Concertina</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    font-family: "Source Sans 3", system-ui, sans-serif;
+    color: #192d29; background: #f5f6f3; font-synthesis: none;
+    --muted: #53635c; --line: #cfd6ce; --accent: #215a46;
+    --mono: "Fira Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box }
+  body { margin: 0 }
+  button, input { font: inherit }
+  button { color: inherit }
+  button:enabled, label { cursor: pointer }
+  :focus-visible, input:focus-visible + span { outline: 3px solid #4e9ee9; outline-offset: 3px }
+  .icons { display: none }
+  .icon { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none }
+  main, .brand { max-width: 92rem; margin: auto; padding-inline: clamp(1rem, 4vw, 4rem) }
+  .mast { border-bottom: 1px solid var(--line) }
+  .brand { display: flex; align-items: center; gap: .75rem; min-height: 3.75rem }
+  .logo { width: 1.9rem; height: 1.9rem; background: #19392d; color: #c9efba; display: grid; place-items: center; border-radius: .55rem }
+  .brand b { font-size: 1.1rem; letter-spacing: -.035em }
+  .crumb { color: var(--muted); font-size: .875rem; border-left: 1px solid var(--line); padding-left: .85rem }
+  header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 1.25rem; padding: clamp(2rem, 4vw, 3.75rem) 0 1.75rem }
+  h1, h2, h3, p { margin: 0 }
+  h1 { font-size: clamp(2.15rem, 4vw, 3.55rem); line-height: 1.06; letter-spacing: -.06em; font-weight: 650 }
+  header p { color: var(--muted); line-height: 1.45; margin-top: .65rem }
+  fieldset { margin: 0; border: 0; padding: 0; min-width: 0 }
+  legend { font-size: .8125rem; font-weight: 600; margin-bottom: .4rem }
+  .switch { display: flex; border: 1px solid #c5cec5; border-radius: .65rem; padding: .2rem; background: #e9ede7 }
+  label { position: relative }
+  label input { position: absolute; opacity: 0 }
+  label span { display: flex; gap: .4rem; align-items: center; border-radius: .4rem; padding: .55rem .7rem; font-size: .875rem; font-weight: 600 }
+  input:checked + span { color: white; background: #254b3c }
+  .comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21.5rem), 1fr)); gap: 1rem; padding-bottom: 2rem }
+  article { border-radius: 1rem; border: 1px solid var(--line); background: #fff; overflow: hidden; min-width: 0 }
+  .intro { padding: 1.2rem 1.15rem 1rem }
+  h2 { font-size: 1.32rem; letter-spacing: -.045em; display: flex; align-items: center; gap: .55rem }
+  h2 .icon { color: var(--accent); width: 1.25rem; height: 1.25rem }
+  .surface { color-scheme: dark; color: #f1f2f0; background: #191b1c; margin-inline: .65rem; padding: 1rem .75rem; border-radius: .75rem }
+  .workspace { font-size: 1.23rem; font-weight: 650; letter-spacing: -.035em; padding-bottom: .75rem; border-bottom: 1px solid #3c4040 }
+  .server { display: flex; align-items: center; gap: .6rem; margin: .9rem 0 .55rem }
+  .server-icon { display: grid; place-items: center; width: 2.15rem; height: 2.15rem; background: #2c3030; border: 1px solid #424747; border-radius: .6rem }
+  h3 { font-size: 1rem; font-weight: 600; line-height: 1.2 }
+  .status { font-size: .75rem; color: #accaaf; display: flex; gap: .35rem; align-items: center }
+  .status::before { content: ''; width: .4rem; height: .4rem; border-radius: 50%; background: #a7d5ae }
+  .offline .target .status { color: #e4ba92 }
+  .offline .target .status::before { background: transparent; border: 1px solid currentColor }
+  .card { border: 1px solid #535a58; border-radius: .9rem; overflow: hidden; background: #232626 }
+  .summary { width: 100%; padding: .7rem; border: 0; background: #2b2e2e; text-align: left; display: flex; align-items: center; gap: .55rem; line-height: 1.3 }
+  .summary strong { display: block; font-size: 1rem; font-weight: 600 }
+  .meta { display: block; margin-top: .14rem; color: #b9c1bd; font-size: .8125rem }
+  .chevron { width: .95rem; transition: transform 150ms ease }
+  [aria-expanded="true"] .chevron { transform: rotate(90deg) }
+  .summary:enabled:hover, .pane:enabled:hover { background: #37403b }
+  .card :focus-visible { outline-offset: -3px }
+  .tray { padding: .65rem }
+  .tab { display: flex; align-items: center; gap: .4rem; color: #d1d7d3; font-size: .8125rem; margin-bottom: .45rem }
+  .tab .icon { width: .9rem; height: .9rem }
+  .panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem }
+  .pane { display: block; border: 1px solid #505654; border-radius: .55rem; overflow: hidden; background: #303635; padding: 0; text-align: left }
+  .pane-name, .output { display: block }
+  .pane-name { font-size: .8125rem; padding: .42rem .5rem; font-weight: 600 }
+  .output { background: #141718; color: #cad4d0; font: .75rem/1.6 var(--mono); padding: .5rem; min-height: 4rem; white-space: pre; overflow: hidden }
+  .command { color: #a9cda5 }
+  .notice { display: flex; align-items: center; gap: .5rem; font-size: .8125rem; font-weight: 600; color: #eed6b9; padding: .54rem .75rem; background: #3a3026; border-bottom: 1px solid #605143 }
+  .notice .icon { width: 1rem; height: 1rem }
+  .offline .target .chevron { visibility: hidden }
+  .offline .fade .target .card { opacity: .66; filter: grayscale(1) }
+  .offline .snapshot .target .tray { filter: grayscale(1); opacity: .75 }
+  .offline .compact .target .card { border-style: dashed; border-color: #606865; background: none }
+  .offline .compact .target .summary { background: transparent }
+  .offline .compact .target .summary strong { color: #d0d5d1 }
+  .summary .offline-icon { color: #aeb6b1 }
+  .reference { border-top: 1px solid #393e3c; margin-top: 1rem }
+  .caption { color: var(--muted); padding: 1rem 1.15rem 1.2rem; line-height: 1.45 }
+  [hidden] { display: none !important }
+  dialog { width: min(26rem, calc(100% - 2rem)); border: 1px solid #56615b; border-radius: 1rem; padding: 1.25rem; background: #222726; color: white }
+  dialog::backdrop { background: #0d1815aa }
+  dialog h2 { margin-bottom: 1rem }
+  dialog .output { border-radius: .5rem; white-space: pre-wrap }
+  dialog button { font-size: .875rem; border-radius: .5rem; margin-top: 1rem; background: #e4eee4; color: #1e3228; border: 0; padding: .6rem 1rem }
+  @media (prefers-reduced-motion: reduce) { .chevron { transition: none } }
+</style>
+</head>
+<body class="offline">
+<svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+  <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
+  <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01"/></symbol>
+  <symbol id="tab" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8m0-5v5h5m4-.5V12l3 2"/></symbol>
+  <symbol id="list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="unplug" viewBox="0 0 24 24"><path d="m19 5 2-2m-7 5 2-2 4 4-2 2M5 19l-2 2m3-8 5 5-1 1a3.5 3.5 0 0 1-5-5Zm2 2 2-2m0 4 2-2M3 4l2 2m2-5 1 3m12 14 2 2"/></symbol>
+</svg>
+<div class="mast"><div class="brand"><span class="logo"><svg class="icon" aria-hidden="true"><use href="#terminal"/></svg></span><b>Concertina</b><span class="crumb">Workspace prototype</span></div></div>
+<main>
+  <header>
+    <div><h1>Disconnected sessions</h1><p>Compare three ways to show that a server’s sessions are unavailable.</p></div>
+    <fieldset><legend>Forge connection</legend><div class="switch">
+      <label><input type="radio" name="state" value="offline" checked><span>Disconnected</span></label>
+      <label><input type="radio" name="state" value="online"><span>Connected</span></label>
+    </div></fieldset>
+  </header>
+  <div class="comparison">
+    <article class="fade"><div class="intro"><h2><svg class="icon" aria-hidden="true"><use href="#contrast"/></svg>Fade the session</h2></div><p class="caption">Dim the entire session card. Its shape and position stay familiar, but pane details become harder to read.</p></article>
+    <article class="snapshot"><div class="intro"><h2><svg class="icon" aria-hidden="true"><use href="#history"/></svg>Mark the snapshot</h2></div><p class="caption">Keep the session name readable. A persistent strip identifies the muted terminal output as a saved preview.</p></article>
+    <article class="compact"><div class="intro"><h2><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Collapse to a list</h2></div><p class="caption">Keep just the session name and counts. Removing the pane tiles makes the next connected server easier to reach.</p></article>
+  </div>
+</main>
+<template id="workspace">
+  <div class="surface">
+    <div class="workspace">Workspace</div>
+    <section class="target"><div class="server"><span class="server-icon"><svg class="icon" aria-hidden="true"><use href="#server"/></svg></span><div><h3>Forge</h3><span class="status">Offline</span></div></div></section>
+    <section class="reference"><div class="server"><span class="server-icon"><svg class="icon" aria-hidden="true"><use href="#server"/></svg></span><div><h3>Build host</h3><span class="status">Connected</span></div></div></section>
+  </div>
+</template>
+<template id="session">
+  <div class="card">
+    <div class="notice" hidden><svg class="icon" aria-hidden="true"><use href="#history"/></svg>Saved preview · Server offline</div>
+    <button type="button" class="summary"><svg class="icon chevron" aria-hidden="true"><use href="#chevron"/></svg><svg class="icon offline-icon" aria-hidden="true" hidden><use href="#unplug"/></svg><span><strong></strong><span class="meta">1 tab · 2 panes</span></span></button>
+    <div class="tray">
+      <div class="tab"><svg class="icon" aria-hidden="true"><use href="#tab"/></svg>Development</div>
+      <div class="panes">
+        <button type="button" class="pane"><span class="pane-name">Shell</span><span class="output"><span class="command">$ git status</span>
+On branch main</span></button>
+        <button type="button" class="pane"><span class="pane-name">Editor</span><span class="output"><span class="command">~ main.rs</span>
+fn main() {</span></button>
+      </div>
+    </div>
+  </div>
+</template>
+<dialog aria-labelledby="pane-title"><h2 id="pane-title"></h2><div class="output"></div><form method="dialog"><button>Close preview</button></form></dialog>
+<script>
+  const dialog = document.querySelector('dialog');
+  function addSession(section, name, expanded) {
+    const card = document.querySelector('#session').content.cloneNode(true);
+    const summary = card.querySelector('.summary');
+    const tray = card.querySelector('.tray');
+    summary.querySelector('strong').textContent = name;
+    function setExpanded(open) {
+      summary.setAttribute('aria-expanded', String(open));
+      tray.hidden = !open;
+    }
+    setExpanded(expanded);
+    summary.addEventListener('click', () => setExpanded(tray.hidden));
+    for (const pane of card.querySelectorAll('.pane')) {
+      pane.addEventListener('click', () => {
+        dialog.querySelector('h2').textContent = name + ' / ' + pane.querySelector('.pane-name').textContent;
+        dialog.querySelector('.output').textContent = pane.querySelector('.output').textContent;
+        dialog.showModal();
+      });
+    }
+    section.append(card);
+  }
+  for (const article of document.querySelectorAll('article')) {
+    const workspace = document.querySelector('#workspace').content.cloneNode(true);
+    addSession(workspace.querySelector('.target'), 'concertina', true);
+    addSession(workspace.querySelector('.reference'), 'release', false);
+    article.querySelector('.caption').before(workspace);
+  }
+  function updateConnection() {
+    const offline = document.querySelector('input[name="state"]:checked').value === 'offline';
+    document.body.classList.toggle('offline', offline);
+    for (const article of document.querySelectorAll('article')) {
+      const target = article.querySelector('.target');
+      const compact = offline && article.classList.contains('compact');
+      target.querySelector('.status').textContent = offline ? 'Offline' : 'Connected';
+      target.querySelector('.notice').hidden = !(offline && article.classList.contains('snapshot'));
+      target.querySelector('.tray').hidden = compact;
+      target.querySelector('.summary').setAttribute('aria-expanded', String(!compact));
+      target.querySelector('.chevron').toggleAttribute('hidden', compact);
+      target.querySelector('.offline-icon').toggleAttribute('hidden', !compact);
+      for (const button of target.querySelectorAll('button')) button.disabled = offline;
+    }
+  }
+  document.querySelector('fieldset').addEventListener('change', updateConnection);
+  updateConnection();
+</script>
+</body>
+</html>

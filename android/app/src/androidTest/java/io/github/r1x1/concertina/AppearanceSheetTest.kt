@@ -1,0 +1,149 @@
+package io.github.r1x1.concertina
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.os.Build
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.ViewModelStore
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class AppearanceSheetTest {
+    @get:Rule val ui=createComposeRule()
+    private val app=InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+    private val themes=ThemeCatalog.load(app)
+    @Test fun bothSystemThemesUseTheAndroidSchemeForTheirOwnMode() {
+        var dark by mutableStateOf(false)
+        ui.setContent {
+            val context = LocalContext.current
+            val expected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            } else {
+                if (dark) darkColorScheme() else lightColorScheme()
+            }
+            ConcertinaTheme(dark, if (dark) SystemTheme.Dark else SystemTheme.Light) {
+                val palette = LocalTerminalPalette.current
+                assertEquals(expected.primary, MaterialTheme.colorScheme.primary)
+                assertEquals(expected.surface, MaterialTheme.colorScheme.surface)
+                assertEquals(expected.surface.toArgb(), palette.background)
+                assertEquals(expected.onSurface.toArgb(), palette.foreground)
+                assertEquals(expected.primary.toArgb(), palette.accent)
+            }
+        }
+        ui.runOnIdle {dark=true}
+        ui.waitForIdle()
+    }
+
+    @Test fun lightAndDarkPickersSelectSystemIndependently() {
+        var light by mutableStateOf<AppTheme>(SystemTheme.Light)
+        var dark by mutableStateOf<AppTheme>(SystemTheme.Dark)
+        var mode by mutableStateOf(Appearance.DARK)
+        ui.setContent {MaterialTheme {AppearanceSheet(mode,themes,light,dark,{mode=it},{id->
+            val theme=themes.single {it.id==id}
+            if(theme.dark) dark=theme else light=theme
+        },onClose={})}}
+        ui.onNodeWithText("Dark theme").performClick()
+        ui.onNodeWithContentDescription("Theme System").assertIsSelected()
+        ui.onNodeWithContentDescription("Theme Graphite").performClick()
+        ui.onNodeWithText("Light theme").performClick()
+        ui.onNodeWithContentDescription("Theme System").assertIsSelected()
+        ui.onNodeWithContentDescription("Theme Folio").performClick()
+        ui.onNodeWithText("Dark theme").performClick()
+        ui.onNodeWithContentDescription("Theme System").performClick()
+        ui.runOnIdle {assertSame(SystemTheme.Dark,dark);assertEquals("selene-folio",light.id)}
+        ui.onNodeWithText("Light theme").performClick()
+        ui.onNodeWithContentDescription("Theme System").performClick()
+        ui.runOnIdle {assertSame(SystemTheme.Light,light);assertEquals(Appearance.DARK,mode)}
+    }
+    @Test fun portraitFontSizeChangesOneSpAtATime() {
+        var size by mutableFloatStateOf(10.5f)
+        ui.setContent {MaterialTheme {FontSizeDialog(size,{size=it},onClose={})}}
+        ui.onNodeWithText("10.5 sp").assertIsDisplayed()
+        ui.runOnIdle {size=10f}
+        ui.onNodeWithContentDescription("Increase font size").performClick();ui.onNodeWithText("11 sp").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Decrease font size").performClick();ui.onNodeWithText("10 sp").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Font size").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) {it(12f)}
+        ui.onNodeWithText("12 sp").assertIsDisplayed()
+        ui.runOnIdle {size=8f}
+        ui.onNodeWithContentDescription("Decrease font size").assertIsNotEnabled()
+    }
+    @Test fun lightAndDarkChoicesAndFontSizeSurviveModelRecreation() {
+        val name="concertina-theme-test-${System.nanoTime()}";val store=ViewModelStore()
+        fun main(block: ()->Unit)=InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
+        try {
+            main {
+                app.getSharedPreferences(name,0).edit().putFloat("font_size_narrow_sp",11.5f).apply()
+                val first=RexModel(app,name);store.put("theme",first)
+                assertEquals(11.5f,first.fontSize)
+                assertEquals(Appearance.SYSTEM,first.appearance)
+                assertSame(SystemTheme.Dark,first.theme(true))
+                assertSame(SystemTheme.Light,first.theme(false))
+                first.chooseTheme("selene-sakura");first.chooseTheme("selene-pumice")
+                first.changeFontSize(21f)
+                first.changeAppearance(Appearance.DARK)
+                assertTrue(first.arrowJoystickEnabled)
+                first.changeArrowJoystick(false)
+                assertEquals(ControlShortcutGesture.HOLD,first.shortcutGesture)
+                assertFalse(first.toolbarSystemColors)
+                first.changeToolbarSystemColors(true)
+                first.changeShortcutGesture(ControlShortcutGesture.DOUBLE_TAP)
+                assertNull(first.saveNeovimShortcuts(":w\n[Git]\n"+(1..40).joinToString("\n") {"Action $it = <Space>lg"}))
+                assertEquals(NeovimShortcutLayout.CIRCULAR,first.neovimShortcutLayout)
+                first.changeNeovimShortcutLayout(NeovimShortcutLayout.GRID)
+                assertEquals(NeovimShortcutEffect.EXPAND,first.neovimShortcutEffect)
+                first.changeNeovimShortcutEffect(NeovimShortcutEffect.SPIN)
+                assertTrue(first.neovimShortcutHaptics)
+                first.changeNeovimShortcutHaptics(false)
+                assertTrue(first.neovimShortcutsEnabled)
+                first.enableNeovimShortcuts(false)
+                first.moveNeovimShortcut(androidx.compose.ui.geometry.Offset(.7f,.2f))
+                val second=RexModel(app,name);store.put("theme2",second)
+                assertEquals("selene-sakura",second.theme(true).id);assertEquals("selene-pumice",second.theme(false).id)
+                assertEquals(20f,second.fontSize)
+                assertEquals(Appearance.DARK,second.appearance)
+                assertFalse(second.arrowJoystickEnabled)
+                assertTrue(second.toolbarSystemColors)
+                assertEquals(ControlShortcutGesture.DOUBLE_TAP,second.shortcutGesture)
+                assertEquals(NeovimShortcuts.parse(":w\n[Git]\n"+(1..40).joinToString("\n") {"Action $it = <Space>lg"}),second.neovimShortcuts)
+                assertEquals(NeovimShortcutLayout.GRID,second.neovimShortcutLayout)
+                assertEquals(NeovimShortcutEffect.SPIN,second.neovimShortcutEffect)
+                assertFalse(second.neovimShortcutHaptics)
+                second.changeNeovimShortcutEffect(NeovimShortcutEffect.NONE)
+                second.chooseTheme(SystemTheme.Dark.id)
+                val third=RexModel(app,name);store.put("theme3",third)
+                assertSame(SystemTheme.Dark,third.theme(true))
+                assertEquals("selene-pumice",third.theme(false).id)
+                assertEquals(NeovimShortcutEffect.NONE,third.neovimShortcutEffect)
+                app.getSharedPreferences(name,0).edit().putString("neovim_shortcut_effect","SHUTTER").apply()
+                val fourth=RexModel(app,name);store.put("theme4",fourth)
+                assertEquals(NeovimShortcutEffect.EXPAND,fourth.neovimShortcutEffect)
+                assertFalse(second.neovimShortcutsEnabled)
+                assertEquals(androidx.compose.ui.geometry.Offset(.7f,.2f),second.neovimShortcutPosition)
+            }
+        } finally {main {store.clear()};app.deleteSharedPreferences(name)}
+    }
+    @Test fun themedSheetsRenderInLightAndDark() {
+        val selected=mutableStateOf(themes.first {it.id=="selene-graphite"})
+        ui.setContent {val theme=selected.value;ConcertinaTheme(theme.dark,theme) {
+            Surface(Modifier.fillMaxSize()) {AppearanceSheet(Appearance.SYSTEM,themes,themes.first {it.id=="selene-folio"},themes.first {it.id=="selene-graphite"},{},{},onClose={})}
+        }}
+        for(id in listOf("selene-graphite","selene-folio")) {
+            ui.runOnIdle {selected.value=themes.first {it.id==id}};ui.waitForIdle()
+            ui.onNodeWithText("Appearance").assertIsDisplayed()
+            File(app.cacheDir,"theme-$id.png").outputStream().use {InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG,100,it)}
+        }
+    }
+}

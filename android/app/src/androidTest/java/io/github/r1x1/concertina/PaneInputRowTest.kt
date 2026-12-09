@@ -1,0 +1,77 @@
+package io.github.r1x1.concertina
+
+import android.app.Application
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.ViewModelStore
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Rule
+import org.junit.Test
+
+class PaneInputRowTest {
+    @get:Rule val ui=createComposeRule()
+
+    @Test fun codexComplementaryActionUsesTheSelectedBlockProgram() {
+        val application=ApplicationProvider.getApplicationContext<Application>()
+        val preferences="pane-input-row-test-${System.nanoTime()}"
+        val store=ViewModelStore()
+        lateinit var model: RexModel
+        ui.runOnIdle {
+            model=RexModel(application,preferences)
+            store.put("model",model)
+            model.changeToolbar(listOf(ToolbarKey.ENTER))
+            model.changeSeparateSendAndNewline(true)
+            model.changeEnterSubmits(true)
+        }
+        val block="codex-block"
+        val state=AppState(selectedBlock=block,programs=mapOf(block to ProgramIdentity.resolve(listOf("codex"))))
+        try {
+            ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
+                PaneInputRow(model,model.activeClient,state,"Codex",controlled=true,ready=true,keyboard=true,
+                    onBrowser={},onKeyboard={},onMenu={},paste={false})
+            }}
+            ui.onNodeWithContentDescription("Insert newline").assertExists()
+            ui.onNodeWithContentDescription("Send prompt").assertDoesNotExist()
+
+            ui.runOnIdle {model.changeEnterSubmits(false)}
+            ui.onNodeWithContentDescription("Send prompt").assertExists()
+            ui.onNodeWithContentDescription("Insert newline").assertDoesNotExist()
+
+            ui.runOnIdle {model.changeToolbar(emptyList())}
+            ui.onNodeWithContentDescription("Send prompt").assertDoesNotExist()
+            ui.onNodeWithContentDescription("More terminal keys").performClick()
+            ui.onNodeWithText("Send prompt").assertExists()
+        } finally {
+            ui.runOnIdle {store.clear()}
+            application.deleteSharedPreferences(preferences)
+        }
+    }
+
+    @Test fun shortcutToolbarAppearsEvenWhenKeyboardIsClosed() {
+        val application=ApplicationProvider.getApplicationContext<Application>()
+        val preferences="pane-input-row-closed-${System.nanoTime()}"
+        val store=ViewModelStore()
+        lateinit var model: RexModel
+        ui.runOnIdle {
+            model=RexModel(application,preferences)
+            store.put("model",model)
+            model.changeToolbar(listOf(ToolbarKey.ESCAPE,ToolbarKey.ENTER))
+            model.changeSeparateSendAndNewline(true)
+            model.changeEnterSubmits(false)
+        }
+        val block="codex-block"
+        val state=AppState(selectedBlock=block,programs=mapOf(block to ProgramIdentity.resolve(listOf("codex"))))
+        try {
+            ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
+                PaneInputRow(model,model.activeClient,state,"Codex",controlled=true,ready=true,keyboard=false,
+                    onBrowser={},onKeyboard={},onMenu={},paste={false})
+            }}
+            ui.onNodeWithContentDescription("Escape").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Send prompt").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Show keyboard").assertIsDisplayed()
+        } finally {
+            ui.runOnIdle {store.clear()}
+            application.deleteSharedPreferences(preferences)
+        }
+    }
+}

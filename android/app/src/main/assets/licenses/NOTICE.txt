@@ -1,0 +1,11 @@
+Concertina
+
+Includes code and artwork from Rexling.
+Copyright 2026 Shulhi Sapli and contributors
+
+Licensed under the Apache License, Version 2.0.
+
+This is an independent, unofficial client for Superlogical Rex.
+Rex, third-party program names and logos belong to their respective owners.
+Third-party components retain their own copyright and license notices.
+See THIRD_PARTY_NOTICES.md and the Android app's assets/licenses directory.

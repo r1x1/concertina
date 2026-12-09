@@ -1,0 +1,21 @@
+**/target/
+**/.build/
+**/.gradle/
+**/.kotlin/
+**/.idea/
+**/local.properties
+**/*.iml
+**/dist/
+*.stream
+*.trace.jsonl
+**/evidence/private/
+
+# Local release material
+*.keystore
+*.jks
+*.p12
+*.apk
+*.idsig
+.env
+.env.*
+__pycache__/

@@ -1,0 +1,94 @@
+package io.github.r1x1.concertina
+
+import android.app.Application
+import android.os.Build
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.ViewModelStore
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.*
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SettingsScreensTest {
+    @get:Rule val ui=createComposeRule()
+    private lateinit var app: Application
+    private lateinit var model: RexModel
+    private lateinit var preferences: String
+    private val store=ViewModelStore()
+
+    @Before fun createModel() {
+        app=InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        preferences="settings-screen-test-${System.nanoTime()}"
+        ui.runOnUiThread {model=RexModel(app,preferences);store.put("settings",model)}
+    }
+
+    @After fun clearModel() {
+        ui.runOnUiThread {store.clear()}
+        app.deleteSharedPreferences(preferences)
+    }
+
+    @Test fun indexContainsOnlyCurrentPreferenceDestinations() {
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {PreferencesForTest(model)}}
+        listOf("Display","Keyboard","Network","SSH keys","Background alerts","About").forEach {
+            ui.onNodeWithText(it).assertIsDisplayed()
+        }
+        listOf("Tabs by window width","Panes by orientation","Compact top bar","Experimental","Port forwarding").forEach {
+            ui.onNodeWithText(it).assertDoesNotExist()
+        }
+        ui.onNodeWithContentDescription("Close preferences").assertIsDisplayed()
+    }
+
+    @Test fun selectedPageSurvivesOpeningAndReturningFromAChild() {
+        var page by mutableStateOf(PreferencesPage.INDEX)
+        var visible by mutableStateOf(true)
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
+            if(visible) PreferencesForTest(model,page=page,onPage={page=it},onToolbar={visible=false})
+        }}
+        ui.onNodeWithText("Keyboard").performClick()
+        ui.onNodeWithText("Keyboard toolbar").assertIsDisplayed().performClick()
+        ui.runOnIdle {Assert.assertEquals(PreferencesPage.KEYBOARD,page);visible=true}
+        ui.onNodeWithText("Keyboard",useUnmergedTree=true).assertExists()
+        ui.onNodeWithText("Arrow joystick").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Back to preferences").performClick()
+        ui.onNodeWithText("Background alerts").assertIsDisplayed()
+    }
+
+    @Test fun keyboardBehaviorWritesThroughTheModel() {
+        ui.setContent {ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
+            PreferencesForTest(model,page=PreferencesPage.KEYBOARD)
+        }}
+        val joystick=ui.onNode(hasText("Arrow joystick") and isToggleable())
+        joystick.assertIsOn().performClick().assertIsOff()
+        ui.onNode(hasText("Android Enter sends") and isToggleable()).assertIsOff().performClick().assertIsOn()
+        ui.onNodeWithText("Double tap").performScrollTo().performClick().assertIsSelected()
+        ui.runOnIdle {
+            Assert.assertFalse(model.arrowJoystickEnabled)
+            Assert.assertTrue(model.enterSubmits)
+            Assert.assertEquals(ControlShortcutGesture.DOUBLE_TAP,model.shortcutGesture)
+        }
+        if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.S) {
+            ui.onNode(hasText("Use system colors") and isToggleable()).performScrollTo().assertIsOff().performClick().assertIsOn()
+            ui.runOnIdle {Assert.assertTrue(model.toolbarSystemColors)}
+        }
+    }
+
+    @Test fun displayKeepsThreeScreenAwakeModes() {
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
+            PreferencesForTest(model,page=PreferencesPage.DISPLAY)
+        }}
+        ui.onNodeWithText("Keep screen awake").performClick()
+        ui.onNodeWithText("While a terminal is visible").performClick()
+        ui.runOnIdle {Assert.assertEquals(KeepScreenAwake.VISIBLE,model.keepScreenAwake)}
+        ui.onNodeWithText("Appearance").assertIsDisplayed()
+        ui.onNodeWithText("Font size").assertIsDisplayed()
+    }
+}
+
+@Composable private fun PreferencesForTest(model: RexModel,page: PreferencesPage=PreferencesPage.INDEX,
+    onPage: (PreferencesPage)->Unit={},onToolbar: ()->Unit={}) {
+    PreferencesSheet(model,onAppearance={},onFont={},onToolbar=onToolbar,onControlItems={},onNeovim={},
+        onNetwork={},onSshKeys={},onAlerts={},onAbout={},onClose={},page=page,onPage=onPage)
+}

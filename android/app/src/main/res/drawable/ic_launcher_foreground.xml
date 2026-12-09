@@ -1,0 +1,4 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="16.5%">
+    <bitmap android:src="@drawable/concertina_mark" android:gravity="fill" android:filter="true"/>
+</inset>

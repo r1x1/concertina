@@ -1,0 +1,462 @@
+package io.github.r1x1.concertina
+
+import android.app.Application
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStore
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+class WorkspaceBrowserTest {
+    @get:Rule val ui=createComposeRule()
+    private val app=InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+    private val preferences="workspace-browser-${System.nanoTime()}"
+    private val store=ViewModelStore()
+    private lateinit var model:RexModel
+    private var browserVisible by mutableStateOf(true)
+
+    private val mac=ServerProfile.create("Test Mac","https://fixture.example","mac")
+    private val linux=ServerProfile.create("Ubuntu","https://linux.example","linux")
+    private val session=SessionItem("s","Work")
+    private val remoteSession=SessionItem("s","Deployments")
+    private val targets=listOf(SessionTarget(mac,session),SessionTarget(linux,remoteSession))
+    private val windows=listOf(
+        WindowItem("tab-a","window-abc123",(1..10).map {BlockItem("p$it","Pane $it")}),
+        WindowItem("tab-b","Tasks",listOf(BlockItem("logs","Logs"),BlockItem("shell","Build shell"))),
+    )
+    private val state=AppState(phase="connected",sessions=listOf(session),selectedSession=session.id,selectedBlock="p1",
+        windows=windows,paneCatalog=PaneCatalogSnapshot(emptyList(),false,false),
+        programs=windows.flatMap {it.blocks}.associate {it.id to ProgramIdentity.Terminal})
+    private val remote=PaneCatalogTarget(linux,remoteSession,
+        PaneCatalogEntry("s","p1","Deployment task",ProgramIdentity.Terminal,"","~/infra/builds"),null)
+    private val sources=listOf(PaneCatalog.collect(mac,state),PaneCatalogSource(linux,listOf(remote),false,false))
+    private var opened:String?=null
+    private var catalogPane:PaneCatalogTarget?=null
+    private var switched:String?=null
+    private var closed:TerminalCloseTarget?=null
+    private var creationServer:ServerProfile?=null
+
+    @Before fun createModel() {
+        ui.runOnUiThread {model=RexModel(app,preferences);store.put("browser",model)}
+    }
+
+    @After fun closeModel() {
+        ui.runOnUiThread {store.clear();app.deleteSharedPreferences(preferences)}
+    }
+
+    private fun show(current:() -> AppState = {state},sessions:List<SessionTarget> = targets,
+        catalog:List<PaneCatalogSource> = sources,canOpenCatalog:Boolean=true) {
+        ui.setContent {
+            var query by remember {mutableStateOf("")}
+            ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
+                FloatingNoticeLayer { Surface(modifier = Modifier.background(MaterialTheme.colorScheme.background).safeDrawingPadding(),
+                    color=MaterialTheme.colorScheme.background) {
+                    if (!browserVisible) return@Surface
+                    val appState = current()
+                    WorkspaceBrowser(model,model.activeClient,appState,appState.windows,appState.selectedSession,appState.selectedBlock,session.label,appState.connected,
+                        query=query,onQuery={query=it},onPane={opened=it},
+                        onOpenCatalog={catalogPane=it;canOpenCatalog},onSelectSession={switched=it;true},
+                        onServers={},onNewSession={creationServer=it},onMenu={},onClose={closed=it},
+                        sources=catalog,targets=sessions,activeServer=mac)
+                } }
+            }
+        }
+    }
+
+    private fun scrollTo(matcher:SemanticsMatcher) {
+        ui.onNode(hasScrollToIndexAction() and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(matcher)
+    }
+
+    @Test fun tabsStackVerticallyAndTheirPaneStripsScrollIndependently() {
+        show(sessions=targets.take(1), catalog=sources.take(1))
+        ui.onNodeWithText("Tab 1").assertIsDisplayed()
+        ui.onNodeWithText("window-abc123").assertDoesNotExist()
+        val first=ui.onNodeWithText("Pane 1").assertIsSelected().getUnclippedBoundsInRoot()
+        val second=ui.onNodeWithText("Pane 2").getUnclippedBoundsInRoot()
+        assertTrue(second.left>first.left)
+        assertEquals(first.top.value,second.top.value,1f)
+        val other=ui.onNodeWithText("Logs").getUnclippedBoundsInRoot()
+        assertTrue(other.top>first.bottom)
+        val strip=ui.onNodeWithContentDescription("Panes in Tab 1")
+        strip.performScrollToNode(hasText("Pane 10"))
+        ui.onNodeWithText("Pane 10").assertIsDisplayed().performClick()
+        assertEquals("p10",opened)
+        assertEquals(other.left.value,ui.onNodeWithText("Logs").getUnclippedBoundsInRoot().left.value,1f)
+        val search=ui.onNodeWithContentDescription("Search workspace")
+        search.performTextReplacement("Pane 2")
+        ui.onNode(hasText("Pane 2") and hasAnyAncestor(hasContentDescription("Panes in Tab 1"))).assertIsDisplayed()
+        search.performTextClearance()
+        ui.onNodeWithText("Pane 10").assertIsDisplayed()
+    }
+
+    @Test fun tabAndPaneActionsTargetTheirOwnRowsWithoutOpeningATerminal() {
+        show()
+        ui.onNodeWithContentDescription("Search workspace").performTextReplacement("Test Mac Tasks")
+        ui.onNodeWithText("Logs").assertIsDisplayed()
+        ui.onNodeWithText("Pane 1").assertDoesNotExist()
+        val tab=hasContentDescription("Tab actions for Tasks")
+        scrollTo(tab)
+        ui.onNode(tab).performClick()
+        ui.onNodeWithText("Close tab").performClick()
+        assertEquals(TerminalCloseTarget("s","tab-b","Tasks",true,listOf("logs","shell")),closed)
+        ui.onNodeWithContentDescription("Pane actions for Build shell").performScrollTo().performClick()
+        ui.onNodeWithText("Rename pane").assertIsDisplayed()
+        ui.onNodeWithText("Close pane").performClick()
+        assertEquals(TerminalCloseTarget("s","shell","Build shell",false,listOf("shell")),closed)
+        assertNull(opened)
+        assertNull(catalogPane)
+    }
+
+    @Test fun collapsingAndSearchingKeepBothServersWithTheSameSessionIdDistinct() {
+        show()
+        ui.onNodeWithText("Work").assertDoesNotExist()
+        ui.onNodeWithText("Deployments").assertDoesNotExist()
+        ui.onNodeWithText("Test Mac").performClick()
+        ui.onNodeWithText("Work").performClick()
+        ui.onNodeWithText("Tab 1").performClick()
+        ui.onNodeWithText("Pane 1").assertIsSelected()
+        ui.onNodeWithText("Work").performClick()
+        ui.onNodeWithText("Pane 1").assertDoesNotExist()
+        assertNull(switched)
+        val search=ui.onNodeWithContentDescription("Search workspace")
+        search.performTextReplacement("Pane 1")
+        ui.onNode(hasText("Pane 1") and isSelected()).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithText("Pane 1").assertDoesNotExist()
+        ui.onNodeWithText("Work").performClick()
+        ui.onNodeWithText("Pane 1").assertIsSelected()
+        search.performTextReplacement("infra/builds")
+        ui.onNodeWithText("Pane 1").assertDoesNotExist()
+        ui.onNodeWithText("Ubuntu").assertIsDisplayed()
+        ui.onNodeWithText("Deployments").assertIsDisplayed()
+        ui.onNodeWithText("Deployment task").performClick()
+        assertEquals(remote,catalogPane)
+        assertNull(opened)
+        search.performTextReplacement("Pane 1")
+        ui.onNodeWithText("Deployment task").assertDoesNotExist()
+        ui.onNode(hasText("Pane 1") and isSelected()).performClick()
+        assertEquals("p1",opened)
+
+        search.performTextReplacement("Deployments")
+        ui.onNodeWithContentDescription("Session actions for Deployments").performClick()
+        ui.onNodeWithText("Switch to session").performClick()
+        assertEquals(sessionKey(linux.id,remoteSession.id),switched)
+        search.performTextClearance()
+        scrollTo(hasText("Ubuntu"))
+        ui.onNodeWithText("Ubuntu").performClick()
+        scrollTo(hasText("Deployments"))
+        ui.onNodeWithText("Deployments").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "collapsed"))
+    }
+
+    @Test fun paneVisibilitySurvivesDisconnectAndFreshWorkspace() {
+        var connection by mutableStateOf(state)
+        show(current = { connection }, sessions = targets.take(1), catalog = sources.take(1))
+        ui.onNodeWithText("Tab 1").performClick()
+        ui.onNodeWithText("Pane 1").assertDoesNotExist()
+        ui.runOnIdle { connection = state.copy(phase = "disconnected", windows = emptyList()) }
+        ui.onNodeWithText("Offline").assertIsDisplayed()
+        ui.runOnIdle { browserVisible = false }
+        ui.onNodeWithText("Workspace").assertDoesNotExist()
+        ui.runOnIdle {
+            model = RexModel(app, preferences)
+            store.put("browser", model)
+            connection = state
+            browserVisible = true
+        }
+        ui.onNodeWithText("Tab 1").assertIsDisplayed()
+        ui.onNodeWithText("Pane 1").assertDoesNotExist()
+        ui.onNodeWithText("Logs").assertIsDisplayed()
+        ui.onNodeWithText("Tab 1").performClick()
+        ui.onNodeWithText("Pane 1").assertIsSelected()
+    }
+
+    @Test fun disconnectFadesSessionAndPaneLabelsUntilReconnect() {
+        var current by mutableStateOf(state)
+        show(current = { current }, sessions=targets.take(1), catalog=sources.take(1))
+
+        fun brightestTextPixel(label: String): Float {
+            val pixels = ui.onNodeWithText(label, useUnmergedTree = true).captureToImage().toPixelMap()
+            return (0 until pixels.height).maxOf { y ->
+                (0 until pixels.width).maxOf { x -> pixels[x, y].luminance() }
+            }
+        }
+
+        val server = brightestTextPixel("Test Mac")
+        val sessionTitle = brightestTextPixel("Work")
+        val paneTitle = brightestTextPixel("Pane 1")
+        ui.runOnIdle { current = state.copy(phase = "disconnected") }
+        ui.onNodeWithText("Offline").assertIsDisplayed()
+        assertTrue(brightestTextPixel("Work") < sessionTitle * 0.8f)
+        assertTrue(brightestTextPixel("Pane 1") < paneTitle * 0.8f)
+        assertEquals(server, brightestTextPixel("Test Mac"), 0.01f)
+
+        ui.runOnIdle { current = state }
+        assertEquals(sessionTitle, brightestTextPixel("Work"), 0.01f)
+        assertEquals(paneTitle, brightestTextPixel("Pane 1"), 0.01f)
+    }
+
+    @Test fun offlinePreviewOpensFromTheBrowserAndBackReturnsToTheSamePane() {
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {ConcertinaApp(model)}}
+        ui.onNodeWithText("Try preview").performClick()
+        val search=hasContentDescription("Search workspace")
+        ui.waitUntil(10_000) {ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty()}
+        ui.onNode(search).performTextReplacement("Terminal")
+        ui.onNode(search).performImeAction()
+        ui.onNode(hasText("Terminal") and isSelected()).performClick()
+        ui.waitUntil(5_000) {ui.onAllNodesWithContentDescription("Terminal actions").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
+        ui.onNode(search).assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
+        ui.waitUntil(5_000) { ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(search).assertTextContains("Terminal")
+        ui.onNode(hasText("Terminal") and isSelected()).assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("Terminal actions").performClick()
+        ui.onNodeWithText("Workspace browser").performClick()
+        ui.onNode(search).assertTextContains("Terminal")
+    }
+
+    @Test fun noticesLeaveTheOpenMenuAndPreferencesInPlace() {
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
+        ui.onNodeWithText("Try preview").performClick()
+        val menu = hasContentDescription("Workspace menu")
+        ui.waitUntil(5_000) { ui.onAllNodes(menu).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(menu).performClick()
+        ui.runOnIdle { model.notificationNotice = "Pane closed" }
+        ui.onNodeWithText("Pane closed").assertIsDisplayed().performTouchInput { swipeLeft() }
+        ui.onNodeWithContentDescription("Preferences").performClick()
+        ui.runOnIdle { model.notificationNotice = "Tab closed" }
+        ui.onNodeWithText("Tab closed").assertIsDisplayed()
+        ui.onNodeWithText("Tab closed").performTouchInput { swipeRight() }
+        ui.waitUntil { ui.onAllNodesWithText("Tab closed").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText("Preferences").assertIsDisplayed()
+    }
+
+    @Test fun anEmptyConnectedServerOffersCreationFromTheBrowser() {
+        show(current={AppState(phase="connected")},sessions=emptyList(),catalog=emptyList())
+        ui.onNodeWithContentDescription("Search workspace").assertIsDisplayed()
+        ui.onNodeWithText("Start a session on Test Mac.").assertIsDisplayed()
+        ui.onNodeWithText("New session").assertIsEnabled().performClick()
+        assertEquals(mac,creationServer)
+    }
+
+    @Test fun anEmptyRemoteServerCreatesItsFirstSessionOnThatServer() {
+        show(sessions=listOf(SessionTarget(mac,session)),
+            catalog=listOf(PaneCatalog.collect(mac,state),PaneCatalogSource(linux,emptyList(),false,false)))
+        ui.onNodeWithContentDescription("Server actions for Ubuntu").performClick()
+        ui.onNodeWithText("New session").performClick()
+        assertEquals(linux,creationServer)
+        assertNull(switched)
+    }
+
+    @Test fun failedOpenAndEmptySearchKeepTheBrowserUsable() {
+        show(canOpenCatalog=false)
+        val search=ui.onNodeWithContentDescription("Search workspace")
+        search.performTextReplacement("Ubuntu infra/builds")
+        ui.onNodeWithText("Deployment task").performClick()
+        ui.onNodeWithText("That pane is unavailable. Refresh to update the list.").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Refresh workspace").assertIsEnabled()
+        search.performTextReplacement("no-such-workspace-entry")
+        ui.onNodeWithText("No matching sessions, tabs or panes").assertIsDisplayed()
+        ui.onNodeWithText("Clear filter").performClick()
+        ui.onNodeWithText("Work").assertDoesNotExist()
+        ui.onNodeWithText("Test Mac").assertIsDisplayed()
+    }
+
+    @Test fun workingPanesUseCalmStatusWithoutIndeterminateProgressBarsAndActivityIsRemoved() {
+        val workingState = state.copy(workingBlocks = setOf("p1", "logs"))
+        show(current = { workingState })
+        ui.onNodeWithText("Workspace").assertIsDisplayed()
+        ui.onAllNodes(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+        ).assertCountEquals(0)
+        ui.onAllNodesWithText("Working").onFirst().assertIsDisplayed()
+    }
+
+    @Test fun serverMenuReordersSavedProfilesWithoutExpandingOrSwitching() {
+        ui.runOnUiThread {
+            store.clear()
+            app.getSharedPreferences(preferences, 0).edit()
+                .putString("servers", SavedServers.encode(listOf(mac,linux))).apply()
+            model=RexModel(app,preferences)
+            store.put("browser",model)
+        }
+        show()
+        ui.onNodeWithText("Reorder servers").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Server actions for Ubuntu").performClick()
+        ui.onNodeWithText("Reorder servers").performClick()
+        ui.onNodeWithContentDescription("Move Ubuntu up").performClick()
+        ui.onNodeWithText("Done").performClick()
+        assertTrue(ui.onNodeWithText("Ubuntu").getUnclippedBoundsInRoot().top <
+            ui.onNodeWithText("Test Mac").getUnclippedBoundsInRoot().top)
+        ui.onNodeWithText("Work").assertDoesNotExist()
+        ui.runOnIdle {
+            assertEquals(mac.id,model.activeServerId)
+            val saved=app.getSharedPreferences(preferences,0).getString("servers",null)
+            assertEquals(listOf(linux,mac),SavedServers.decode(saved,""))
+        }
+    }
+
+    @Test fun contextMenusReorderFullSiblingListsFromSearch() {
+        val other = SessionItem("other","Other session")
+        show(current={ state.copy(sessions=listOf(session,other)) },
+            sessions=targets + SessionTarget(mac,other))
+        ui.onNodeWithContentDescription("Search workspace").performTextReplacement("Build shell")
+        ui.onNodeWithContentDescription("Session actions for Work").performClick()
+        ui.onNodeWithText("Reorder sessions").performClick()
+        ui.onNodeWithContentDescription("Move Other session up").assertIsEnabled()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithContentDescription("Tab actions for Tasks").performClick()
+        ui.onNodeWithText("Reorder tabs").performClick()
+        ui.onNodeWithContentDescription("Move Tab 1 down").assertIsEnabled()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithContentDescription("Pane actions for Build shell").performClick()
+        ui.onNodeWithText("Reorder panes").performClick()
+        ui.onNodeWithContentDescription("Move Logs down").assertIsEnabled()
+        ui.onNodeWithContentDescription("Move Pane 1 down").assertDoesNotExist()
+        ui.onNodeWithText("Done").performClick()
+        assertNull(opened)
+        assertNull(switched)
+    }
+
+    @Test fun draggingAReorderRowMovesOnlyThatSibling() {
+        var ids by mutableStateOf(listOf("First", "Second", "Third"))
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
+            SiblingOrderSheet("Reorder sessions", "Test Mac", ids.map { it to it }, "First",
+                onMove = { id, before ->
+                    ids = requireNotNull(moveTabBefore(ids, id, before))
+                    true
+                }, onDismiss = {})
+        } }
+        val first = ui.onNodeWithText("First")
+        val last = ui.onNodeWithText("Third")
+        val distance = last.fetchSemanticsNode().boundsInRoot.center.y - first.fetchSemanticsNode().boundsInRoot.center.y
+        first.performTouchInput {
+            down(center)
+            advanceEventTime(700)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, distance + 2f))
+            up()
+        }
+        ui.runOnIdle { assertEquals(listOf("Second", "Third", "First"), ids) }
+    }
+
+    @Test fun workspaceMenuOmitsTheRemovedActivityView() {
+        ui.setContent {
+            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                WorkspaceActions(
+                    title = "Workspace", server = "Test Mac", pane = false, controlled = false, ready = true,
+                    dimensions = null, onControl = {}, onPaste = { false }, onImage = {}, onFile = {}, onCopy = {},
+                    onServers = {}, onPreferences = {}, onForwards = {}, onBrowser = null, onDismiss = {},
+                    onClosePane = null, programResume = null,
+                )
+            }
+        }
+        ui.onNodeWithText("Servers").assertIsDisplayed()
+        ui.onNodeWithText("Port forwarding").assertIsDisplayed()
+        ui.onNodeWithText("Activity").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Activity").assertDoesNotExist()
+    }
+
+    @Test fun expandedSessionHeaderEnclosesItsTabsAndPanesDirectlyBeneathIt() {
+        show(sessions=targets.take(1), catalog=sources.take(1))
+        val header = ui.onNodeWithText("Work").getUnclippedBoundsInRoot()
+        val tab = ui.onNodeWithText("Tab 1").getUnclippedBoundsInRoot()
+        val tabMenu = ui.onNodeWithContentDescription("Tab actions for Tab 1").getUnclippedBoundsInRoot()
+        val pane = ui.onNodeWithText("Pane 1").getUnclippedBoundsInRoot()
+        assertTrue(tab.top >= header.bottom)
+        assertTrue(pane.left >= header.left)
+        assertTrue(pane.top > tab.bottom)
+        val count = ui.onNodeWithText("· 10", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(tabMenu.left >= count.right)
+        assertTrue((tabMenu.left - count.right).value < 16f)
+        assertTrue((tab.bottom - tab.top).value >= 47.9f && (tabMenu.right - tabMenu.left).value >= 47.9f)
+        ui.onNodeWithText("Work").performClick()
+        ui.onNodeWithText("Tab 1").assertDoesNotExist()
+    }
+
+    @Test fun activeSessionStaysInItsStablePositionInsteadOfJumpingToTheTop() {
+        val earlier = SessionItem("earlier", "Alpha")
+        val multiSessions = listOf(earlier, session)
+        val multiState = state.copy(sessions = multiSessions, selectedSession = session.id)
+        val multiTargets = listOf(SessionTarget(mac, earlier), SessionTarget(mac, session))
+        val multiSources = listOf(PaneCatalog.collect(mac, multiState))
+        show(current = { multiState }, sessions = multiTargets, catalog = multiSources)
+        val alphaBounds = ui.onNodeWithText("Alpha").getUnclippedBoundsInRoot()
+        val workBounds = ui.onNodeWithText("Work").getUnclippedBoundsInRoot()
+        assertTrue(workBounds.top > alphaBounds.bottom)
+    }
+
+    @Test fun outlineAlignsSiblingLabelsAndSeparatesServerGroups() {
+        val personal = SessionItem("personal", "Personal")
+        val builds = SessionItem("builds", "Builds")
+        val sessions = listOf(personal, session, builds)
+        val current = state.copy(sessions = sessions, workingBlocks = setOf("p1"))
+        val buildPane = PaneCatalogTarget(mac, builds,
+            PaneCatalogEntry(builds.id, "log", "Release log", ProgramIdentity.Terminal, "", "~/builds", "logs"), null)
+        val local = PaneCatalog.collect(mac, current)
+        val catalog = listOf(local.copy(panes = local.panes + buildPane,
+            tabs = local.tabs + listOf(PaneCatalogTab(builds.id, "logs", "Logs"), PaneCatalogTab(builds.id, "shell", "Shell"))), sources.last())
+        val details = mapOf(personal.id to SessionDetail("", 1, 1), session.id to SessionDetail("", 2, 12), builds.id to SessionDetail("", 2, 1))
+        show(current = { current }, sessions = sessions.map { SessionTarget(mac, it, details[it.id]) } + targets.last(), catalog = catalog)
+        ui.onNodeWithText("Test Mac").performClick()
+
+        fun row(label: String) = ui.onNodeWithText(label).getUnclippedBoundsInRoot()
+        fun title(label: String) = ui.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(title("Personal").left.value, title("Work").left.value, 1f)
+        assertEquals(title("Work").left.value, title("Builds").left.value, 1f)
+        assertTrue(title("Test Mac").left < title("Work").left)
+        val siblingGap = row("Work").top - row("Personal").bottom
+        val groupGap = row("Ubuntu").top - row("Builds").bottom
+        assertTrue(siblingGap.value > 0 && groupGap > siblingGap)
+        val add = ui.onNodeWithContentDescription("New tab in Work").getUnclippedBoundsInRoot()
+        val menu = ui.onNodeWithContentDescription("Session actions for Work").getUnclippedBoundsInRoot()
+        assertTrue((add.right - add.left).value >= 47.9f && menu.left >= add.right)
+
+        ui.onNodeWithText("Builds").performClick()
+        ui.onNodeWithText("Logs").performClick()
+        ui.onNodeWithText("Release log").assertIsDisplayed()
+        assertTrue(title("Logs").left > title("Builds").left)
+        val strip = ui.onNodeWithContentDescription("Panes in Logs").getUnclippedBoundsInRoot()
+        val pane = row("Release log")
+        assertEquals((pane.left - strip.left).value, (strip.right - pane.right).value, 1f)
+    }
+
+    @Test fun largeSessionStatusWrapsBelowCountsAndKeepsActionsReachable() {
+        var created = false
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.5f)) {
+                ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                    WorkspaceSession(model, SessionTarget(mac, session, SessionDetail("", 12, 32)),
+                        current = true, expanded = false, hasBody = false, preview = false,
+                        status = SessionRowStatus(label = "5 unread updates", unread = 5), canCreateTab = true,
+                        onNewTab = { created = true }, onReorder = null, onToggle = {}, onSelect = {},
+                        modifier = Modifier.width(320.dp))
+                }
+            }
+        }
+        val counts = ui.onNodeWithText("12 tabs · 32 panes", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val status = ui.onNodeWithText("5 unread updates", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val add = ui.onNodeWithContentDescription("New tab in Work")
+        assertTrue(status.top >= counts.bottom)
+        assertTrue(status.right <= add.getUnclippedBoundsInRoot().left)
+        add.performClick()
+        assertTrue(created)
+    }
+}

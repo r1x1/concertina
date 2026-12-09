@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9f5">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <title>Multi-server workspace · Concertina</title>
+</head>
+<body>
+  <!-- Lucide icons. ISC License, Copyright Lucide Contributors 2022 and Cole Bemis 2013–2022.
+       Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee
+       is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+       THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE
+       INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE
+       FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+       OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+       OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+    <symbol id="i-brand" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><path d="M2 7l6.5 2.6v13.2L2 19.9z"/><path d="M6.9 7.5L9 4.1l6.2 2.5V20L10 18.1V8.6z"/><path d="m13.9 4.7 2.3-3.5 5.9 2.2v14.1l-5.4-2V5.8z"/></g></symbol>
+    <symbol id="i-outline" viewBox="0 0 24 24"><path d="M3 5h12M3 12h4m0-4v11h4m0-7h9m-5 7h6"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/><path d="M9 1v3m6-3v3m5 5h3m-3 6h3M9 20v3m6-3v3M1 9h3m-3 6h3"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M20 16V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11l-2 3a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1zM4 16h16"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-tab" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="M8 20V4m-4 4 4-4 4 4m4-4v16m-4-4 4 4 4-4"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/></g></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7m-7-7v15"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m5 12 7 7 7-7m-7 7V4"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7m-7 7h15"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17 18 6M7 6h11v11"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 8.5a16 16 0 0 1 20 0m-17 4a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 3.5h.01"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="6" width="17" height="12" rx="2"/><path d="M22 10v4"/><path fill="currentColor" stroke="none" d="M5 9h11v6H5z"/></symbol>
+  </svg>
+
+  <header class="mast"><div class="mast-inner">
+    <div class="identity"><span class="logomark"><svg class="icon"><use href="#i-brand"/></svg></span><b>Concertina</b><span class="slash">/</span><span class="lab">Design review</span></div>
+    <button id="reset" class="reset"><svg class="icon"><use href="#i-reset"/></svg>Reset demo</button>
+  </div></header>
+  <main>
+    <section class="intro">
+      <h1>Multi-server<br> workspace</h1>
+      <p>Two ways to browse your servers and put sessions, tabs, and panes in order.</p>
+    </section>
+    <fieldset class="concepts">
+      <legend>Navigation concept</legend>
+      <label class="concept"><input type="radio" name="concept" value="outline" checked>
+        <span class="concept-icon"><svg class="icon"><use href="#i-outline"/></svg></span>
+        <span class="concept-copy"><strong>Outline</strong><span>Expand branches. Sort in a sheet.</span></span><span class="choice"></span>
+      </label>
+      <label class="concept"><input type="radio" name="concept" value="focus">
+        <span class="concept-icon"><svg class="icon"><use href="#i-layers"/></svg></span>
+        <span class="concept-copy"><strong>Drill-down</strong><span>Open one level. Sort it in place.</span></span><span class="choice"></span>
+      </label>
+    </fieldset>
+    <section class="tasks"><h2>Try a task</h2>
+      <button data-task="servers"><svg class="icon"><use href="#i-move"/></svg>Reorder servers<span>↗</span></button>
+      <button data-task="session"><svg class="icon"><use href="#i-folder"/></svg>Explore a session<span>↗</span></button>
+      <button data-task="panes"><svg class="icon"><use href="#i-terminal"/></svg>Reorder panes<span>↗</span></button>
+    </section>
+    <section class="stage" aria-label="Interactive workspace prototype">
+      <div class="phone">
+        <div class="screen">
+          <div class="statusbar" aria-hidden="true"><span>9:41</span><span class="camera"></span><span class="radios"><svg class="icon"><use href="#i-wifi"/></svg><svg class="icon"><use href="#i-battery"/></svg></span></div>
+          <div id="app">
+            <div id="top"></div>
+            <div id="search-box" class="search-box"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" aria-label="Search workspace" placeholder="Search workspace" autocomplete="off" spellcheck="false"><button id="clear" aria-label="Clear search" hidden><svg class="icon"><use href="#i-x"/></svg></button></div>
+            <div id="browser" tabindex="-1" aria-label="Workspace content"></div>
+            <div id="inline-editor" hidden role="region" aria-labelledby="sheet-title"></div>
+          </div>
+          <div class="system-nav" aria-hidden="true"><span></span></div>
+          <dialog id="organizer" aria-labelledby="sheet-title" aria-describedby="sheet-tip">
+            <section class="sheet">
+              <div class="sheet-grip" aria-hidden="true"></div>
+              <p id="sheet-path" class="scope-path"></p>
+              <h2 id="sheet-title"></h2>
+              <p id="sheet-tip">Drag a handle or use the arrows.</p>
+              <ol id="order-list"></ol>
+              <div class="sheet-actions"><button id="cancel">Cancel</button><button id="done"><svg class="icon"><use href="#i-check"/></svg>Done</button></div>
+              <span class="sr" id="move-status" role="status"></span>
+            </section>
+          </dialog>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div class="sr" id="notice" role="status"></div>
+  <script type="module" src="workspace.js"></script>
+</body>
+</html>

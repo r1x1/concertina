@@ -1,0 +1,6 @@
+[tools]
+"vfox:mise-plugins/vfox-android-sdk" = "23.0"
+go = "1.27.5"
+java = "temurin-25"
+task = "3.54.0"
+uv = "0.12.21"

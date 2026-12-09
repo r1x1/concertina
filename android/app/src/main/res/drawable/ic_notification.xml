@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Open creases keep the three stepped faces legible in a single system tint. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M2,7 L8.5,9.6 V22.8 L2,19.9 Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6.9,7.5 L9,4.1 L15.2,6.6 V20 L10,18.1 V8.6 Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M13.9,4.7 L16.2,1.2 L22.1,3.4 V17.5 L16.7,15.5 V5.8 Z"/>
+</vector>

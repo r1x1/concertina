@@ -1,0 +1,11 @@
+{
+  "name": "Concertina",
+  "source": "source.png",
+  "model": "google/gemini-nano-banana-3 via OpenRouter",
+  "source_sha256": "c098ec9676ae8d32279cdf5d20493ee99025dc119acde92d5fc45e3b2744f999",
+  "foreground": "app/src/main/res/drawable-nodpi/concertina_mark.png",
+  "foreground_sha256": "5f4922f96bca8366b7959647a0ae254de1f3b45e0ea79f2c3d57f36bb2c328af",
+  "preparation": "From the 1024 px transparent source, clear alpha values of 8/255 or less and downsample to 512 px with Lanczos. Keep the original square framing.",
+  "launcher_layout": "Center the foreground on the gallery charcoal (#242825) with equal 16.5% insets.",
+  "monochrome": "app/src/main/res/drawable/ic_notification.xml"
+}

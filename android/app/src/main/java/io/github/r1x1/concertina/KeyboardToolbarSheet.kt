@@ -1,0 +1,166 @@
+package io.github.r1x1.concertina
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+
+@Composable internal fun KeyboardToolbarSheet(keys: List<ToolbarKey>,onSave: (List<ToolbarKey>)->Unit,onClose: ()->Unit) {
+    var encoded by rememberSaveable {mutableStateOf(ToolbarLayout.encode(keys))}
+    val draft=ToolbarLayout.decode(encoded)
+    val latestDraft by rememberUpdatedState(draft)
+    var selected by rememberSaveable {mutableIntStateOf(0)}
+    var dragged by remember {mutableStateOf<ToolbarKey?>(null)}
+    var fromToolbar by remember {mutableStateOf(false)}
+    var pointer by remember {mutableStateOf(Offset.Zero)}
+    var origin by remember {mutableStateOf(Offset.Zero)}
+    var toolbarBounds by remember {mutableStateOf(Rect.Zero)}
+    var paletteBounds by remember {mutableStateOf(Rect.Zero)}
+    val slotBounds=remember {mutableMapOf<ToolbarKey,Rect>()}
+    val availableBounds=remember {mutableMapOf<ToolbarKey,Rect>()}
+    val density=LocalDensity.current
+    val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
+    fun update(value: List<ToolbarKey>) {encoded=ToolbarLayout.encode(value);selected=selected.coerceIn(0,(value.size-1).coerceAtLeast(0))}
+    fun targetIndex(): Int {
+        val slots=latestDraft.mapIndexedNotNull {index,key->slotBounds[key]?.let {index to it}}
+        val last=slots.lastOrNull()
+        if(dragged !in latestDraft && latestDraft.size<ToolbarLayout.MAX_KEYS && last!=null &&
+            (if(rtl) pointer.x<last.second.center.x else pointer.x>last.second.center.x)) return latestDraft.size
+        return slots.minByOrNull {(_,bounds)->kotlin.math.abs(pointer.x-bounds.center.x)}?.first ?: 0
+    }
+    val overToolbar=dragged!=null && toolbarBounds.contains(pointer)
+    val overPalette=dragged!=null && paletteBounds.contains(pointer)
+    SettingsDrawer("Keyboard toolbar","Close keyboard toolbar",onClose) {
+        Box(Modifier.fillMaxSize().onGloballyPositioned {origin=it.boundsInRoot().topLeft}
+            .pointerInput(Unit) {
+                detectTabDrag(start={position->
+                    val root=position+origin
+                    val current=latestDraft
+                    val used=current.firstOrNull {slotBounds[it]?.contains(root)==true}
+                    val available=if(paletteBounds.contains(root)) ToolbarKey.entries.firstOrNull {it !in current && availableBounds[it]?.contains(root)==true} else null
+                    val item=used ?: available
+                    if(item==null) false else {dragged=item;fromToolbar=used!=null;pointer=root;true}
+                },move={delta->pointer+=delta},end={
+                    val item=dragged
+                    if(item!=null) {
+                        val current=latestDraft
+                        if(toolbarBounds.contains(pointer)) {
+                            val target=targetIndex()
+                            val result=ToolbarLayout.drop(current,item,target)
+                            update(result);selected=result.indexOf(item).coerceAtLeast(0)
+                        } else if(fromToolbar && paletteBounds.contains(pointer)) update(current-item)
+                    }
+                    dragged=null
+                },cancel={dragged=null})
+            }) {
+            Column(Modifier.fillMaxSize()) {
+                Text("PREVIEW",Modifier.padding(start=24.dp,end=24.dp,top=20.dp,bottom=10.dp),
+                    style=SettingsType.section,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().height(80.dp).padding(horizontal=24.dp).onGloballyPositioned {toolbarBounds=it.boundsInRoot()}
+                    .semantics {contentDescription="Your toolbar drop area"},horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
+                    if(draft.isEmpty()) Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(11.dp))
+                        .border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
+                        Text("Add a key below",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    draft.forEachIndexed {index,item->key(item.id) {
+                        DisposableEffect(item) {onDispose {slotBounds.remove(item)}}
+                        val highlighted=if(dragged!=null) overToolbar && targetIndex()==index else index==selected
+                        Box(Modifier.weight(1f).height(48.dp).onGloballyPositioned {slotBounds[item]=it.boundsInRoot()}
+                            .clip(RoundedCornerShape(9.dp)).background(if(highlighted) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                            .border(1.dp,if(highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,RoundedCornerShape(9.dp))
+                            .graphicsLayer {alpha=if(dragged==item) .3f else 1f}
+                            .clickable(role=Role.Tab) {selected=index}
+                            .semantics {
+                                contentDescription="Toolbar slot ${index+1}: ${item.label}";this.selected=index==selected
+                                customActions=buildList {
+                                    if(index>0) add(CustomAccessibilityAction("Move left") {update(ToolbarLayout.move(draft,index,-1));selected=index-1;true})
+                                    if(index<draft.lastIndex) add(CustomAccessibilityAction("Move right") {update(ToolbarLayout.move(draft,index,1));selected=index+1;true})
+                                    add(CustomAccessibilityAction("Remove from toolbar") {update(draft-item);true})
+                                }
+                            },contentAlignment=Alignment.Center) {
+                            CompositionLocalProvider(LocalContentColor provides if(highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
+                                ToolbarButtonFace(item)
+                            }
+                        }
+                    }}
+                    ChromeSymbol(ChromeIcon.KEYBOARD,Modifier.padding(start=8.dp).size(20.dp),MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
+                Row(Modifier.fillMaxWidth().padding(start=24.dp,end=16.dp,top=18.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(if(fromToolbar && dragged!=null) "DROP HERE TO REMOVE" else "AVAILABLE KEYS",Modifier.weight(1f),style=SettingsType.section,
+                        color=if(overPalette && fromToolbar) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if(dragged==null && draft.isNotEmpty()) TextButton(onClick={update(draft.filterIndexed {index,_->index!=selected})},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {
+                        Text("Remove selected",style=SettingsType.detail)
+                    }
+                }
+                LazyVerticalGrid(columns=GridCells.Fixed(4),modifier=Modifier.fillMaxWidth().weight(1f)
+                    .onGloballyPositioned {paletteBounds=it.boundsInRoot()}
+                    .semantics {contentDescription="Available toolbar buttons"},contentPadding=PaddingValues(8.dp),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    items(ToolbarKey.entries.filter {it !in draft},key={it.id}) {item->
+                        DisposableEffect(item) {onDispose {availableBounds.remove(item)}}
+                        Column(Modifier.height(58.dp).onGloballyPositioned {availableBounds[item]=it.boundsInRoot()}
+                            .clip(RoundedCornerShape(9.dp)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(9.dp))
+                            .graphicsLayer {alpha=if(dragged==item) .3f else 1f}
+                            .clickable(role=Role.Button) {
+                                val result=if(draft.size<ToolbarLayout.MAX_KEYS) draft+item else ToolbarLayout.assign(draft,selected,item)
+                                update(result);selected=result.indexOf(item).coerceAtLeast(0)
+                            }.semantics {contentDescription="Available button: ${item.label}"},
+                            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                            if(item.showsIcon && item.icon!=null) {
+                                ChromeSymbol(item.icon,Modifier.size(19.dp),MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(item.label,style=SettingsType.detail,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            } else if(item.keyCap!=item.label) {
+                                DockKeyLabel(item.keyCap,MaterialTheme.colorScheme.onSurface)
+                                Text(item.label,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            } else {
+                                DockKeyLabel(item.label,MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
+                Text("Tap a key to add it. Hold and drag the preview to reorder.",Modifier.padding(horizontal=24.dp,vertical=12.dp),
+                    style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
+                Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=14.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                    OutlinedButton(onClick={update(ToolbarLayout.defaults)}) {Text("Reset defaults",style=SettingsType.detail)}
+                    Button(onClick={onSave(draft);onClose()}) {Text("Save",style=SettingsType.row)}
+                }
+            }
+            dragged?.let {item->
+                Box(Modifier.size(44.dp).graphicsLayer {
+                    translationX=pointer.x-origin.x-with(density) {22.dp.toPx()}
+                    translationY=pointer.y-origin.y-with(density) {22.dp.toPx()}
+                    shadowElevation=with(density) {6.dp.toPx()};shape=RoundedCornerShape(11.dp);clip=true
+                }.zIndex(10f).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center) {ToolbarButtonFace(item)}
+            }
+        }
+    }
+}
+
+@Composable private fun ToolbarButtonFace(item: ToolbarKey) {
+    if(item.showsIcon && item.icon!=null) ChromeSymbol(item.icon,Modifier.size(19.dp),LocalContentColor.current)
+    else DockKeyLabel(item.keyCap,LocalContentColor.current)
+}
