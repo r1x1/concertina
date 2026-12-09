@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -103,6 +104,12 @@ internal val DockKeyShape = RoundedCornerShape(10.dp)
 
 internal data class DockKeyPalette(val container: Color, val border: Color, val content: Color)
 
+internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
+    container = surfaceContainerHigh.copy(alpha = 0.72f),
+    border = outline.copy(alpha = 0.48f),
+    content = onSurfaceVariant,
+)
+
 @Composable internal fun rememberDockKeyPalette(
     active: Boolean,
     readable: Boolean,
@@ -183,30 +190,21 @@ internal data class DockKeyPalette(val container: Color, val border: Color, val 
     enabled: Boolean,
     keyboardVisible: Boolean,
     readable: Boolean = enabled,
-    visualControlled: Boolean = controlled,
     inputKey: String = "",
     modifier: Modifier = Modifier,
     onPaste: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val prominent = !keyboardVisible && visualControlled
-    val targetContainer = when {
-        prominent -> colors.primary
-        keyboardVisible -> colors.surfaceContainerHigh.copy(alpha = 0.72f)
-        else -> colors.surfaceVariant
-    }
-    val targetBorder = when {
-        prominent -> colors.primary
-        else -> colors.outline.copy(alpha = 0.55f)
-    }
-    val targetIconColor = when {
-        prominent -> colors.onPrimary
-        else -> colors.onSurface
-    }.copy(alpha = if (readable) 0.92f else 0.36f)
-    val container by animateColorAsState(targetContainer, tween(FeedbackMillis), label = "KeyboardToggleBg")
+    val idle = colors.idleToolbarActionPalette()
+    val targetBorder = if (keyboardVisible) colors.outline.copy(alpha = 0.55f) else idle.border
+    val targetIconColor = if (keyboardVisible) colors.onSurface.copy(alpha = 0.92f) else idle.content
+    val container by animateColorAsState(idle.container, tween(FeedbackMillis), label = "KeyboardToggleBg")
     val border by animateColorAsState(targetBorder, tween(FeedbackMillis), label = "KeyboardToggleBorder")
-    val iconColor by animateColorAsState(targetIconColor, tween(FeedbackMillis), label = "KeyboardToggleIcon")
+    val iconColor by animateColorAsState(
+        if (readable) targetIconColor else targetIconColor.copy(alpha = 0.36f),
+        tween(FeedbackMillis), label = "KeyboardToggleIcon",
+    )
     val description = when {
         !controlled -> "Take control and show keyboard"
         keyboardVisible -> "Hide keyboard"

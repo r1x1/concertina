@@ -1,10 +1,12 @@
 package io.github.r1x1.concertina
 
 import android.app.Application
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -69,6 +71,9 @@ class PaneInputRowTest {
             ui.onNodeWithContentDescription("Escape").assertIsDisplayed()
             ui.onNodeWithContentDescription("Send prompt").assertIsDisplayed()
             ui.onNodeWithContentDescription("Show keyboard").assertIsDisplayed()
+            fun buttonFill(description: String) = ui.onNodeWithContentDescription(description)
+                .captureToImage().toPixelMap().let { it[it.width / 8, it.height / 2] }
+            assertEquals(buttonFill("More terminal keys"), buttonFill("Show keyboard"))
         } finally {
             ui.runOnIdle {store.clear()}
             application.deleteSharedPreferences(preferences)

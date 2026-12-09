@@ -131,7 +131,6 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                     enabled = ready,
                     keyboardVisible = keyboard,
                     readable = visualReady,
-                    visualControlled = visualControlled,
                     inputKey = target,
                     onPaste = { paste() },
                     onClick = onKeyboard,
@@ -298,15 +297,16 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
 ) {
     var expanded by remember(target) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val keyPalette = rememberDockKeyPalette(active = expanded, readable = true)
+    val activePalette = rememberDockKeyPalette(active = expanded, readable = true)
+    val keyPalette = if (expanded) activePalette else colors.idleToolbarActionPalette()
     Box {
         Box(
             Modifier
                 .width(38.dp)
                 .fillMaxHeight()
                 .clip(DockKeyShape)
-                .background(if (expanded) keyPalette.container else colors.surfaceContainerHigh.copy(alpha = 0.72f))
-                .border(1.dp, if (expanded) keyPalette.border else colors.outline.copy(alpha = 0.48f), DockKeyShape)
+                .background(keyPalette.container)
+                .border(1.dp, keyPalette.border, DockKeyShape)
                 .clickable(role = Role.Button) { expanded = true }
                 .semantics {
                     contentDescription = "More terminal keys"
@@ -314,7 +314,7 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                 },
             contentAlignment = Alignment.Center,
         ) {
-            DockKeyLabel("Fn", if (expanded) keyPalette.content else colors.onSurfaceVariant, emphasized = expanded)
+            DockKeyLabel("Fn", keyPalette.content, emphasized = expanded)
         }
         DropdownMenu(
             expanded = expanded,
