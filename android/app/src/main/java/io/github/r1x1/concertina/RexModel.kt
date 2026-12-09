@@ -479,9 +479,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         serverStatuses=serverStatuses-id
     }
     fun saveServer(id: String?,label: String,endpoint: String,icon: ServerIcon?=null): String? = runCatching {
-        val profile=ServerProfile.create(label,endpoint,id ?: java.util.UUID.randomUUID().toString(),icon ?: servers.firstOrNull {it.id==id}?.icon ?: ServerIcon.GLOBE)
+        val old = id?.let { serverId ->
+            requireNotNull(servers.firstOrNull { it.id == serverId }) { "That server is no longer saved" }
+        }
+        val profile=ServerProfile.create(label,endpoint,id ?: java.util.UUID.randomUUID().toString(),icon ?: old?.icon ?: ServerIcon.GLOBE)
         require(servers.none {it.id!=profile.id && it.endpoint==profile.endpoint}) {"That server is already saved"}
-        val old=servers.firstOrNull {it.id==profile.id}
         if(old!=null && old.endpoint!=profile.endpoint) {
             workspaceOutline.forget(old)
             PortForwards.forgetServer(getApplication(),old.id)
@@ -491,10 +493,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             removeConnection(old.id)
         }
         servers=if(old==null) servers+profile else servers.map {if(it.id==profile.id) profile else it}
-        persist()
-        val client=connection(profile)
-        if(activeServerId==profile.id) {activeClient=client;client.visible=true}
-        connectServer(profile.id)
+        if(activeServerId==profile.id) activeClient=connection(profile)
+        when {
+            old==null -> connectServer(profile.id)
+            old.endpoint!=profile.endpoint && profile.id in desired -> connectServer(profile.id,select=false)
+            else -> persist()
+        }
         updateActivity()
     }.exceptionOrNull()?.message
 

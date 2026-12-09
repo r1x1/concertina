@@ -4,8 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,16 +53,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
 }
 
-@Composable internal fun ServersSheet(model: RexModel,onDismiss: ()->Unit) {
-    var editingId by rememberSaveable {mutableStateOf<String?>(null)}
-    var editor by rememberSaveable {mutableStateOf(false)}
+@Composable internal fun ServersSheet(model: RexModel,scroll: LazyListState,onEditor: (String?)->Unit,onDismiss: ()->Unit) {
     var revealedServer by remember {mutableStateOf<String?>(null)}
     var orderFrom by rememberSaveable {mutableStateOf<String?>(null)}
-    val scroll=rememberLazyListState()
     val subtitle="${model.connectedCount} of ${model.servers.size} connected"
     val activity=remember(model.activitySources) {model.activitySources.associateBy {it.server.id}}
-    if(!editor) SettingsDrawer("Servers","Close servers",onDismiss,subtitle=subtitle,headerActions={
-        ChromeButton(ChromeIcon.ADD,"Add server") {revealedServer=null;editingId=null;editor=true}
+    SettingsDrawer("Servers","Close servers",onDismiss,subtitle=subtitle,headerActions={
+        ChromeButton(ChromeIcon.ADD,"Add server") {onEditor(null)}
     }) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f),state=scroll,
             contentPadding=PaddingValues(bottom=20.dp)) {
@@ -80,7 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         if(open) revealedServer=server.id else if(revealedServer==server.id) revealedServer=null
                     },
                     onSelect={onDismiss();model.connectServer(server.id)},
-                    onEdit={editingId=server.id;editor=true},
+                    onEdit={onEditor(server.id)},
                     onDisconnect={model.disconnectServer(server.id)},
                     onRemove={model.forgetServer(server.id)},
                     onReorder=if(model.servers.size > 1) ({ revealedServer=null; orderFrom=server.id }) else null,
@@ -88,16 +85,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             }
         }
         orderFrom?.let { ServerOrderSheet(model,it) { orderFrom=null } }
-    }
-    if(editor) {
-        val server=model.servers.firstOrNull {it.id==editingId}
-        if(editingId!=null && server==null) {
-            LaunchedEffect(editingId) {editor=false}
-            return
-        }
-        ServerEditor(server,onClose={editor=false},status=model.serverStatuses[server?.id] ?: ServerStatus(),
-            onRemove=server?.let {profile->{model.forgetServer(profile.id)}},
-            onSave={label,endpoint,icon->model.saveServer(server?.id,label,endpoint,icon)})
     }
 }
 
@@ -167,6 +154,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     Text(status.error,style=SettingsType.paneDetail,color=colors.error,maxLines=2,overflow=TextOverflow.Ellipsis)
                 }
             }
+            if (!revealed) ChromeButton(ChromeIcon.EDIT, "Edit server ${server.label}", onClick = onEdit)
         }
     }
     HorizontalDivider(Modifier.padding(start=56.dp),color=colors.outlineVariant)
@@ -184,7 +172,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ServerEditor(
     server: ServerProfile?,onClose: ()->Unit,status: ServerStatus=ServerStatus(),
-    onRemove: (() -> Unit)?=null,onSave: (String,String,ServerIcon)->String?,
+    onRemove: (() -> Unit)?=null,backDescription: String="Back to servers",onSave: (String,String,ServerIcon)->String?,
 ) {
     fun tailnetRunning(status: org.json.JSONObject)=status.optJSONObject("tailscale")?.optString("BackendState")=="Running"
     val tailnetConnected by remember {NetworkSettings.status.map {tailnetRunning(it)}}
@@ -266,7 +254,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
 
     SettingsDrawer(if(server==null) "Add server" else "Edit server","Close server editor",onClose,
-        onBack=onClose.takeIf {server!=null},backDescription="Back to servers",surfaceColor=colors.surface,
+        onBack=onClose.takeIf {server!=null},backDescription=backDescription,surfaceColor=colors.surface,
         dismissEnabled=!busy,headerActions={
             TextButton(::save,enabled=endpoint.isNotBlank() && !busy,modifier=Modifier.padding(end=4.dp),
                 contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)) {

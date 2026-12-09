@@ -18,6 +18,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -73,7 +78,7 @@ class WorkspaceBrowserTest {
                     WorkspaceBrowser(model,model.activeClient,appState,appState.windows,appState.selectedSession,appState.selectedBlock,session.label,appState.connected,
                         query=query,onQuery={query=it},onPane={opened=it},
                         onOpenCatalog={catalogPane=it;canOpenCatalog},onSelectSession={switched=it;true},
-                        onServers={},onNewSession={creationServer=it},onMenu={},onClose={closed=it},
+                        onServers={},onEditServer={},onNewSession={creationServer=it},onMenu={},onClose={closed=it},
                         sources=catalog,targets=sessions,activeServer=mac)
                 } }
             }
@@ -290,14 +295,80 @@ class WorkspaceBrowserTest {
         ui.onAllNodesWithText("Working").onFirst().assertIsDisplayed()
     }
 
-    @Test fun serverMenuReordersSavedProfilesWithoutExpandingOrSwitching() {
+    private fun loadSavedServers(profiles: List<ServerProfile> = listOf(mac, linux)) {
         ui.runOnUiThread {
             store.clear()
             app.getSharedPreferences(preferences, 0).edit()
-                .putString("servers", SavedServers.encode(listOf(mac,linux))).apply()
+                .putString("servers", SavedServers.encode(profiles)).apply()
             model=RexModel(app,preferences)
             store.put("browser",model)
         }
+    }
+
+    @Test fun visibleEditButtonUpdatesTheSavedServerInPlace() {
+        loadSavedServers()
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
+        ui.onNodeWithText("Servers").performClick()
+        ui.onNodeWithContentDescription("Edit server Ubuntu").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Edit server").assertIsDisplayed()
+        ui.onNodeWithText("Name").assertTextContains(linux.label).performTextReplacement("Build box")
+        val url = ui.onNodeWithText("Server URL")
+        url.assertTextContains(linux.endpoint).performTextReplacement(mac.endpoint)
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("That server is already saved").fetchSemanticsNodes().isNotEmpty() }
+
+        val updated = linux.copy(label = "Build box", endpoint = "https://build.example")
+        url.performTextReplacement(updated.endpoint)
+        ui.onNodeWithText("Save").performClick()
+        val edit = hasContentDescription("Edit server Build box")
+        ui.waitUntil(10_000) { ui.onAllNodes(edit).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(edit).assertIsDisplayed()
+        ui.runOnIdle {
+            val saved = app.getSharedPreferences(preferences, 0).getString("servers", null)
+            assertEquals(listOf(mac, updated), SavedServers.decode(saved, ""))
+            assertEquals(mac.id, model.activeServerId)
+            assertFalse(model.hasRequestedConnections)
+        }
+    }
+
+    @Test fun workspaceMenuOpensTheTargetServerAndBackDiscardsEdits() {
+        loadSavedServers()
+        ui.runOnUiThread { model.previewServer(mac.id) }
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
+        val actions = hasContentDescription("Server actions for Ubuntu")
+        ui.waitUntil(10_000) { ui.onAllNodes(actions).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(actions).performClick()
+        ui.onNodeWithText("Edit server").performClick()
+        ui.onNodeWithText("Server URL").assertTextContains(linux.endpoint)
+        ui.onNodeWithText("Name").assertTextContains(linux.label).performTextReplacement("Unsaved")
+        ui.onNodeWithContentDescription("Back to workspace").performClick()
+        ui.onNode(actions).assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals(listOf(mac, linux), model.servers)
+            assertEquals(mac.id, model.activeServerId)
+            assertFalse(model.hasRequestedConnections)
+        }
+    }
+
+    @Test fun changingAMaintainedServersUrlReconnectsItInTheBackground() {
+        val offline = linux.copy(endpoint = "http://127.0.0.1:1")
+        loadSavedServers(listOf(mac, offline))
+        MockWebServer().use { replacement ->
+            replacement.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            replacement.start(InetAddress.getByName("127.0.0.1"), 0)
+            val url = "http://127.0.0.1:${replacement.port}"
+            ui.runOnUiThread {
+                model.connectServer(offline.id, select = false)
+                assertNull(model.saveServer(offline.id, offline.label, url))
+                assertEquals(mac.id, model.activeServerId)
+            }
+            assertNotNull(replacement.takeRequest(10, TimeUnit.SECONDS))
+            ui.runOnUiThread { model.disconnectServer(offline.id) }
+        }
+    }
+
+    @Test fun serverMenuReordersSavedProfilesWithoutExpandingOrSwitching() {
+        loadSavedServers()
         show()
         ui.onNodeWithText("Reorder servers").assertDoesNotExist()
         ui.onNodeWithContentDescription("Server actions for Ubuntu").performClick()

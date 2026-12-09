@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,7 +78,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, VIM, ALERTS, ABOUT, SERVERS, ADD_SERVER, FORWARDS, NETWORK, SSH }
+private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, VIM, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, NETWORK, SSH }
 
 @Composable internal fun ConcertinaApp(model: RexModel) {
     FloatingNoticeLayer { ConcertinaContent(model) }
@@ -202,6 +203,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     val browsing = (browserOpen && !model.openFocusedPane) || noPane
     LaunchedEffect(noPane) { if (noPane) browserOpen = true }
     var page by rememberSaveable {mutableStateOf(Page.WORKSPACE)}
+    var editingServerId by rememberSaveable {mutableStateOf<String?>(null)}
     var preferencePage by rememberSaveable {mutableStateOf(PreferencesPage.INDEX)}
     var parents by rememberSaveable { mutableStateOf<List<Page>>(emptyList()) }
     var newSessionServer by remember {mutableStateOf<ServerProfile?>(null)}
@@ -232,6 +234,10 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     fun back() {
         page = parents.lastOrNull() ?: Page.WORKSPACE
         parents = parents.dropLast(1)
+    }
+    fun openServerEditor(id: String?) {
+        editingServerId = id
+        go(Page.SERVER_EDITOR)
     }
     fun showBrowser() {
         go(Page.WORKSPACE)
@@ -298,7 +304,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when {
                     !workspaceAvailable -> {
-                        if(model.servers.isEmpty()) EmptyServerContent(onAdd={go(Page.ADD_SERVER)},onPreview={model.previewServer(model.activeServerId)})
+                        if(model.servers.isEmpty()) EmptyServerContent(onAdd={openServerEditor(null)},onPreview={model.previewServer(model.activeServerId)})
                         else {
                             val colors=MaterialTheme.colorScheme
                             val cardShape=RoundedCornerShape(20.dp)
@@ -359,7 +365,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                         browserState.SaveableStateProvider("workspaceBrowser") {
                             WorkspaceBrowser(model,client,state,windows,session,selected,sessionLabel,ready,browserQuery,onBrowserQuery,
                                 onPane=::openPane,onOpenCatalog=model::openCatalogPane,onSelectSession=model::selectSessionTarget,
-                                onServers={go(Page.SERVERS)},onNewSession={server->dismissInput();newSessionServer=server},
+                                onServers={go(Page.SERVERS)},onEditServer=::openServerEditor,onNewSession={server->dismissInput();newSessionServer=server},
                                 onMenu={go(Page.ACTIONS)},onClose={closeTarget=it},visibleToUser=workspaceVisible)
                         }
                     }
@@ -450,6 +456,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
             programResume=if(resume) state.programResume else null)
     }
     if (page != Page.WORKSPACE && page != Page.ACTIONS) SettingsWindow {
+        val serverListState = rememberLazyListState()
         when(page) {
             Page.PREFERENCES -> PreferencesSheet(model,onAppearance={go(Page.APPEARANCE)},onFont={go(Page.FONT)},onToolbar={go(Page.KEYBOARD)},
                 onControlItems={go(Page.CTRL)},onNeovim={go(Page.VIM)},onNetwork={go(Page.NETWORK)},onSshKeys={go(Page.SSH)},
@@ -466,8 +473,18 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
             Page.SSH -> SshKeysSheet(onClose=::back)
             Page.ABOUT -> AboutSheet(onClose=::back, onNotice={model.notificationNotice=it})
             Page.ALERTS -> BackgroundAlertsSheet(model,onClose=::back)
-            Page.SERVERS -> ServersSheet(model,onDismiss=::back)
-            Page.ADD_SERVER -> ServerEditor(null,onClose=::back,onSave={label,url,icon->model.saveServer(null,label,url,icon)})
+            Page.SERVERS -> ServersSheet(model,serverListState,onEditor=::openServerEditor,onDismiss=::back)
+            Page.SERVER_EDITOR -> {
+                val server = model.servers.firstOrNull { it.id == editingServerId }
+                if (editingServerId != null && server == null) {
+                    LaunchedEffect(editingServerId) { back() }
+                } else {
+                    ServerEditor(server, onClose = ::back, status = model.serverStatuses[server?.id] ?: ServerStatus(),
+                        backDescription = if (parents.lastOrNull() == Page.SERVERS) "Back to servers" else "Back to workspace",
+                        onRemove = server?.let { profile -> { model.forgetServer(profile.id) } },
+                        onSave = { label, url, icon -> model.saveServer(server?.id, label, url, icon) })
+                }
+            }
             Page.FORWARDS -> PortForwardSheet(model.forwardServers(),model.activeServerId,onClose=::back,onStart={id->
                 withUploadNetwork({
                     val saved=PortForwards.items.firstOrNull {it.id==id}

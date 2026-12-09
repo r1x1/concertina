@@ -139,6 +139,7 @@ internal fun mergeWorkspaceCatalog(
     onOpenCatalog: (PaneCatalogTarget) -> Boolean,
     onSelectSession: (String) -> Boolean,
     onServers: () -> Unit,
+    onEditServer: (String) -> Unit,
     onNewSession: (ServerProfile) -> Unit,
     onMenu: () -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
@@ -448,6 +449,7 @@ internal fun mergeWorkspaceCatalog(
                         activityState = status?.state ?: ActivityState.WORKING,
                         onToggle = { setOpen(serverKey, !open) },
                         onNewSession = if (canCreate) ({ onNewSession(group.server) }) else null,
+                        onEdit = if (model.servers.any { it.id == group.server.id }) ({ onEditServer(group.server.id) }) else null,
                         onManage = onServers,
                         onReorder = if (model.servers.size > 1) ({ orderParent = WorkspaceOrderParent(group.server.id) }) else null,
                         modifier = workspaceItemMotion(search).padding(
@@ -654,6 +656,7 @@ internal fun mergeWorkspaceCatalog(
     activityState: ActivityState,
     onToggle: () -> Unit,
     onNewSession: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
     onManage: () -> Unit,
     onReorder: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -697,6 +700,7 @@ internal fun mergeWorkspaceCatalog(
             ChromeButton(ChromeIcon.MORE, "Server actions for ${server.label}") { menu = true }
             DropdownMenu(menu, { menu = false }) {
                 if (onNewSession != null) MenuAction("New session", ChromeIcon.ADD) { menu = false; onNewSession() }
+                if (onEdit != null) MenuAction("Edit server", ChromeIcon.EDIT) { menu = false; onEdit() }
                 if (onReorder != null) MenuAction("Reorder servers", ChromeIcon.MOVE) { menu = false; onReorder() }
                 MenuAction("Manage servers", ChromeIcon.SERVER) { menu = false; onManage() }
             }
