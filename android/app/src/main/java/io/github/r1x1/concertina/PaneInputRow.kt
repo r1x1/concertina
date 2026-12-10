@@ -297,11 +297,7 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
     Box {
         Box(
             Modifier
-                .width(48.dp)
-                .fillMaxHeight()
-                .clip(DockKeyShape)
-                .background(keyPalette.container)
-                .border(1.dp, keyPalette.border, DockKeyShape)
+                .toolbarActionKey(keyPalette)
                 .clickable(role = Role.Button) { expanded = true }
                 .semantics {
                     contentDescription = "More terminal keys"

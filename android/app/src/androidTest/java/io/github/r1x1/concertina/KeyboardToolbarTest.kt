@@ -1,8 +1,10 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +42,25 @@ class KeyboardToolbarTest {
         ui.onNodeWithContentDescription("Toolbar slot 1: Ctrl").assertExists()
         ui.onNodeWithText("Save").performClick()
         ui.runOnIdle {assertEquals(7,saved!!.size);assertEquals(ToolbarKey.PASTE,saved!![5])}
+    }
+    @Test fun previewKeepsFixedControlsVisibleAndNoninteractiveWhenKeysOverflow() {
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale=2f)) {
+                KeyboardToolbarSheet(ToolbarLayout.defaults,{}, {})
+            }
+        }}
+        val remove=ui.onNodeWithText("Remove selected").getUnclippedBoundsInRoot()
+        val rail=ui.onNodeWithContentDescription("Your toolbar drop area").getUnclippedBoundsInRoot()
+        assertTrue(remove.bottom<=rail.top)
+        for (description in listOf("Fn, fixed toolbar control","Keyboard, fixed toolbar control")) {
+            val control=ui.onNodeWithContentDescription(description).assertIsDisplayed().assertHasNoClickAction()
+            val bounds=control.getUnclippedBoundsInRoot()
+            assertEquals(48f,(bounds.right-bounds.left).value,.6f)
+            assertEquals(48f,(bounds.bottom-bounds.top).value,.6f)
+        }
+        ui.onNodeWithContentDescription("Toolbar slot 7: Enter").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("Fn, fixed toolbar control").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Keyboard, fixed toolbar control").assertIsDisplayed()
     }
     @Test fun paletteScrollingAndBoundaryFlingsNeverMoveOrDismissTheDrawer() {
         var closed=false

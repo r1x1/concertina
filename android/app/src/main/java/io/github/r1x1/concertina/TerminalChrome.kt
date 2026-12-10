@@ -105,6 +105,13 @@ internal val DockKeyShape = RoundedCornerShape(10.dp)
 
 internal data class DockKeyPalette(val container: Color, val border: Color, val content: Color)
 
+internal fun Modifier.toolbarActionKey(palette: DockKeyPalette) =
+    width(48.dp)
+        .fillMaxHeight()
+        .clip(DockKeyShape)
+        .background(palette.container)
+        .border(1.dp, palette.border, DockKeyShape)
+
 internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
     container = surfaceContainerHigh.copy(alpha = 0.72f),
     border = outline.copy(alpha = 0.48f),
@@ -212,12 +219,7 @@ internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
         else -> "Show keyboard"
     }
     Box(
-        modifier
-            .width(48.dp)
-            .fillMaxHeight()
-            .clip(DockKeyShape)
-            .background(container)
-            .border(1.dp, border, DockKeyShape),
+        modifier.toolbarActionKey(DockKeyPalette(container, border, iconColor)),
         contentAlignment = Alignment.Center,
     ) {
         key(inputKey) {

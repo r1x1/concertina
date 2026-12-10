@@ -3,10 +3,12 @@ package io.github.r1x1.concertina
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,9 +47,9 @@ import androidx.compose.ui.zIndex
     val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
     fun update(value: List<ToolbarKey>) {encoded=ToolbarLayout.encode(value);selected=selected.coerceIn(0,(value.size-1).coerceAtLeast(0))}
     fun targetIndex(): Int {
-        val slots=latestDraft.mapIndexedNotNull {index,key->slotBounds[key]?.let {index to it}}
+        val slots=latestDraft.mapIndexedNotNull {index,key->slotBounds[key]?.takeUnless {it.isEmpty}?.let {index to it}}
         val last=slots.lastOrNull()
-        if(dragged !in latestDraft && latestDraft.size<ToolbarLayout.MAX_KEYS && last!=null &&
+        if(dragged !in latestDraft && latestDraft.size<ToolbarLayout.MAX_KEYS && last!=null && last.first==latestDraft.lastIndex &&
             (if(rtl) pointer.x<last.second.center.x else pointer.x>last.second.center.x)) return latestDraft.size
         return slots.minByOrNull {(_,bounds)->kotlin.math.abs(pointer.x-bounds.center.x)}?.first ?: 0
     }
@@ -77,44 +79,61 @@ import androidx.compose.ui.zIndex
                 },cancel={dragged=null})
             }) {
             Column(Modifier.fillMaxSize()) {
-                Text("PREVIEW",Modifier.padding(start=24.dp,end=24.dp,top=20.dp,bottom=10.dp),
-                    style=SettingsType.section,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth().height(80.dp).padding(horizontal=24.dp).onGloballyPositioned {toolbarBounds=it.boundsInRoot()}
-                    .semantics {contentDescription="Your toolbar drop area"},horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
-                    if(draft.isEmpty()) Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(11.dp))
-                        .border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center) {
-                        Text("Add a key below",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                val colors=MaterialTheme.colorScheme
+                Row(Modifier.fillMaxWidth().padding(start=24.dp,end=16.dp,top=8.dp).heightIn(min=48.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Text("PREVIEW",Modifier.weight(1f).semantics {heading()},style=SettingsType.section,color=colors.onSurfaceVariant)
+                    if(dragged==null && draft.isNotEmpty()) TextButton(onClick={update(draft.filterIndexed {index,_->index!=selected})},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {
+                        Text("Remove selected",style=SettingsType.detail)
                     }
-                    draft.forEachIndexed {index,item->key(item.id) {
-                        DisposableEffect(item) {onDispose {slotBounds.remove(item)}}
-                        val highlighted=if(dragged!=null) overToolbar && targetIndex()==index else index==selected
-                        Box(Modifier.weight(1f).height(48.dp).onGloballyPositioned {slotBounds[item]=it.boundsInRoot()}
-                            .clip(RoundedCornerShape(9.dp)).background(if(highlighted) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
-                            .border(1.dp,if(highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,RoundedCornerShape(9.dp))
-                            .graphicsLayer {alpha=if(dragged==item) .3f else 1f}
-                            .clickable(role=Role.Tab) {selected=index}
-                            .semantics {
-                                contentDescription="Toolbar slot ${index+1}: ${item.label}";this.selected=index==selected
-                                customActions=buildList {
-                                    if(index>0) add(CustomAccessibilityAction("Move left") {update(ToolbarLayout.move(draft,index,-1));selected=index-1;true})
-                                    if(index<draft.lastIndex) add(CustomAccessibilityAction("Move right") {update(ToolbarLayout.move(draft,index,1));selected=index+1;true})
-                                    add(CustomAccessibilityAction("Remove from toolbar") {update(draft-item);true})
+                }
+                Row(Modifier.fillMaxWidth().height(PaneToolbarHeight).background(colors.surfaceContainer)
+                    .padding(horizontal=4.dp,vertical=1.dp),
+                    horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()
+                        .onGloballyPositioned {toolbarBounds=it.boundsInRoot()}
+                        .semantics {contentDescription="Your toolbar drop area"}) {
+                        val plan=ToolbarRailLayout.plan(draft,maxWidth.value,density.fontScale)
+                        val scroll=rememberScrollState()
+                        if(draft.isEmpty()) Box(Modifier.fillMaxSize().clip(DockKeyShape)
+                            .border(1.dp,colors.outline,DockKeyShape),contentAlignment=Alignment.Center) {
+                            Text("Add a key below",style=SettingsType.detail,color=colors.onSurfaceVariant)
+                        } else Row(Modifier.fillMaxSize().then(if(plan.scrollable) Modifier.horizontalScroll(scroll) else Modifier),
+                            horizontalArrangement=Arrangement.spacedBy(plan.gapDp.dp)) {
+                            draft.forEachIndexed {index,item->key(item.id) {
+                                DisposableEffect(item) {onDispose {slotBounds.remove(item)}}
+                                val highlighted=if(dragged!=null) overToolbar && targetIndex()==index else index==selected
+                                val palette=rememberDockKeyPalette(active=highlighted,readable=true)
+                                val width=if(plan.scrollable) Modifier.width(ToolbarRailLayout.scrollKeyWidthDp(item,density.fontScale).dp)
+                                    else Modifier.weight(1f)
+                                Box(width.fillMaxHeight().onGloballyPositioned {slotBounds[item]=it.boundsInRoot()}
+                                    .clip(DockKeyShape).background(palette.container).border(1.dp,palette.border,DockKeyShape)
+                                    .graphicsLayer {alpha=if(dragged==item) .3f else 1f}
+                                    .clickable(role=Role.Tab) {selected=index}
+                                    .semantics {
+                                        contentDescription="Toolbar slot ${index+1}: ${item.label}";this.selected=index==selected
+                                        customActions=buildList {
+                                            if(index>0) add(CustomAccessibilityAction("Move left") {update(ToolbarLayout.move(draft,index,-1));selected=index-1;true})
+                                            if(index<draft.lastIndex) add(CustomAccessibilityAction("Move right") {update(ToolbarLayout.move(draft,index,1));selected=index+1;true})
+                                            add(CustomAccessibilityAction("Remove from toolbar") {update(draft-item);true})
+                                        }
+                                    },contentAlignment=Alignment.Center) {
+                                    CompositionLocalProvider(LocalContentColor provides palette.content) {ToolbarButtonFace(item)}
+                                    if(item==ToolbarKey.CONTROL || item==ToolbarKey.ARROWS) DockKeyHintDot(false,palette.content)
                                 }
-                            },contentAlignment=Alignment.Center) {
-                            CompositionLocalProvider(LocalContentColor provides if(highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
-                                ToolbarButtonFace(item)
-                            }
+                            }}
                         }
-                    }}
-                    ChromeSymbol(ChromeIcon.KEYBOARD,Modifier.padding(start=8.dp).size(20.dp),MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val fixed=colors.idleToolbarActionPalette()
+                    Box(Modifier.toolbarActionKey(fixed).clearAndSetSemantics {contentDescription="Fn, fixed toolbar control"},
+                        contentAlignment=Alignment.Center) {DockKeyLabel("Fn",fixed.content)}
+                    Box(Modifier.toolbarActionKey(fixed).clearAndSetSemantics {contentDescription="Keyboard, fixed toolbar control"},
+                        contentAlignment=Alignment.Center) {ChromeSymbol(ChromeIcon.KEYBOARD,Modifier.size(20.dp),fixed.content)}
                 }
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
                 Row(Modifier.fillMaxWidth().padding(start=24.dp,end=16.dp,top=18.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text(if(fromToolbar && dragged!=null) "DROP HERE TO REMOVE" else "AVAILABLE KEYS",Modifier.weight(1f),style=SettingsType.section,
                         color=if(overPalette && fromToolbar) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    if(dragged==null && draft.isNotEmpty()) TextButton(onClick={update(draft.filterIndexed {index,_->index!=selected})},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {
-                        Text("Remove selected",style=SettingsType.detail)
-                    }
                 }
                 LazyVerticalGrid(columns=GridCells.Fixed(4),modifier=Modifier.fillMaxWidth().weight(1f)
                     .onGloballyPositioned {paletteBounds=it.boundsInRoot()}
