@@ -20,16 +20,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal val SessionCornerRadius = 12.dp
 
 internal fun Modifier.workspaceSessionGutter() = padding(start = 28.dp, end = 16.dp)
+
+@Composable internal fun WorkspaceDisclosure(expanded: Boolean, color: Color, modifier: Modifier = Modifier) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val rotation by animateFloatAsState(
+        if (!expanded) 0f else if (rtl) -90f else 90f,
+        tween(FeedbackMillis),
+        label = "Workspace disclosure",
+    )
+    ChromeSymbol(if (rtl) ChromeIcon.LEFT else ChromeIcon.RIGHT, modifier.size(16.dp).rotate(rotation), color)
+}
 
 internal data class SessionRowStatus(
     val state: ActivityState? = null,
@@ -181,11 +193,6 @@ internal fun Modifier.sessionBodyBorder(
         hasBody -> colors.surfaceVariant.copy(alpha = 0.62f)
         else -> colors.surfaceContainer
     }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 90f else 0f,
-        animationSpec = tween(durationMillis = NavigationMillis),
-        label = "SessionChevron",
-    )
     val countText = target.detail?.let(::sessionCountLabel)
     val hasStatus = status.label.isNotBlank() || status.busy
     val statusColor = workspaceStatusColor(status.state, status.terminalProgress)
@@ -224,11 +231,7 @@ internal fun Modifier.sessionBodyBorder(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ChromeSymbol(
-                    ChromeIcon.RIGHT,
-                    Modifier.size(16.dp).rotate(chevronRotation),
-                    if (current) colors.primary else colors.onSurfaceVariant,
-                )
+                WorkspaceDisclosure(expanded, if (current) colors.primary else colors.onSurfaceVariant)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -308,7 +311,6 @@ internal fun Modifier.sessionBodyBorder(
                         ChromeButton(ChromeIcon.MORE, "Session actions for $label", enabled = actionsReady) { menu = true }
                         DropdownMenu(menu, { menu = false }) {
                             if (!current) MenuAction("Switch to session", ChromeIcon.RIGHT) { menu = false; onSelect() }
-                            if (current) MenuAction("New tab", ChromeIcon.ADD, canCreateTab) { menu = false; onNewTab() }
                             MenuAction("Rename session", ChromeIcon.EDIT) { menu = false; rename = true }
                             if (onReorder != null) MenuAction("Reorder sessions", ChromeIcon.MOVE) { menu = false; onReorder() }
                             MenuAction("Close session", ChromeIcon.CLOSE, destructive = true) { menu = false; close = true }

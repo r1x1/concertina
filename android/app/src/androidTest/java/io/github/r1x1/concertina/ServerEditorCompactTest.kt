@@ -23,6 +23,30 @@ class ServerEditorCompactTest {
         ui.onNodeWithText("Work").assertIsDisplayed()
         ui.onNodeWithText("ssh://user@").assertIsDisplayed()
     }
+
+    @Test fun disconnectRequiresConfirmationAndKeepsTheDraft() {
+        val server=ServerProfile.create("Shipyard","https://shipyard.example")
+        var connected by mutableStateOf(true)
+        ui.setContent {
+            ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
+                ServerEditor(server,{},status=if(connected) ServerStatus("connected") else ServerStatus(),
+                    onDisconnect=if(connected) ({connected=false}) else null,onRemove={}) {_,_,_->null}
+            }
+        }
+        ui.onNodeWithText("Name").performTextReplacement("Unsaved")
+        val disconnect=ui.onNodeWithText("Disconnect server")
+        disconnect.performScrollTo().performClick()
+        ui.onNodeWithText("Disconnect server?").assertIsDisplayed()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.runOnIdle {assertTrue(connected)}
+        disconnect.performScrollTo().performClick()
+        ui.onNodeWithText("Disconnect").performClick()
+        ui.runOnIdle {assertFalse(connected)}
+        disconnect.assertDoesNotExist()
+        ui.onNodeWithText("Unsaved").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Edit server").assertIsDisplayed()
+    }
+
     @Test fun savedKeyActionsStayOnOneRowAndTheEditorFitsBothThemes() {
         val endpoint="ssh://compact-ui@127.0.0.1:2222"
         val pair=java.security.KeyPairGenerator.getInstance("RSA").apply {initialize(2048)}.generateKeyPair()

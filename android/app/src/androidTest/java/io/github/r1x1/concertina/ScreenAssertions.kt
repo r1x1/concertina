@@ -25,8 +25,6 @@ private fun SemanticsNodeInteraction.assertDrawerTypography(
     assertEquals(weight,style.fontWeight ?: FontWeight.Normal)
 }
 
-internal fun SemanticsNodeInteraction.swipeForSwitcherActions()=performTouchInput {swipeLeft()}
-
 internal fun SemanticsNodeInteraction.screenBounds(): android.graphics.Rect {
     val node=assertIsDisplayed().fetchSemanticsNode()
     val at=node.positionOnScreen

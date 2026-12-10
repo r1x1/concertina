@@ -13,7 +13,7 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
 
 ## Usage
 
-- Add an authenticated HTTPS or SSH endpoint under **⋮ → Servers**. Concertina
+- Add your first HTTPS or SSH server from the welcome screen. Open **Workspace → ⋮ → Servers** to add or edit saved connections. Concertina
   can keep several servers connected at once. [Connection setup](../docs/connections.md)
 - Tap the four-window button to browse sessions across connected servers. Scroll down through tabs and swipe across a tab’s row to see its panes. Search in place by session, tab, pane, program or directory.
 - Tap a thumbnail to open its terminal. Swipe horizontally in the terminal to switch between visible panes in that tab. The four-window button and Android Back return to the browser.
@@ -35,7 +35,7 @@ See [protocol details](PROTOCOL.md) and [device testing](TESTING.md). Bundled th
 
 ## File and image uploads
 
-Use **⋮ → Attach file** to upload a file or **⋮ → Image** to pick a photo. You
+In a pane, use **⋮ → Attach file** to upload a file or **⋮ → Attach image** to pick a photo. You
 can also paste an image from the clipboard or a supported keyboard. Uploads use
 the connected Rex server and require Rex API revision 11 or newer. Rex inserts
 the uploaded path into the pane where you started the upload. [Upload validation](../BUILDING.md#native-upload-checks)

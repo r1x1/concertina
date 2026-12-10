@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -54,7 +55,7 @@ class WorkspaceConnectionTest {
                 preferences.edit().remove("connected_servers").commit()
                 ActivityScenario.launch(MainActivity::class.java).use {
                     ui.onNodeWithText(host.label).assertIsDisplayed()
-                    ui.onNodeWithText("Connect").assertIsDisplayed()
+                    ui.onNodeWithContentDescription("Connect to ${host.label}").assertIsDisplayed()
                 }
             } finally {
                 preferences.edit().clear().commit()

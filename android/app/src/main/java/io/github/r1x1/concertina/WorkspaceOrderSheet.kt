@@ -21,7 +21,7 @@ import kotlinx.coroutines.delay
 /** The parent identifies the entire sibling list, even when the menu was opened from search. */
 internal data class WorkspaceOrderParent(
     val focus: String,
-    val server: ServerProfile? = null,
+    val server: ServerProfile,
     val session: String? = null,
     val tab: String? = null,
 )
@@ -36,10 +36,6 @@ internal data class WorkspaceOrderParent(
     ready: Boolean,
     onDismiss: () -> Unit,
 ) {
-    if (parent.server == null) {
-        ServerOrderSheet(model, parent.focus, onDismiss)
-        return
-    }
     val group = groups.firstOrNull { it.server.id == parent.server.id && it.server.endpoint == parent.server.endpoint }
     val section = group?.sessions?.firstOrNull { it.target.session.id == parent.session }
     val tab = section?.tabs?.firstOrNull { it.id == parent.tab }
@@ -142,7 +138,9 @@ internal data class WorkspaceOrderParent(
                     val label = labels.getValue(id)
                     val index = ids.indexOf(id)
                     Row(Modifier.fillMaxWidth()
-                        .then(if (drag.id == id) Modifier else Modifier.animateItem(placementSpec = tween(FeedbackMillis)))
+                        .then(if (drag.id == id) Modifier else Modifier.animateItem(
+                            fadeInSpec = null, placementSpec = tween(FeedbackMillis), fadeOutSpec = null,
+                        ))
                         .graphicsLayer { translationY = drag.translation(id, list) }
                         .zIndex(if (drag.id == id) 1f else 0f),
                         verticalAlignment = Alignment.CenterVertically) {

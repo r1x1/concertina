@@ -17,10 +17,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -54,11 +52,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 }
 
 @Composable internal fun ServersSheet(model: RexModel,scroll: LazyListState,onEditor: (String?)->Unit,onDismiss: ()->Unit) {
-    var revealedServer by remember {mutableStateOf<String?>(null)}
-    var orderFrom by rememberSaveable {mutableStateOf<String?>(null)}
+    var ordering by rememberSaveable {mutableStateOf(false)}
     val subtitle="${model.connectedCount} of ${model.servers.size} connected"
     val activity=remember(model.activitySources) {model.activitySources.associateBy {it.server.id}}
     SettingsDrawer("Servers","Close servers",onDismiss,subtitle=subtitle,headerActions={
+        if(model.servers.size>1) TextButton(onClick={ordering=true}) {
+            Text("Reorder",style=SettingsType.row)
+        }
         ChromeButton(ChromeIcon.ADD,"Add server") {onEditor(null)}
     }) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f),state=scroll,
@@ -73,64 +73,34 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     server,model.serverStatuses[server.id] ?: ServerStatus(),server.id==model.activeServerId,
                     unread=source?.items?.any {it.notifiable && it.key !in source.seen}==true,
                     working=source?.items?.any {it.state==ActivityState.WORKING}==true,
-                    revealed=revealedServer==server.id,onReveal={open->
-                        if(open) revealedServer=server.id else if(revealedServer==server.id) revealedServer=null
-                    },
                     onSelect={onDismiss();model.connectServer(server.id)},
                     onEdit={onEditor(server.id)},
-                    onDisconnect={model.disconnectServer(server.id)},
-                    onRemove={model.forgetServer(server.id)},
-                    onReorder=if(model.servers.size > 1) ({ revealedServer=null; orderFrom=server.id }) else null,
                 )
             }
         }
-        orderFrom?.let { ServerOrderSheet(model,it) { orderFrom=null } }
+        if(ordering) ServerOrderSheet(model,model.servers.firstOrNull()?.id.orEmpty()) {ordering=false}
     }
 }
 
 @Composable internal fun ServerDrawerRow(
     server: ServerProfile,status: ServerStatus,selected: Boolean,unread: Boolean,working: Boolean,
-    revealed: Boolean,onReveal: (Boolean)->Unit,
-    onSelect: ()->Unit,onEdit: ()->Unit,onDisconnect: ()->Unit,onRemove: ()->Unit,
-    onReorder: (() -> Unit)? = null,
+    onSelect: ()->Unit,onEdit: ()->Unit,
 ) {
-    var confirmation by remember(server.id) {mutableStateOf<ServerConfirmation?>(null)}
-    val actions=buildList {
-        add(SwitcherRowAction("Edit server",ChromeIcon.EDIT,run=onEdit))
-        if(onReorder!=null) add(SwitcherRowAction("Reorder servers",ChromeIcon.MOVE,run=onReorder))
-        if(status.maintained) add(SwitcherRowAction("Disconnect server",ChromeIcon.UNPLUG) {
-            confirmation=ServerConfirmation.DISCONNECT
-        })
-        add(SwitcherRowAction("Remove server",ChromeIcon.CLOSE,destructive=true) {
-            confirmation=ServerConfirmation.REMOVE
-        })
-    }
     val colors=MaterialTheme.colorScheme
-    val connecting=status.phase in listOf("connecting","reconnecting")
     val failed=status.phase=="error"
-    val connection=when(status.phase) {
-        "connected" -> "Connected"
-        "connecting" -> "Connecting…"
-        "reconnecting" -> "Reconnecting…"
-        "paused" -> "Paused"
-        "error" -> "Connection failed"
-        else -> "Disconnected"
-    }
+    val connection=status.label
     val accessibilityStatus=listOfNotNull(connection,"Viewing".takeIf {selected},"Working".takeIf {working},
         "Unread activity".takeIf {unread}).joinToString(", ")
     val labelColor=if(selected) colors.primary else colors.onSurface
-    SwitcherSwipeRow(revealed,onReveal,actions,enabled=true) {
-        Row(Modifier.fillMaxWidth().heightIn(min=64.dp)
-            .background(colors.surface)
-            .selectable(selected,role=Role.RadioButton,onClick={if(revealed) onReveal(false) else onSelect()})
+    Row(Modifier.fillMaxWidth().background(colors.surface).padding(end=12.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).heightIn(min=64.dp)
+            .selectable(selected,role=Role.RadioButton,onClick=onSelect)
             .semantics {
                 contentDescription="Server ${server.label}"
                 stateDescription=accessibilityStatus
-                customActions=actions.map {action->
-                    CustomAccessibilityAction(action.label) {onReveal(false);action.run();true}
-                }
             }
-            .padding(start=12.dp,end=12.dp,top=10.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically,
+            .padding(start=12.dp,end=8.dp,top=10.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Box(Modifier.width(3.dp).height(22.dp)
                 .then(if(selected) Modifier.background(colors.primary,RoundedCornerShape(2.dp)) else Modifier))
@@ -140,7 +110,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(server.label,Modifier.weight(1f),style=SettingsType.paneTitle,
-                        color=if(selected) colors.primary else labelColor,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        color=labelColor,maxLines=1,overflow=TextOverflow.Ellipsis)
                     Text(status.version.takeIf {status.connected && it.isNotBlank()} ?: connection,
                         Modifier.widthIn(max=118.dp),style=SettingsType.paneDetail,
                         color=if(failed) colors.error else colors.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -154,25 +124,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     Text(status.error,style=SettingsType.paneDetail,color=colors.error,maxLines=2,overflow=TextOverflow.Ellipsis)
                 }
             }
-            if (!revealed) ChromeButton(ChromeIcon.EDIT, "Edit server ${server.label}", onClick = onEdit)
         }
+        ChromeButton(ChromeIcon.EDIT,"Edit server ${server.label}",onClick=onEdit)
     }
     HorizontalDivider(Modifier.padding(start=56.dp),color=colors.outlineVariant)
-    confirmation?.let {action->
-        ServerConfirmationDialog(server,action,onCancel={confirmation=null},onConfirm={
-            confirmation=null
-            when(action) {
-                ServerConfirmation.DISCONNECT -> onDisconnect()
-                ServerConfirmation.REMOVE -> onRemove()
-            }
-        })
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ServerEditor(
     server: ServerProfile?,onClose: ()->Unit,status: ServerStatus=ServerStatus(),
-    onRemove: (() -> Unit)?=null,backDescription: String="Back to servers",onSave: (String,String,ServerIcon)->String?,
+    onDisconnect: (() -> Unit)?=null,onRemove: (() -> Unit)?=null,backDescription: String="Back to servers",
+    onSave: (String,String,ServerIcon)->String?,
 ) {
     fun tailnetRunning(status: org.json.JSONObject)=status.optJSONObject("tailscale")?.optString("BackendState")=="Running"
     val tailnetConnected by remember {NetworkSettings.status.map {tailnetRunning(it)}}
@@ -187,7 +149,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     var selectedKey by rememberSaveable(server?.id) {mutableStateOf(savedKey)}
     var routesOpen by remember {mutableStateOf(false)}
     var networkOpen by rememberSaveable {mutableStateOf(false)}
-    var confirmRemove by remember {mutableStateOf(false)}
+    var confirmation by remember(server?.id) {mutableStateOf<ServerConfirmation?>(null)}
     var busy by remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val scroll=rememberScrollState()
@@ -300,19 +262,33 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 if(ssh) SshKeyEditor(selectedKey,enabled=!busy) {selectedKey=it}
             }
             error?.let {Text(it,color=colors.error,style=SettingsType.detail)}
-            if(onRemove!=null) {
+            if(server!=null && (onDisconnect!=null || onRemove!=null)) {
                 HorizontalDivider(color=colors.outlineVariant.copy(alpha=.55f))
-                TextButton(onClick={confirmRemove=true},enabled=!busy,colors=ButtonDefaults.textButtonColors(contentColor=colors.error)) {
-                    ChromeSymbol(ChromeIcon.DELETE,Modifier.size(18.dp),LocalContentColor.current)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Remove server",style=SettingsType.row)
+                Column {
+                    if(onDisconnect!=null) TextButton(onClick={confirmation=ServerConfirmation.DISCONNECT},enabled=!busy) {
+                        ChromeSymbol(ChromeIcon.UNPLUG,Modifier.size(18.dp),LocalContentColor.current)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Disconnect server",style=SettingsType.row)
+                    }
+                    if(onRemove!=null) TextButton(onClick={confirmation=ServerConfirmation.REMOVE},enabled=!busy,
+                        colors=ButtonDefaults.textButtonColors(contentColor=colors.error)) {
+                        ChromeSymbol(ChromeIcon.DELETE,Modifier.size(18.dp),LocalContentColor.current)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Remove server",style=SettingsType.row)
+                    }
                 }
             }
         }
     }
-    if(confirmRemove && onRemove!=null && server!=null) {
-        ServerConfirmationDialog(server,ServerConfirmation.REMOVE,onCancel={confirmRemove=false},
-            onConfirm={confirmRemove=false;onRemove();onClose()})
+    val action=confirmation
+    if(action!=null && server!=null) {
+        ServerConfirmationDialog(server,action,onCancel={confirmation=null},onConfirm={
+            confirmation=null
+            when(action) {
+                ServerConfirmation.DISCONNECT -> onDisconnect?.invoke()
+                ServerConfirmation.REMOVE -> onRemove?.let {it();onClose()}
+            }
+        })
     }
 }
 

@@ -30,8 +30,9 @@ class BaselineProfileGenerator {
     @Test fun offlineTerminalJourney()=rule.collect(APP,includeInStartupProfile=true,maxIterations=5,stableIterations=2) {
         preview()
         check(device.currentPackageName==APP)
-        clickWhenVisible(By.desc("Terminal actions"))
-        clickWhenVisible(By.desc("Preferences"))
+        clickWhenVisible(By.desc("Workspace browser"))
+        clickWhenVisible(By.desc("Workspace menu"))
+        clickWhenVisible(By.text("Preferences"))
         clickWhenVisible(By.text("Display"))
         clickWhenVisible(By.text("Appearance"))
         clickWhenVisible(By.text("Light"))

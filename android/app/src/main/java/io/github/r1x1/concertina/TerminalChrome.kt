@@ -66,6 +66,7 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
     IMAGE(R.drawable.lucide_image),
     FILE(R.drawable.lucide_file),
     SERVER(R.drawable.lucide_server),
+    FORWARD(R.drawable.lucide_globe),
     REFRESH(R.drawable.lucide_refresh_cw),
     SUN(R.drawable.lucide_sun),
     MOON(R.drawable.lucide_moon),

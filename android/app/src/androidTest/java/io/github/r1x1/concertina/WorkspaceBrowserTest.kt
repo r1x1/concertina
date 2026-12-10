@@ -78,7 +78,7 @@ class WorkspaceBrowserTest {
                     WorkspaceBrowser(model,model.activeClient,appState,appState.windows,appState.selectedSession,appState.selectedBlock,session.label,appState.connected,
                         query=query,onQuery={query=it},onPane={opened=it},
                         onOpenCatalog={catalogPane=it;canOpenCatalog},onSelectSession={switched=it;true},
-                        onServers={},onEditServer={},onNewSession={creationServer=it},onMenu={},onClose={closed=it},
+                        onServers={},onPreferences={},onForwards={},onNewSession={creationServer=it},onClose={closed=it},
                         sources=catalog,targets=sessions,activeServer=mac)
                 } }
             }
@@ -234,19 +234,20 @@ class WorkspaceBrowserTest {
         ui.onNode(search).assertTextContains("Terminal")
         ui.onNode(hasText("Terminal") and isSelected()).assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Terminal actions").performClick()
-        ui.onNodeWithText("Workspace browser").performClick()
+        ui.onNodeWithText("Workspace browser").assertDoesNotExist()
+        ui.onNodeWithText("Servers").assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
+        ui.onNodeWithContentDescription("Workspace browser").performClick()
         ui.onNode(search).assertTextContains("Terminal")
     }
 
-    @Test fun noticesLeaveTheOpenMenuAndPreferencesInPlace() {
+    @Test fun preferencesNoticesDismissWithoutLeavingPreferences() {
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
         val menu = hasContentDescription("Workspace menu")
         ui.waitUntil(5_000) { ui.onAllNodes(menu).fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(menu).performClick()
-        ui.runOnIdle { model.notificationNotice = "Pane closed" }
-        ui.onNodeWithText("Pane closed").assertIsDisplayed().performTouchInput { swipeLeft() }
-        ui.onNodeWithContentDescription("Preferences").performClick()
+        ui.onNodeWithText("Preferences").performClick()
         ui.runOnIdle { model.notificationNotice = "Tab closed" }
         ui.onNodeWithText("Tab closed").assertIsDisplayed()
         ui.onNodeWithText("Tab closed").performTouchInput { swipeRight() }
@@ -257,7 +258,7 @@ class WorkspaceBrowserTest {
     @Test fun anEmptyConnectedServerOffersCreationFromTheBrowser() {
         show(current={AppState(phase="connected")},sessions=emptyList(),catalog=emptyList())
         ui.onNodeWithContentDescription("Search workspace").assertIsDisplayed()
-        ui.onNodeWithText("Start a session on Test Mac.").assertIsDisplayed()
+        ui.onAllNodesWithContentDescription("New session on Test Mac").assertCountEquals(1)
         ui.onNodeWithText("New session").assertIsEnabled().performClick()
         assertEquals(mac,creationServer)
     }
@@ -265,8 +266,9 @@ class WorkspaceBrowserTest {
     @Test fun anEmptyRemoteServerCreatesItsFirstSessionOnThatServer() {
         show(sessions=listOf(SessionTarget(mac,session)),
             catalog=listOf(PaneCatalog.collect(mac,state),PaneCatalogSource(linux,emptyList(),false,false)))
-        ui.onNodeWithContentDescription("Server actions for Ubuntu").performClick()
-        ui.onNodeWithText("New session").performClick()
+        val add = hasContentDescription("New session on Ubuntu")
+        ui.onAllNodes(add).assertCountEquals(1)
+        ui.onNode(add).performClick()
         assertEquals(linux,creationServer)
         assertNull(switched)
     }
@@ -280,7 +282,8 @@ class WorkspaceBrowserTest {
         ui.onNodeWithContentDescription("Refresh workspace").assertIsEnabled()
         search.performTextReplacement("no-such-workspace-entry")
         ui.onNodeWithText("No matching sessions, tabs or panes").assertIsDisplayed()
-        ui.onNodeWithText("Clear filter").performClick()
+        ui.onNodeWithText("Clear filter").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Clear search").performClick()
         ui.onNodeWithText("Work").assertDoesNotExist()
         ui.onNodeWithText("Test Mac").assertIsDisplayed()
     }
@@ -308,6 +311,7 @@ class WorkspaceBrowserTest {
     @Test fun visibleEditButtonUpdatesTheSavedServerInPlace() {
         loadSavedServers()
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
+        ui.onNodeWithContentDescription("Workspace menu").performClick()
         ui.onNodeWithText("Servers").performClick()
         ui.onNodeWithContentDescription("Edit server Ubuntu").assertIsDisplayed().performClick()
         ui.onNodeWithText("Edit server").assertIsDisplayed()
@@ -331,18 +335,52 @@ class WorkspaceBrowserTest {
         }
     }
 
-    @Test fun workspaceMenuOpensTheTargetServerAndBackDiscardsEdits() {
+    @Test fun changingTheViewedOfflineServersAddressReturnsToItsList() {
+        loadSavedServers()
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
+        ui.onNodeWithContentDescription("Workspace menu").performClick()
+        ui.onNodeWithText("Servers").performClick()
+        val edit = hasContentDescription("Edit server Test Mac")
+        ui.onNode(edit).performClick()
+        ui.onNodeWithText("Server URL").performTextReplacement("https://studio.example")
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntil(10_000) { ui.onAllNodes(edit).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasContentDescription("Server Test Mac") and hasText("https://studio.example")).assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals(mac.id, model.activeServerId)
+            assertFalse(model.hasRequestedConnections)
+        }
+    }
+
+    @Test fun connectingFromTheOutlineKeepsTheCurrentServerAndWorkspace() {
+        MockWebServer().use { peer ->
+            peer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            peer.start(InetAddress.getByName("127.0.0.1"), 0)
+            loadSavedServers(listOf(mac, linux.copy(endpoint = "http://127.0.0.1:${peer.port}")))
+            ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+            ui.onNodeWithContentDescription("Connect to Ubuntu").performClick()
+            assertNotNull(peer.takeRequest(10, TimeUnit.SECONDS))
+            ui.onNodeWithContentDescription("Search workspace").assertIsDisplayed()
+            ui.runOnIdle {
+                assertEquals(mac.id, model.activeServerId)
+                assertTrue(model.connectionRequested(linux.id))
+                model.disconnectServer(linux.id)
+            }
+        }
+    }
+
+    @Test fun serverEditorBackDiscardsEditsAndReturnsToTheServerList() {
         loadSavedServers()
         ui.runOnUiThread { model.previewServer(mac.id) }
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
-        val actions = hasContentDescription("Server actions for Ubuntu")
-        ui.waitUntil(10_000) { ui.onAllNodes(actions).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNode(actions).performClick()
-        ui.onNodeWithText("Edit server").performClick()
+        ui.onNodeWithContentDescription("Workspace menu").performClick()
+        ui.onNodeWithText("Servers").performClick()
+        val edit = hasContentDescription("Edit server Ubuntu")
+        ui.onNode(edit).performClick()
         ui.onNodeWithText("Server URL").assertTextContains(linux.endpoint)
         ui.onNodeWithText("Name").assertTextContains(linux.label).performTextReplacement("Unsaved")
-        ui.onNodeWithContentDescription("Back to workspace").performClick()
-        ui.onNode(actions).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Back to servers").performClick()
+        ui.onNode(edit).assertIsDisplayed()
         ui.runOnIdle {
             assertEquals(listOf(mac, linux), model.servers)
             assertEquals(mac.id, model.activeServerId)
@@ -367,12 +405,14 @@ class WorkspaceBrowserTest {
         }
     }
 
-    @Test fun serverMenuReordersSavedProfilesWithoutExpandingOrSwitching() {
+    @Test fun serversHeaderReordersSavedProfilesWithoutSwitching() {
         loadSavedServers()
-        show()
-        ui.onNodeWithText("Reorder servers").assertDoesNotExist()
-        ui.onNodeWithContentDescription("Server actions for Ubuntu").performClick()
-        ui.onNodeWithText("Reorder servers").performClick()
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+            ServersSheet(model, androidx.compose.foundation.lazy.rememberLazyListState(), onEditor = {}, onDismiss = {})
+        } }
+        val reorder=ui.onNodeWithText("Reorder")
+        ui.onNodeWithContentDescription("Add server").assertIsDisplayed()
+        reorder.assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Move Ubuntu up").performClick()
         ui.onNodeWithText("Done").performClick()
         assertTrue(ui.onNodeWithText("Ubuntu").getUnclippedBoundsInRoot().top <
@@ -382,7 +422,9 @@ class WorkspaceBrowserTest {
             assertEquals(mac.id,model.activeServerId)
             val saved=app.getSharedPreferences(preferences,0).getString("servers",null)
             assertEquals(listOf(linux,mac),SavedServers.decode(saved,""))
+            model.forgetServer(linux.id)
         }
+        reorder.assertDoesNotExist()
     }
 
     @Test fun contextMenusReorderFullSiblingListsFromSearch() {
@@ -428,21 +470,16 @@ class WorkspaceBrowserTest {
         ui.runOnIdle { assertEquals(listOf("Second", "Third", "First"), ids) }
     }
 
-    @Test fun workspaceMenuOmitsTheRemovedActivityView() {
-        ui.setContent {
-            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
-                WorkspaceActions(
-                    title = "Workspace", server = "Test Mac", pane = false, controlled = false, ready = true,
-                    dimensions = null, onControl = {}, onPaste = { false }, onImage = {}, onFile = {}, onCopy = {},
-                    onServers = {}, onPreferences = {}, onForwards = {}, onBrowser = null, onDismiss = {},
-                    onClosePane = null, programResume = null,
-                )
-            }
+    @Test fun workspaceMenuGroupsAppDestinationsAndKeepsPaneActionsInTheTerminal() {
+        show()
+        ui.onNodeWithContentDescription("Manage servers").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Workspace menu").performClick()
+        listOf("Servers", "Port forwarding", "Preferences").forEach {
+            ui.onAllNodesWithText(it).assertCountEquals(1)
+            ui.onNodeWithText(it).assertIsDisplayed()
         }
-        ui.onNodeWithText("Servers").assertIsDisplayed()
-        ui.onNodeWithText("Port forwarding").assertIsDisplayed()
+        ui.onNodeWithText("Take control").assertDoesNotExist()
         ui.onNodeWithText("Activity").assertDoesNotExist()
-        ui.onNodeWithContentDescription("Activity").assertDoesNotExist()
     }
 
     @Test fun expandedSessionHeaderEnclosesItsTabsAndPanesDirectlyBeneathIt() {

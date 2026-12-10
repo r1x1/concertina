@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,7 +15,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -139,9 +137,9 @@ internal fun mergeWorkspaceCatalog(
     onOpenCatalog: (PaneCatalogTarget) -> Boolean,
     onSelectSession: (String) -> Boolean,
     onServers: () -> Unit,
-    onEditServer: (String) -> Unit,
+    onPreferences: () -> Unit,
+    onForwards: () -> Unit,
     onNewSession: (ServerProfile) -> Unit,
-    onMenu: () -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
     sources: List<PaneCatalogSource> = model.paneCatalogSources,
     targets: List<SessionTarget> = model.sessionTargets,
@@ -264,7 +262,10 @@ internal fun mergeWorkspaceCatalog(
     val totalPanes = remember(allGroups) {
         allGroups.sumOf { group -> group.sessions.sumOf { section -> section.tabs.sumOf { it.panes.size } } }
     }
-    val subtitle = workspaceHeaderSummary(
+    val hasSessionData = totalSessions > 0 || ready || sources.isNotEmpty()
+    val subtitle = if (!hasSessionData && !preview) {
+        if (allGroups.size == 1) "1 saved server" else "${allGroups.size} saved servers"
+    } else workspaceHeaderSummary(
         preview = preview,
         serverCount = allGroups.size,
         sessionCount = totalSessions,
@@ -279,6 +280,7 @@ internal fun mergeWorkspaceCatalog(
             showSearchUpdating = false
         }
     }
+    var menu by remember { mutableStateOf(false) }
     val scrolled by remember(list) { derivedStateOf { list.canScrollBackward } }
     val dividerAlpha by animateFloatAsState(
         targetValue = if (scrolled) 0.55f else 0f,
@@ -319,13 +321,7 @@ internal fun mergeWorkspaceCatalog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                HeaderActionButton(
-                    description = "Manage servers",
-                    onClick = onServers,
-                ) {
-                    ChromeSymbol(ChromeIcon.SERVER, Modifier.size(19.dp), colors.onSurface.copy(alpha = 0.84f))
-                }
-                if (!preview) {
+                if (!preview && (ready || sources.isNotEmpty() || loading)) {
                     val canRefresh = !loading && (sources.isNotEmpty() || ready)
                     HeaderActionButton(
                         description = "Refresh workspace",
@@ -339,11 +335,13 @@ internal fun mergeWorkspaceCatalog(
                         )
                     }
                 }
-                HeaderActionButton(
-                    description = "Workspace menu",
-                    onClick = onMenu,
-                ) {
-                    ChromeSymbol(ChromeIcon.MORE, Modifier.size(19.dp), colors.onSurface.copy(alpha = 0.84f))
+                Box {
+                    ChromeButton(ChromeIcon.MORE, "Workspace menu") { menu = true }
+                    DropdownMenu(menu, { menu = false }) {
+                        MenuAction("Servers", ChromeIcon.SERVER) { menu = false; onServers() }
+                        MenuAction("Port forwarding", ChromeIcon.FORWARD) { menu = false; onForwards() }
+                        MenuAction("Preferences", ChromeIcon.SETTINGS) { menu = false; onPreferences() }
+                    }
                 }
             }
         }
@@ -417,22 +415,18 @@ internal fun mergeWorkspaceCatalog(
                             color = colors.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
-                        if (search) {
-                            Spacer(Modifier.height(2.dp))
-                            FilledTonalButton(
-                                onClick = { onQuery("") },
-                                shape = RoundedCornerShape(12.dp),
-                            ) {
-                                Text("Clear filter", style = SettingsType.detail.copy(fontWeight = FontWeight.Medium))
-                            }
-                        }
                     }
                 }
             }
             for ((groupIndex, group) in groups.withIndex()) {
                 val local = group.server.id == server.id && group.server.endpoint == server.endpoint
-                val connected = if (local) state.connected else model.serverStatuses[group.server.id]?.connected
-                    ?: sources.any { it.server.id == group.server.id && it.server.endpoint == group.server.endpoint }
+                val connection = if (local) ServerStatus(state.phase) else model.serverStatuses[group.server.id]
+                    ?: ServerStatus(if (sources.any { it.server == group.server }) "connected" else "disconnected")
+                val requested = model.connectionRequested(group.server.id)
+                val displayStatus = if (requested && connection.phase in listOf("disconnected", "paused")) {
+                    ServerStatus("connecting")
+                } else connection
+                val connected = connection.connected
                 val canCreate = if (local) ready && !preview else connected
                 val keys = WorkspaceOutlineKeys(group.server, preview && local)
                 val serverKey = keys.server
@@ -443,49 +437,21 @@ internal fun mergeWorkspaceCatalog(
                     val working = (local && state.workingBlocks.isNotEmpty()) ||
                         fullGroup.sessions.any { section -> section.tabs.any { tab -> tab.panes.any { it.activity == ActivityState.WORKING } } }
                     ServerSectionHeader(
-                        server = group.server, connected = connected, preview = preview && local,
+                        server = group.server, connection = displayStatus,
                         expanded = open, sessionCount = fullGroup.sessions.size,
                         activity = if (connected) status?.label.orEmpty().ifBlank { if (working) "Working" else "" } else "",
                         activityState = status?.state ?: ActivityState.WORKING,
                         onToggle = { setOpen(serverKey, !open) },
                         onNewSession = if (canCreate) ({ onNewSession(group.server) }) else null,
-                        onEdit = if (model.servers.any { it.id == group.server.id }) ({ onEditServer(group.server.id) }) else null,
-                        onManage = onServers,
-                        onReorder = if (model.servers.size > 1) ({ orderParent = WorkspaceOrderParent(group.server.id) }) else null,
-                        modifier = workspaceItemMotion(search).padding(
+                        onConnect = if (displayStatus.phase in listOf("disconnected", "error")) {
+                            { model.connectServer(group.server.id, select = false) }
+                        } else null,
+                        modifier = Modifier.padding(
                             start = 16.dp, end = 16.dp, top = if (groupIndex == 0) 0.dp else 16.dp,
                         ),
                     )
                 }
                 if (!open) continue
-                if (group.sessions.isEmpty()) item(key = "empty/${group.server.id}") {
-                    if (connected && (!local || !state.creating)) {
-                        EmptySessionContent(
-                            group.server.label,
-                            canCreate,
-                            { onNewSession(group.server) },
-                            Modifier.fillMaxWidth().workspaceSessionGutter().padding(top = 8.dp),
-                        )
-                    } else if (!local) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .workspaceSessionGutter().padding(top = 8.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(colors.surfaceContainer.copy(alpha = 0.65f))
-                                .border(1.dp, colors.outline.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                        ) {
-                            TextButton(onClick = { model.connectServer(group.server.id, select = false) }) { Text("Connect to load sessions") }
-                        }
-                    } else if (!ready && !loading && !preview) {
-                        Box(Modifier.workspaceSessionGutter().padding(top = 8.dp)) {
-                            FilledTonalButton(onClick = onServers, shape = RoundedCornerShape(12.dp)) {
-                                Text("Servers")
-                            }
-                        }
-                    }
-                }
                 val sessionAppearance = if (connected || (local && preview)) Modifier else DisconnectedSessionAppearance
                 for ((sessionIndex, section) in group.sessions.withIndex()) {
                     val target = section.target
@@ -505,7 +471,7 @@ internal fun mergeWorkspaceCatalog(
                             preview = preview && current,
                             status = sessionStatus[group.server.id to group.server.endpoint]?.get(target.session.id)
                                 ?: SessionRowStatus(),
-                            canCreateTab = current && ready && !preview,
+                            canCreateTab = current && ready && !preview && !(expanded && showNewTab),
                             onNewTab = client::createTab,
                             onReorder = if (fullGroup.sessions.size > 1) ({
                                 orderParent = WorkspaceOrderParent(target.session.id, group.server)
@@ -516,7 +482,7 @@ internal fun mergeWorkspaceCatalog(
                                     setOpen(sectionKey, true)
                                 }
                             },
-                            modifier = workspaceItemMotion(search).then(sessionAppearance)
+                            modifier = sessionAppearance
                                 .workspaceSessionGutter().padding(top = if (sessionIndex == 0) 8.dp else 4.dp),
                         )
                     }
@@ -526,7 +492,7 @@ internal fun mergeWorkspaceCatalog(
                             SessionBodySegment(
                                 current = current,
                                 isLast = true,
-                                modifier = workspaceItemMotion(search).then(sessionAppearance),
+                                modifier = sessionAppearance,
                             ) {
                                 Box(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
                                     FilledTonalButton(
@@ -548,35 +514,17 @@ internal fun mergeWorkspaceCatalog(
                             SessionBodySegment(
                                 current = current,
                                 isLast = true,
-                                modifier = workspaceItemMotion(search).then(sessionAppearance),
+                                modifier = sessionAppearance,
                             ) {
                                 if (source == null || source.loading) {
                                     SkeletonPaneStrip()
                                 } else {
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            if (source.incomplete) "Panes unavailable" else "No tabs",
-                                            Modifier.weight(1f),
-                                            style = SettingsType.detail,
-                                            color = colors.onSurfaceVariant,
-                                        )
-                                        TextButton(
-                                            onClick = {
-                                                if (onSelectSession(target.key)) {
-                                                    setOpen(sectionKey, true)
-                                                }
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                        ) {
-                                            Text("Open session", style = SettingsType.detail.copy(fontWeight = FontWeight.Medium))
-                                        }
-                                    }
+                                    Text(
+                                        if (source.incomplete) "Panes unavailable" else "No tabs",
+                                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        style = SettingsType.detail,
+                                        color = colors.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -590,7 +538,7 @@ internal fun mergeWorkspaceCatalog(
                             SessionBodySegment(
                                 current = current,
                                 isLast = isLastTab,
-                                modifier = workspaceItemMotion(search).then(sessionAppearance),
+                                modifier = sessionAppearance,
                             ) {
                                 WorkspaceTab(
                                     tab = tab,
@@ -648,65 +596,60 @@ internal fun mergeWorkspaceCatalog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun ServerSectionHeader(
     server: ServerProfile,
-    connected: Boolean,
-    preview: Boolean,
+    connection: ServerStatus,
     expanded: Boolean,
     sessionCount: Int,
     activity: String,
     activityState: ActivityState,
     onToggle: () -> Unit,
     onNewSession: (() -> Unit)?,
-    onEdit: (() -> Unit)?,
-    onManage: () -> Unit,
-    onReorder: (() -> Unit)?,
+    onConnect: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
-    var menu by remember { mutableStateOf(false) }
-    val angle by animateFloatAsState(if (expanded) 90f else 0f, tween(NavigationMillis), label = "Server disclosure")
+    val disclosure = if (sessionCount > 0) {
+        Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse server" else "Expand server", onClick = onToggle)
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+    } else Modifier
     Row(modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainerHigh),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clickable(role = Role.Button,
-            onClickLabel = if (expanded) "Collapse server" else "Expand server", onClick = onToggle)
-            .semantics { heading(); stateDescription = if (expanded) "Expanded" else "Collapsed" }
+        Row(Modifier.weight(1f).then(disclosure).semantics { heading() }
             .heightIn(min = 60.dp).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChromeSymbol(ChromeIcon.RIGHT, Modifier.size(16.dp).rotate(angle), colors.onSurfaceVariant)
+            if (sessionCount > 0) WorkspaceDisclosure(expanded, colors.onSurfaceVariant)
+            else ServerGlyph(server.icon, Modifier.size(16.dp), colors.onSurfaceVariant)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(server.label, Modifier.weight(1f, fill = false),
                         style = SettingsType.paneTitle.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    ServerGlyph(server.icon, Modifier.size(16.dp), colors.onSurfaceVariant)
+                    if (sessionCount > 0) ServerGlyph(server.icon, Modifier.size(16.dp), colors.onSurfaceVariant)
                 }
                 val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 18.sp)
-                val connection = if (connected) "Connected" else if (preview) "Preview" else "Offline"
                 val count = if (sessionCount == 1) "1 session" else "$sessionCount sessions"
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        CalmStatusDot(if (connected) workspaceConnectedColor() else colors.onSurfaceVariant, pulsing = false, size = 6.dp)
-                        Text(connection, style = detail, color = colors.onSurfaceVariant)
+                    if (connection.phase != "preview") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        CalmStatusDot(if (connection.connected) workspaceConnectedColor() else colors.onSurfaceVariant, pulsing = false, size = 6.dp)
+                        Text(connection.label, style = detail, color = colors.onSurfaceVariant)
                     }
-                    if (sessionCount > 0 || connected) Text(count, style = detail, color = colors.onSurfaceVariant)
+                    if (sessionCount > 0) Text(count, style = detail, color = colors.onSurfaceVariant)
+                    if (!connection.connected && sessionCount == 0) {
+                        Text(server.endpoint, style = detail.copy(fontFamily = MonoUi), color = colors.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     if (activity.isNotBlank()) Text(activity, style = detail, color = workspaceStatusColor(activityState))
                 }
             }
         }
-        if (expanded && sessionCount > 0 && onNewSession != null) {
+        if (onConnect != null) {
+            TextButton(onClick = onConnect, modifier = Modifier.padding(end = 6.dp)
+                .semantics { contentDescription = "Connect to ${server.label}" }) { Text("Connect") }
+        } else if (onNewSession != null && sessionCount == 0) {
+            TextButton(onClick = onNewSession, modifier = Modifier.padding(end = 6.dp)
+                .semantics { contentDescription = "New session on ${server.label}" }) { Text("New session") }
+        } else if (onNewSession != null) {
             ChromeButton(ChromeIcon.ADD, "New session on ${server.label}", onClick = onNewSession)
-        }
-        Box {
-            ChromeButton(ChromeIcon.MORE, "Server actions for ${server.label}") { menu = true }
-            DropdownMenu(menu, { menu = false }) {
-                if (onNewSession != null) MenuAction("New session", ChromeIcon.ADD) { menu = false; onNewSession() }
-                if (onEdit != null) MenuAction("Edit server", ChromeIcon.EDIT) { menu = false; onEdit() }
-                if (onReorder != null) MenuAction("Reorder servers", ChromeIcon.MOVE) { menu = false; onReorder() }
-                MenuAction("Manage servers", ChromeIcon.SERVER) { menu = false; onManage() }
-            }
         }
     }
 }
-
-private fun LazyItemScope.workspaceItemMotion(searching: Boolean): Modifier =
-    if (searching) Modifier else Modifier.animateItem(placementSpec = tween(NavigationMillis))

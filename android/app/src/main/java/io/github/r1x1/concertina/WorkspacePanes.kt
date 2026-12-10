@@ -265,11 +265,7 @@ internal data class WorkspaceStrip(val top: Int, val height: Int, val panes: Lis
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ChromeSymbol(
-                    if (expanded) ChromeIcon.CHEVRON else ChromeIcon.RIGHT,
-                    Modifier.size(16.dp),
-                    if (hasActivePane) colors.primary else colors.onSurfaceVariant,
-                )
+                WorkspaceDisclosure(expanded, if (hasActivePane) colors.primary else colors.onSurfaceVariant)
                 Text(
                     title,
                     Modifier.weight(1f, fill = false),

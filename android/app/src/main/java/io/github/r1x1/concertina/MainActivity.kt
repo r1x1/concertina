@@ -18,28 +18,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 class MainActivity : ComponentActivity() {
@@ -142,9 +135,13 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     val browserState=rememberSaveableStateHolder()
     var browserQuery by rememberSaveable { mutableStateOf("") }
     CompositionLocalProvider(LocalKeepScreenAwake provides model.keepScreenAwake) {
-        key(model.activeServerId, model.activeServer.endpoint) {
-            ConcertinaWorkspace(model,model.activeClient,browserState,browserQuery,{browserQuery=it},imageCommit,::chooseImage,::chooseFile) { action ->
-                withUploadNetwork(action)
+        key(model.activeServerId) {
+            // URL edits replace the client while the user stays in this profile's settings.
+            val pages = rememberSaveable { mutableStateOf(listOf(Page.WORKSPACE)) }
+            key(model.activeServer.endpoint) {
+                ConcertinaWorkspace(model,model.activeClient,pages,browserState,browserQuery,{browserQuery=it},imageCommit,::chooseImage,::chooseFile) { action ->
+                    withUploadNetwork(action)
+                }
             }
         }
     }
@@ -173,7 +170,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun ConcertinaWorkspace(
-    model: RexModel, client: RexConnection,
+    model: RexModel, client: RexConnection, pages: MutableState<List<Page>>,
     browserState: SaveableStateHolder, browserQuery: String, onBrowserQuery: (String)->Unit,
     imageCommit: (android.net.Uri,()->Unit)->Boolean, chooseImage: ()->Unit, chooseFile: ()->Unit,
     withUploadNetwork: (()->Unit)->Unit,
@@ -184,7 +181,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     val preview=state.phase=="preview"
     val selected=nav.block ?: state.selectedBlock.ifBlank {if(preview) "preview" else ""}
     val windows=when {
-        preview -> listOf(WindowItem("preview","Preview",listOf(BlockItem("preview","Shell"))))
+        preview -> listOf(WindowItem("preview","Shell",listOf(BlockItem("preview","Shell"))))
         session!=state.selectedSession -> emptyList()
         else -> client.orderedWindows(state)
     }
@@ -200,13 +197,14 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     } else state.phase
     var browserOpen by rememberSaveable {mutableStateOf(!model.openFocusedPane)}
     val noPane = ready && selected.isBlank()
-    val browsing = (browserOpen && !model.openFocusedPane) || noPane
+    val disconnected = !preview && !state.connected && !client.hasScreen && !model.hasRequestedConnections
+    val browsing = (browserOpen && !model.openFocusedPane) || noPane || disconnected
     val workspaceMotion = Modifier.navigateSurface(if (browsing) 0 else 1)
-    LaunchedEffect(noPane) { if (noPane) browserOpen = true }
-    var page by rememberSaveable {mutableStateOf(Page.WORKSPACE)}
+    LaunchedEffect(noPane, disconnected) { if (noPane || disconnected) browserOpen = true }
+    val page = pages.value.last()
+    val parents = pages.value.dropLast(1)
     var editingServerId by rememberSaveable {mutableStateOf<String?>(null)}
     var preferencePage by rememberSaveable {mutableStateOf(PreferencesPage.INDEX)}
-    var parents by rememberSaveable { mutableStateOf<List<Page>>(emptyList()) }
     var newSessionServer by remember {mutableStateOf<ServerProfile?>(null)}
     var closeTarget by remember(session) {mutableStateOf<TerminalCloseTarget?>(null)}
     var terminalView by remember {mutableStateOf<TerminalView?>(null)}
@@ -228,13 +226,11 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     fun go(destination: Page) {
         dismissInput()
         if(destination==Page.PREFERENCES) preferencePage=PreferencesPage.INDEX
-        if (destination == Page.WORKSPACE) parents = emptyList()
-        else if (page != destination && page != Page.ACTIONS) parents = parents + page
-        page=destination
+        if (destination == Page.WORKSPACE) pages.value = listOf(Page.WORKSPACE)
+        else if (page != destination) pages.value = pages.value + destination
     }
     fun back() {
-        page = parents.lastOrNull() ?: Page.WORKSPACE
-        parents = parents.dropLast(1)
+        pages.value = parents.ifEmpty { listOf(Page.WORKSPACE) }
     }
     fun openServerEditor(id: String?) {
         editingServerId = id
@@ -247,8 +243,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     fun focusPaneTarget(id: String): Boolean {
         if (!preview && !client.focusPane(id)) return false
         if (browsing) dismissInput()
-        parents = emptyList()
-        page=Page.WORKSPACE
+        pages.value = listOf(Page.WORKSPACE)
         browserOpen=false
         return true
     }
@@ -257,8 +252,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
         if(model.openFocusedPane) {
             dismissInput()
             browserOpen=false
-            parents=emptyList()
-            page=Page.WORKSPACE
+            pages.value = listOf(Page.WORKSPACE)
             model.openFocusedPane=false
         }
     }
@@ -297,77 +291,22 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
         if(controlled && keyboardShown) terminalView?.hideKeyboard()
         else if(controlled) terminalView?.keyboard() else client.takeControl()
     }
-    val workspaceAvailable=preview || state.connected || client.hasScreen || model.hasRequestedConnections || model.connectedCount>0
     Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))
             .imePadding().navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when {
-                    !workspaceAvailable -> {
-                        if(model.servers.isEmpty()) EmptyServerContent(onAdd={openServerEditor(null)},onPreview={model.previewServer(model.activeServerId)})
-                        else {
-                            val colors=MaterialTheme.colorScheme
-                            val cardShape=RoundedCornerShape(20.dp)
-                            Box(Modifier.fillMaxSize().padding(24.dp),contentAlignment=Alignment.Center) {
-                                Column(
-                                    Modifier
-                                        .widthIn(max=340.dp)
-                                        .fillMaxWidth()
-                                        .clip(cardShape)
-                                        .background(colors.surfaceContainer)
-                                        .border(1.dp,colors.outline.copy(alpha=0.48f),cardShape)
-                                        .padding(horizontal=24.dp,vertical=28.dp),
-                                    verticalArrangement=Arrangement.spacedBy(10.dp),
-                                    horizontalAlignment=Alignment.CenterHorizontally,
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .size(56.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(colors.surfaceContainerHigh)
-                                            .border(1.dp,colors.outline.copy(alpha=0.45f),RoundedCornerShape(16.dp)),
-                                        contentAlignment=Alignment.Center,
-                                    ) {
-                                        ServerGlyph(model.activeServer.icon,Modifier.size(28.dp),colors.onSurface)
-                                    }
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        model.activeServer.label,
-                                        style=SettingsType.title,
-                                        textAlign=TextAlign.Center,
-                                        maxLines=2,
-                                        overflow=TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        model.activeServer.endpoint,
-                                        style=SettingsType.detail.copy(fontFamily=MonoUi,fontSize=12.5.sp),
-                                        color=colors.onSurfaceVariant,
-                                        textAlign=TextAlign.Center,
-                                        maxLines=2,
-                                        overflow=TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    Button(
-                                        onClick={model.connectServer(model.activeServerId)},
-                                        modifier=Modifier.fillMaxWidth(),
-                                        shape=RoundedCornerShape(12.dp),
-                                        contentPadding=PaddingValues(vertical=12.dp),
-                                    ) { Text("Connect",style=SettingsType.paneTitle) }
-                                    TextButton(
-                                        onClick={go(Page.SERVERS)},
-                                        shape=RoundedCornerShape(12.dp),
-                                    ) { Text("Servers",style=SettingsType.row) }
-                                }
-                            }
-                        }
+                    model.servers.isEmpty() && !preview -> {
+                        EmptyServerContent(onAdd = { openServerEditor(null) }, onPreview = { model.previewServer(model.activeServerId) })
                     }
                     browsing -> Column(workspaceMotion) {
                         browserState.SaveableStateProvider("workspaceBrowser") {
                             WorkspaceBrowser(model,client,state,windows,session,selected,sessionLabel,ready,browserQuery,onBrowserQuery,
                                 onPane=::openPane,onOpenCatalog=model::openCatalogPane,onSelectSession=model::selectSessionTarget,
-                                onServers={go(Page.SERVERS)},onEditServer=::openServerEditor,onNewSession={server->dismissInput();newSessionServer=server},
-                                onMenu={go(Page.ACTIONS)},onClose={closeTarget=it},visibleToUser=workspaceVisible)
+                                onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
+                                onNewSession={server->dismissInput();newSessionServer=server},
+                                onClose={closeTarget=it},visibleToUser=workspaceVisible)
                         }
                     }
                     else -> Column(workspaceMotion) {
@@ -440,19 +379,20 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
             }
         }
     }
-    if(page==Page.ACTIONS) {
-        val resume=ready && !browsing && state.supportsProgramResume && block!=null
+    if (page == Page.ACTIONS && (browsing || block == null)) {
+        LaunchedEffect(Unit) { back() }
+    } else if (page == Page.ACTIONS && block != null) {
+        val resume = ready && state.supportsProgramResume
         if(resume) DisposableEffect(client,session,selected,state.connectionEpoch,state.navigationId) {
             client.watchProgramResume(state,true);onDispose {client.watchProgramResume(state,false)}
         }
-        WorkspaceActions(if(browsing) "Workspace" else title,if(preview) "Preview" else model.activeServer.label,
-            pane=!browsing && block!=null, controlled=controlled, ready=ready, dimensions=client.screenDimensions,
+        TerminalActions(title,if(preview) "Preview" else model.activeServer.label,
+            controlled=controlled, ready=ready, dimensions=client.screenDimensions,
             onControl={if(controlled) client.releaseControl() else client.takeControl(false)},onPaste=::pasteClipboard,
             onImage=chooseImage,onFile=chooseFile,onCopy={client.terminal.value?.let { screen->
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Terminal",screen.visibleText()))
-            }},onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
-            onBrowser=if(browsing) null else ::showBrowser,onDismiss=::back,
-            onClosePane=block?.let { {closeTarget=TerminalCloseTarget(session,it.id,title,false,listOf(it.id))} },
+            }},onDismiss=::back,
+            onClosePane={closeTarget=TerminalCloseTarget(session,block.id,title,false,listOf(block.id))},
             programResume=if(resume) state.programResume else null)
     }
     if (page != Page.WORKSPACE && page != Page.ACTIONS) SettingsWindow(
@@ -488,6 +428,8 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                 } else {
                     ServerEditor(server, onClose = ::back, status = model.serverStatuses[server?.id] ?: ServerStatus(),
                         backDescription = if (parents.lastOrNull() == Page.SERVERS) "Back to servers" else "Back to workspace",
+                        onDisconnect = server?.takeIf { model.connectionRequested(it.id) || model.serverStatuses[it.id]?.maintained == true }
+                            ?.let { profile -> { model.disconnectServer(profile.id) } },
                         onRemove = server?.let { profile -> { model.forgetServer(profile.id) } },
                         onSave = { label, url, icon -> model.saveServer(server?.id, label, url, icon) })
                 }

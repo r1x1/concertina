@@ -11,9 +11,9 @@ import org.junit.runner.RunWith
 class TerminalControlButtonTest {
     @get:Rule val ui=createComposeRule()
     @Test fun ownershipRemainsAvailableAsAMenuAction() {
-        ui.setContent {var controlled by remember {mutableStateOf(false)};MaterialTheme {WorkspaceActions("Shell","Server",true,controlled,true,null,
-            onControl={controlled=!controlled},onPaste={false},onImage={},onFile={},onCopy={},onServers={},
-            onPreferences={},onForwards={},onBrowser=null,onDismiss={},onClosePane=null,programResume=null)}}
+        ui.setContent {var controlled by remember {mutableStateOf(false)};MaterialTheme {TerminalActions("Shell","Server",controlled,true,null,
+            onControl={controlled=!controlled},onPaste={false},onImage={},onFile={},onCopy={},
+            onDismiss={},onClosePane=null,programResume=null)}}
         ui.onNodeWithText("Take control").performClick();ui.onNodeWithText("Release control").assertIsDisplayed().performClick()
         ui.onNodeWithText("Take control").assertIsDisplayed();ui.onNodeWithContentDescription("Take terminal control").assertDoesNotExist()
     }

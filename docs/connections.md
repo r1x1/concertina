@@ -1,8 +1,8 @@
 # Connecting Concertina
 
-Open **Servers** and add your Rex server URL. The default **Phone network / VPN** route uses the phone's network, including a VPN that is already connected. Each server has its own route.
+From Workspace, open **⋮ → Servers** and tap **Add server** to enter your Rex server URL. The default **Phone network / VPN** route uses the phone's network, including a VPN that is already connected. Each server has its own route.
 
-To edit a saved connection, tap the pencil beside its name in **Servers**, or choose **Edit server** from its workspace menu. Tap **Save** to apply your changes. If you change the URL of a connected server, Concertina reconnects using the new address. Offline servers stay offline.
+To edit a saved connection, tap the pencil beside its name in **Servers**. Tap **Save** to apply your changes. If you change the URL of a connected server, Concertina reconnects using the new address. Offline servers stay offline.
 
 ## SSH
 

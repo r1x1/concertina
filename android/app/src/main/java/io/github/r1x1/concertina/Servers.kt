@@ -83,6 +83,15 @@ internal fun serverCheckFailure(error: String): String {
 
 data class ServerStatus(val phase: String="disconnected",val error: String="",val version: String="") {
     val connected: Boolean get()=phase=="connected"
+    val label: String get() = when (phase) {
+        "connected" -> "Connected"
+        "connecting" -> "Connecting…"
+        "reconnecting" -> "Reconnecting…"
+        "error" -> "Connection failed"
+        "paused" -> "Paused"
+        "preview" -> "Preview"
+        else -> "Offline"
+    }
     val maintained: Boolean get()=phase in listOf("connected","connecting","reconnecting","paused")
 }
 

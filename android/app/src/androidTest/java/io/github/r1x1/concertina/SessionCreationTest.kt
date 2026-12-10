@@ -41,13 +41,4 @@ class SessionCreationTest {
         ui.onNodeWithText("Create").assertIsNotEnabled()
         ui.runOnIdle {assertEquals(0,calls)}
     }
-    @Test fun emptyConnectedServerHasAnExplicitCreationAction() {
-        var requested=0
-        ui.setContent {ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
-            EmptySessionContent("Ubuntu",true,{requested++})
-        }}
-        ui.onNodeWithText("Start a session on Ubuntu.").assertIsDisplayed()
-        ui.onNodeWithText("New session").assertIsEnabled().performClick()
-        ui.runOnIdle {assertEquals(1,requested)}
-    }
 }

@@ -259,7 +259,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         private set
     val activeServer: ServerProfile get()=servers.firstOrNull {it.id==activeServerId} ?: ServerProfile.Empty
     internal val hasRequestedConnections: Boolean get()=desired.isNotEmpty()
-    internal val activeConnectionRequested: Boolean get()=activeServerId in desired
+    internal fun connectionRequested(id: String): Boolean = id in desired
+    internal val activeConnectionRequested: Boolean get() = connectionRequested(activeServerId)
     val connectedCount: Int get()=serverStatuses.values.count {it.connected}
 
     init {viewModelScope.launch {NetworkSettings.revision.drop(1).collect {connections.filterKeys {it in desired}.values.forEach {it.retryNow()}}};preferences.registerOnSharedPreferenceChangeListener(alertsListener);desired.toList().forEach {id->connectServer(id,select=false)}}
