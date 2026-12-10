@@ -92,6 +92,13 @@ private val LocalNoticeBoard = staticCompositionLocalOf<NoticeBoard?> { null }
     }
 }
 
+/** Keep workspace feedback beside the results so search and refresh remain reachable. */
+@Composable internal fun InlineNotices(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        CompositionLocalProvider(LocalNoticeBoard provides null, content = content)
+    }
+}
+
 /** Identity denotes an occurrence. Progress and other content updates keep the original lifetime. */
 @Composable internal fun FloatingNotice(
     identity: Any?, timeout: Long? = 6_000L, onDismiss: () -> Unit = {},

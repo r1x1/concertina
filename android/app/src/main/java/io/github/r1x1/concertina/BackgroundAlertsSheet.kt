@@ -21,25 +21,25 @@ import androidx.compose.ui.unit.dp
 
 @Composable internal fun BackgroundAlertsSheet(model: RexModel,onClose: ()->Unit) {
     val context=LocalContext.current
-    var denied by remember {mutableStateOf(false)}
     val connected=model.servers.any {model.serverStatuses[it.id]?.maintained==true}
     var allowed by remember {mutableStateOf(BackgroundAlerts.allowed(context))}
+    val blocked=!allowed && (connected || model.backgroundAlerts)
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {granted->
         allowed=granted && BackgroundAlerts.allowed(context)
         if(allowed && connected) model.setBackgroundAlerts(true)
-        denied=!allowed
     }
     val settings=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         allowed=BackgroundAlerts.allowed(context)
-        denied=!allowed
     }
     fun change(enabled: Boolean) {
         when {
             !enabled->model.setBackgroundAlerts(false)
             Build.VERSION.SDK_INT>=33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED->
                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            BackgroundAlerts.allowed(context)->{model.setBackgroundAlerts(true);denied=false}
-            else->denied=true
+            else->{
+                allowed=BackgroundAlerts.allowed(context)
+                if(allowed) model.setBackgroundAlerts(true)
+            }
         }
     }
     fun openAndroidSettings() {
@@ -58,9 +58,12 @@ import androidx.compose.ui.unit.dp
             SettingsToggleRow("Codex attention alerts", "Recognize “Action Required” in a Codex terminal title.",
                 checked=model.experimentalCodexAttention,onChange=model::changeCodexAttention)
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-            Text(if(connected) "A monitoring notification stays visible while background alerts are on."
-                else "Connect a server to turn on background alerts.",Modifier.padding(horizontal=24.dp,vertical=14.dp),
-                style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(when {
+                blocked -> "Allow notifications in Android settings to use background alerts."
+                connected -> "Concertina posts a monitoring notification while background alerts are on."
+                else -> "Connect a server to turn on background alerts."
+            },Modifier.padding(horizontal=24.dp,vertical=14.dp), style=SettingsType.detail,
+                color=if(blocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
             Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=::openAndroidSettings)
                 .padding(start=24.dp,end=18.dp,top=16.dp,bottom=16.dp),verticalAlignment=Alignment.CenterVertically,
@@ -68,11 +71,6 @@ import androidx.compose.ui.unit.dp
                 SettingsIcon(SettingsGlyph.COMMAND)
                 Text("Android notification settings",Modifier.weight(1f),style=SettingsType.row)
                 ChromeSymbol(ChromeIcon.RIGHT,Modifier.size(18.dp),MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if(denied || (model.backgroundAlerts && !allowed)) {
-                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-                Text("Android is blocking notifications for Concertina.",Modifier.padding(horizontal=24.dp,vertical=14.dp),
-                    style=SettingsType.detail,color=MaterialTheme.colorScheme.error)
             }
         }
     }

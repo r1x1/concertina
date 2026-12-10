@@ -356,12 +356,14 @@ internal fun mergeWorkspaceCatalog(
             Modifier.alpha(dividerAlpha),
             color = colors.outline.copy(alpha = 0.65f),
         )
-        FloatingNotice(Unit.takeIf { showSearchUpdating }) {
-            NoticeLine("Updating results…", ChromeIcon.SEARCH, busy = true)
-        }
-        MessageNotice("Some pane details are unavailable.".takeIf { partial }, error = true)
-        MessageNotice("That pane is unavailable. Refresh to update the list.".takeIf { missedPane }, error = true) {
-            missedPane = false
+        InlineNotices {
+            FloatingNotice(Unit.takeIf { showSearchUpdating }) {
+                NoticeLine("Updating results…", ChromeIcon.SEARCH, busy = true)
+            }
+            MessageNotice("Some pane details are unavailable.".takeIf { partial }, error = true)
+            MessageNotice("That pane is unavailable. Refresh to update the list.".takeIf { missedPane }, error = true) {
+                missedPane = false
+            }
         }
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -438,6 +440,7 @@ internal fun mergeWorkspaceCatalog(
                         fullGroup.sessions.any { section -> section.tabs.any { tab -> tab.panes.any { it.activity == ActivityState.WORKING } } }
                     ServerSectionHeader(
                         server = group.server, connection = displayStatus,
+                        waitingForNetwork = model.networkAvailable == false && displayStatus.phase in listOf("connecting", "reconnecting"),
                         expanded = open, sessionCount = fullGroup.sessions.size,
                         activity = if (connected) status?.label.orEmpty().ifBlank { if (working) "Working" else "" } else "",
                         activityState = status?.state ?: ActivityState.WORKING,
@@ -597,6 +600,7 @@ internal fun mergeWorkspaceCatalog(
 @Composable private fun ServerSectionHeader(
     server: ServerProfile,
     connection: ServerStatus,
+    waitingForNetwork: Boolean,
     expanded: Boolean,
     sessionCount: Int,
     activity: String,
@@ -631,7 +635,7 @@ internal fun mergeWorkspaceCatalog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (connection.phase != "preview") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         CalmStatusDot(if (connection.connected) workspaceConnectedColor() else colors.onSurfaceVariant, pulsing = false, size = 6.dp)
-                        Text(connection.label, style = detail, color = colors.onSurfaceVariant)
+                        Text(if (waitingForNetwork) "Waiting for network" else connection.label, style = detail, color = colors.onSurfaceVariant)
                     }
                     if (sessionCount > 0) Text(count, style = detail, color = colors.onSurfaceVariant)
                     if (activity.isNotBlank()) Text(activity, style = detail, color = workspaceStatusColor(activityState))

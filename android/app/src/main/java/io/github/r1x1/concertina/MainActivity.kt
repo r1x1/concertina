@@ -213,7 +213,9 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     val ime=LocalSoftwareKeyboardController.current
     val palette=LocalTerminalPalette.current
     val context=LocalContext.current
-    ConnectionNotice(phase, model.networkAvailable, client::retryNow, state.error)
+    val waitingInOutline = browsing && page == Page.WORKSPACE && model.networkAvailable == false &&
+        phase in listOf("connecting", "reconnecting")
+    if (!waitingInOutline) ConnectionNotice(phase, model.networkAvailable, client::retryNow, state.error)
     if (connectionMessage(phase, model.networkAvailable) == null) MessageNotice(state.error, error = true)
     CloseNotice(state, ready, client::undoClose)
     fun dismissInput() {

@@ -73,12 +73,21 @@ import androidx.compose.ui.unit.dp
     val target=PortForwards.items.firstOrNull {it.id==conflict?.id}
     if(conflict!=null && target!=null) {
         val owner=PortForwards.items.firstOrNull {it.id==conflict.owner}
-        AlertDialog(onDismissRequest={PortForwards.cancelConflict()},title={Text("Phone port ${target.localPort} is unavailable",style=SettingsType.title)},
-            text={Text(if(owner!=null) "${owner.server} is forwarding ${owner.target} on this port. Choose another port, or stop that forward and reuse the port."
-                else "This port is reserved or in use by another app. Concertina can choose an available phone port.",style=SettingsType.body)},
-            confirmButton={Column(horizontalAlignment=Alignment.End) {
-                TextButton(onClick={PortForwards.resolve(context,false)}) {Text("Choose another port")}
-                if(owner!=null) TextButton(onClick={PortForwards.resolve(context,true)}) {Text("Stop other forward and use port")}
-            }},dismissButton={TextButton(onClick={PortForwards.cancelConflict()}) {Text("Cancel")}})
+        AlertDialog(onDismissRequest=PortForwards::cancelConflict,
+            title={Text("Phone port ${target.localPort} is unavailable",style=SettingsType.title)},
+            text={Text(if(owner!=null) "${owner.server} is forwarding ${owner.target} on this port."
+                else "This port is reserved or in use by another app.",style=SettingsType.body)},
+            confirmButton={Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.End,
+                verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick={PortForwards.resolve(context,false)},modifier=Modifier.heightIn(min=48.dp)) {
+                    Text("Choose another port")
+                }
+                if(owner!=null) TextButton(onClick={PortForwards.resolve(context,true)},modifier=Modifier.heightIn(min=48.dp)) {
+                    Text("Stop forward and reuse port",color=MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick=PortForwards::cancelConflict,modifier=Modifier.heightIn(min=48.dp)) {
+                    Text("Cancel")
+                }
+            }})
     }
 }

@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
     val error = optionalSessionNameError(name)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("New session", style = SettingsType.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
