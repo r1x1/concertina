@@ -1,12 +1,17 @@
 package io.github.r1x1.concertina
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -54,8 +59,8 @@ class KeyboardBarTest {
                             onMenu = { menuOpens++ },
                         )
                         PaneInputRow(
-                            model, model.activeClient, AppState(), "Shell", true, true, keyboard.value,
-                            { browserOpens++ }, { keyboard.value = !keyboard.value }, { menuOpens++ }, { false },
+                            model, model.activeClient, AppState(), true, true, keyboard.value,
+                            { keyboard.value = !keyboard.value }, { false },
                         )
                     }
                 }
@@ -74,11 +79,16 @@ class KeyboardBarTest {
             ui.onNodeWithContentDescription("Escape").assertIsDisplayed()
             ui.onNodeWithContentDescription("Control").assertIsDisplayed()
             ui.onNodeWithContentDescription("More terminal keys").performClick()
-            ui.onNodeWithText("F12").assertExists()
+            ui.onNodeWithContentDescription("Page Up").assertHasClickAction()
+            ui.onNodeWithContentDescription("Page Down").assertHasClickAction()
+            ui.onNodeWithContentDescription("Delete").assertHasClickAction()
+            ui.onNodeWithContentDescription("F12").assertExists()
             androidx.test.espresso.Espresso.pressBack()
 
             // Opening and closing the keyboard preserves top chrome and updates the keyboard toggle.
-            ui.onNodeWithContentDescription("Show keyboard").performClick()
+            ui.onNodeWithContentDescription("Show keyboard")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                .performClick()
             ui.onNodeWithContentDescription("Hide keyboard").assertIsDisplayed()
             ui.onNodeWithText("Shell").assertIsDisplayed()
             ui.onNodeWithContentDescription("Hide keyboard").performClick()
@@ -91,7 +101,7 @@ class KeyboardBarTest {
         }
     }
 
-    @Test fun shortcutKeysGrowToFillAvailableWidthWhenFewerThanCapacity() {
+    @Test fun shortcutKeysFillTheRailAndOverflowKeepsConfiguredKeysReachable() {
         val store = ViewModelStore()
         val application = ApplicationProvider.getApplicationContext<Application>()
         val preferences = "keyboard-bar-grow-${System.nanoTime()}"
@@ -104,18 +114,31 @@ class KeyboardBarTest {
         try {
             ui.setContent {
                 ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
-                    PaneInputRow(
-                        model, model.activeClient, AppState(), "Shell", true, true, false,
-                        {}, {}, {}, { false },
-                    )
+                    Box(Modifier.widthIn(max = 360.dp)) {
+                        PaneInputRow(
+                            model, model.activeClient, AppState(), true, true, false,
+                            {}, { false },
+                        )
+                    }
                 }
             }
             val escBounds = ui.onNodeWithContentDescription("Escape").getUnclippedBoundsInRoot()
             val enterBounds = ui.onNodeWithContentDescription("Enter").getUnclippedBoundsInRoot()
             val fnBounds = ui.onNodeWithContentDescription("More terminal keys").getUnclippedBoundsInRoot()
+            val keyboardBounds = ui.onNodeWithContentDescription("Show keyboard").getUnclippedBoundsInRoot()
             assertEquals((escBounds.right - escBounds.left).value, (enterBounds.right - enterBounds.left).value, 1.5f)
             assertTrue("Shortcut keys should expand to fill the rail", (escBounds.right - escBounds.left).value > 80f)
-            assertTrue("Last shortcut key should reach right up to the divider/Fn cluster", (fnBounds.left - enterBounds.right).value < 24f)
+            assertTrue("Last shortcut key should reach the Fn button", (fnBounds.left - enterBounds.right).value < 24f)
+            for (bounds in listOf(fnBounds, keyboardBounds)) {
+                assertEquals(48f, (bounds.right - bounds.left).value, 0.6f)
+                assertEquals(48f, (bounds.bottom - bounds.top).value, 0.6f)
+            }
+
+            ui.runOnIdle { model.changeToolbar(ToolbarLayout.defaults.dropLast(1) + ToolbarKey.F12) }
+            ui.onNodeWithContentDescription("Escape").assertIsDisplayed()
+            ui.onNodeWithContentDescription("F12").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithContentDescription("More terminal keys").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Show keyboard").assertIsDisplayed()
         } finally {
             ui.runOnIdle { store.clear() }
             application.deleteSharedPreferences(preferences)

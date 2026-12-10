@@ -212,12 +212,11 @@ internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
     }
     Box(
         modifier
-            .width(44.dp)
+            .width(48.dp)
             .fillMaxHeight()
             .clip(DockKeyShape)
             .background(container)
-            .border(1.dp, border, DockKeyShape)
-            .semantics { contentDescription = description },
+            .border(1.dp, border, DockKeyShape),
         contentAlignment = Alignment.Center,
     ) {
         key(inputKey) {
@@ -230,7 +229,8 @@ internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
                         onLongClickLabel = if (controlled && enabled && onPaste != null) "Paste clipboard" else null,
                         onLongClick = if (controlled && enabled) onPaste else null,
                         onClick = onClick,
-                    ),
+                    )
+                    .semantics { contentDescription = description },
                 contentAlignment = Alignment.Center,
             ) {
                 ChromeSymbol(

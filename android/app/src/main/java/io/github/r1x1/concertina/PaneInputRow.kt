@@ -19,11 +19,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -37,8 +41,8 @@ private val RepeatToolbarKeys = setOf(
 )
 
 private val ExtraNavigationRows = listOf(
-    listOf("Home" to "home", "End" to "end", "Del" to "delete"),
-    listOf("PgUp" to "pageup", "PgDn" to "pagedown", "Ins" to "insert"),
+    listOf(ToolbarKey.HOME, ToolbarKey.END, ToolbarKey.DELETE),
+    listOf(ToolbarKey.PAGE_UP, ToolbarKey.PAGE_DOWN, ToolbarKey.INSERT),
 )
 
 private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
@@ -47,15 +51,11 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
     model: RexModel,
     client: RexConnection,
     state: AppState,
-    @Suppress("UNUSED_PARAMETER") title: String,
     controlled: Boolean,
     ready: Boolean,
     keyboard: Boolean,
-    @Suppress("UNUSED_PARAMETER") onBrowser: () -> Unit,
     onKeyboard: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onMenu: () -> Unit,
     paste: () -> Boolean,
-    onCustomizeToolbar: (() -> Unit)? = null,
 ) {
     val target = client.keyTarget()
     val keepSteady = state.connected || state.phase == "preview"
@@ -74,9 +74,9 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                 Modifier
                     .fillMaxWidth()
                     .height(PaneToolbarHeight)
-                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (model.toolbarKeys.isNotEmpty()) {
                     ShortcutKeyRail(
@@ -109,22 +109,15 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                         },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
-                    Box(
-                        Modifier
-                            .width(1.dp)
-                            .height(22.dp)
-                            .background(colors.outline.copy(alpha = 0.42f)),
-                    )
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
                 ExtraKeysButton(
                     controlled = controlled,
-                    action = action,
+                    enterAction = action.takeUnless { ToolbarKey.ENTER in model.toolbarKeys },
                     target = target,
                     onKey = { client.keyForTarget(it, target) },
                     onEnter = { client.toolbarEnter(action, target) },
-                    onCustomize = onCustomizeToolbar,
                 )
                 TerminalKeyboardButton(
                     controlled = controlled,
@@ -169,6 +162,7 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
 ) {
     val colors = MaterialTheme.colorScheme
     val fontScale = LocalDensity.current.fontScale
+    val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
     BoxWithConstraints(modifier) {
         val plan = remember(keys, maxWidth, fontScale) {
             ToolbarRailLayout.plan(keys, maxWidth.value, fontScale)
@@ -267,21 +261,23 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
             }
         }
         if (plan.scrollable && scroll.canScrollBackward) {
+            val fade = listOf(colors.surfaceContainer, Color.Transparent)
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
-                    .width(14.dp)
+                    .width(6.dp)
                     .fillMaxHeight()
-                    .background(Brush.horizontalGradient(listOf(colors.surfaceContainer, Color.Transparent))),
+                    .background(Brush.horizontalGradient(if (leftToRight) fade else fade.reversed())),
             )
         }
         if (plan.scrollable && scroll.canScrollForward) {
+            val fade = listOf(Color.Transparent, colors.surfaceContainer)
             Box(
                 Modifier
                     .align(Alignment.CenterEnd)
-                    .width(14.dp)
+                    .width(6.dp)
                     .fillMaxHeight()
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, colors.surfaceContainer))),
+                    .background(Brush.horizontalGradient(if (leftToRight) fade else fade.reversed())),
             )
         }
     }
@@ -289,11 +285,10 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
 
 @Composable private fun ExtraKeysButton(
     controlled: Boolean,
-    action: ToolbarEnterAction,
+    enterAction: ToolbarEnterAction?,
     target: String,
     onKey: (String) -> Unit,
     onEnter: () -> Unit,
-    onCustomize: (() -> Unit)?,
 ) {
     var expanded by remember(target) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -302,7 +297,7 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
     Box {
         Box(
             Modifier
-                .width(38.dp)
+                .width(48.dp)
                 .fillMaxHeight()
                 .clip(DockKeyShape)
                 .background(keyPalette.container)
@@ -330,27 +325,28 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
-                    "NAVIGATION",
-                    Modifier.padding(start = 2.dp, bottom = 1.dp),
-                    style = SettingsType.section.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.6.sp),
+                    "Navigation",
+                    Modifier.padding(start = 2.dp, bottom = 1.dp).semantics { heading() },
+                    style = SettingsType.section,
                     color = colors.onSurfaceVariant,
                 )
                 for (row in ExtraNavigationRows) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        for ((label, code) in row) {
+                        for (item in row) {
                             ExtraKeyCap(
-                                label = label,
+                                label = item.keyCap,
+                                description = item.label,
                                 enabled = controlled,
-                                modifier = Modifier.weight(1f).height(36.dp),
-                                onClick = { onKey(code) },
+                                modifier = Modifier.weight(1f),
+                                onClick = { onKey(item.terminal) },
                             )
                         }
                     }
                 }
                 Text(
-                    "FUNCTION",
-                    Modifier.padding(start = 2.dp, top = 5.dp, bottom = 1.dp),
-                    style = SettingsType.section.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.6.sp),
+                    "Function keys",
+                    Modifier.padding(start = 2.dp, top = 5.dp, bottom = 1.dp).semantics { heading() },
+                    style = SettingsType.section,
                     color = colors.onSurfaceVariant,
                 )
                 for (row in ExtraFunctionRows) {
@@ -359,25 +355,21 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                             ExtraKeyCap(
                                 label = label,
                                 enabled = controlled,
-                                modifier = Modifier.weight(1f).height(34.dp),
+                                modifier = Modifier.weight(1f),
                                 onClick = { onKey(code) },
                             )
                         }
                     }
                 }
             }
-            HorizontalDivider(
-                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                color = colors.outline.copy(alpha = 0.35f),
-            )
-            MenuAction(action.label, action.icon, enabled = controlled) {
-                expanded = false
-                onEnter()
-            }
-            if (onCustomize != null) {
-                MenuAction("Customize toolbar", ChromeIcon.SETTINGS) {
+            if (enterAction != null) {
+                HorizontalDivider(
+                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    color = colors.outline.copy(alpha = 0.35f),
+                )
+                MenuAction(enterAction.label, enterAction.icon, enabled = controlled) {
                     expanded = false
-                    onCustomize()
+                    onEnter()
                 }
             }
         }
@@ -388,20 +380,24 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
     label: String,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    description: String = label,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(9.dp)
     Box(
         modifier
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(colors.surfaceVariant.copy(alpha = if (enabled) 0.9f else 0.45f))
             .border(1.dp, colors.outline.copy(alpha = if (enabled) 0.48f else 0.25f), shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
+            Modifier.clearAndSetSemantics { },
             fontFamily = MonoUi,
             fontSize = 12.sp,
             lineHeight = 15.sp,

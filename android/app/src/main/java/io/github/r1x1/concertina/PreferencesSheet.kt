@@ -102,11 +102,11 @@ internal enum class PreferencesPage(val title: String) {
 @Composable private fun KeyboardPreferences(model: RexModel,onToolbar: ()->Unit,onControlItems: ()->Unit,onNeovim: ()->Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            SettingsNavigationRow("Keyboard toolbar","Choose and arrange the accessory row",onToolbar)
+            SettingsNavigationRow("Keyboard toolbar",onClick=onToolbar)
             SettingsDivider(indented=false)
-            SettingsNavigationRow("Ctrl shortcuts","Manage control-key sequences",onControlItems)
+            SettingsNavigationRow("Ctrl shortcuts",onClick=onControlItems)
             SettingsDivider(indented=false)
-            SettingsNavigationRow("Neovim shortcuts","Manage commands and key sequences",onNeovim)
+            SettingsNavigationRow("Neovim shortcuts",onClick=onNeovim)
         }
         item {
                 if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.S) {
@@ -123,8 +123,8 @@ internal enum class PreferencesPage(val title: String) {
                 SettingsToggleRow("Adaptive toolbar Enter","Show Send or Newline when the Android Enter key does the other action",
                     model.separateSendAndNewline,onChange=model::changeSeparateSendAndNewline)
                 SettingsDivider(indented=false)
-                SettingsToggleRow("Hide keyboard after sending","Close the keyboard after a prompt is sent",
-                    model.hideKeyboardAfterSending,onChange=model::changeHideKeyboardAfterSending)
+                SettingsToggleRow("Hide keyboard after sending a prompt",checked=model.hideKeyboardAfterSending,
+                    onChange=model::changeHideKeyboardAfterSending)
                 SettingsDivider(indented=false)
                 SettingsChoiceRow("Open Ctrl shortcuts with") {
                     PreferenceSegments(ControlShortcutGesture.entries,model.shortcutGesture,

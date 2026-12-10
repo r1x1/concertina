@@ -29,8 +29,8 @@ class PaneInputRowTest {
         val state=AppState(selectedBlock=block,programs=mapOf(block to ProgramIdentity.resolve(listOf("codex"))))
         try {
             ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
-                PaneInputRow(model,model.activeClient,state,"Codex",controlled=true,ready=true,keyboard=true,
-                    onBrowser={},onKeyboard={},onMenu={},paste={false})
+                PaneInputRow(model,model.activeClient,state,controlled=true,ready=true,keyboard=true,
+                    onKeyboard={},paste={false})
             }}
             ui.onNodeWithContentDescription("Insert newline").assertExists()
             ui.onNodeWithContentDescription("Send prompt").assertDoesNotExist()
@@ -38,6 +38,10 @@ class PaneInputRowTest {
             ui.runOnIdle {model.changeEnterSubmits(false)}
             ui.onNodeWithContentDescription("Send prompt").assertExists()
             ui.onNodeWithContentDescription("Insert newline").assertDoesNotExist()
+            ui.onNodeWithContentDescription("More terminal keys").performClick()
+            ui.onNodeWithText("Send prompt").assertDoesNotExist()
+            ui.onNodeWithText("Customize toolbar").assertDoesNotExist()
+            androidx.test.espresso.Espresso.pressBack()
 
             ui.runOnIdle {model.changeToolbar(emptyList())}
             ui.onNodeWithContentDescription("Send prompt").assertDoesNotExist()
@@ -65,8 +69,8 @@ class PaneInputRowTest {
         val state=AppState(selectedBlock=block,programs=mapOf(block to ProgramIdentity.resolve(listOf("codex"))))
         try {
             ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
-                PaneInputRow(model,model.activeClient,state,"Codex",controlled=true,ready=true,keyboard=false,
-                    onBrowser={},onKeyboard={},onMenu={},paste={false})
+                PaneInputRow(model,model.activeClient,state,controlled=true,ready=true,keyboard=false,
+                    onKeyboard={},paste={false})
             }}
             ui.onNodeWithContentDescription("Escape").assertIsDisplayed()
             ui.onNodeWithContentDescription("Send prompt").assertIsDisplayed()

@@ -35,19 +35,17 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NeovimShortcutUiTest {
     @get:Rule val ui=createComposeRule()
-    @Test fun menuSelectsNamedKeysForItsCapturedPaneAndCanOpenCustomization() {
+    @Test fun gridMenuSelectsNamedKeysForItsCapturedPaneUntilClosed() {
         val sent=mutableListOf<Pair<NeovimShortcut,String>>()
-        var customized=false
         val items=NeovimShortcuts.parse(":w\nLazyGit = <Space>lg")
-        ui.setContent {MaterialTheme {NeovimShortcutButton(items,"pane-one",true,{item,target->sent+=item to target},{customized=true})}}
+        ui.setContent {MaterialTheme {NeovimShortcutButton(items,"pane-one",true,{item,target->sent+=item to target})}}
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
         ui.onNodeWithText("LazyGit").performClick()
         ui.runOnIdle {assertEquals(listOf(items[1] to "pane-one"),sent)}
         ui.onNodeWithText("LazyGit").assertIsDisplayed().performClick()
         ui.onNodeWithText(":w").performClick()
         ui.runOnIdle {assertEquals(listOf(items[1] to "pane-one",items[1] to "pane-one",items[0] to "pane-one"),sent)}
-        ui.onNodeWithText("Customize shortcuts").performClick()
-        ui.runOnIdle {assertTrue(customized)}
+        ui.onNodeWithContentDescription("Close Neovim shortcuts").performClick()
         ui.onNodeWithContentDescription("Neovim shortcut menu").assertDoesNotExist()
     }
     @Test fun gridMenuIgnoresOutsideTapsAndClosesFromItsCloseButton()=checkExplicitClose(NeovimShortcutLayout.GRID)
@@ -55,12 +53,13 @@ class NeovimShortcutUiTest {
     private fun checkExplicitClose(layout: NeovimShortcutLayout) {
         var sent=0
         ui.setContent {MaterialTheme {Box(Modifier.size(320.dp,500.dp).semantics {contentDescription="Vim menu area"}) {
-            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->sent++},{},layout=layout)
+            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->sent++},layout=layout)
         }}}
         ui.waitForIdle()
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val bounds=nativeBounds("Vim menu area")
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
+        ui.onNodeWithText("Customize shortcuts").assertDoesNotExist()
         repeat(2) {ui.onNodeWithText(":w").performTouchInput {click()}}
         ui.runOnIdle {assertEquals(2,sent)}
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);ui.waitForIdle()
@@ -85,7 +84,7 @@ class NeovimShortcutUiTest {
     @Test fun switchingPanesOrLosingControlClosesTheOpenMenu() {
         val target=mutableStateOf("one");val enabled=mutableStateOf(true)
         var sent=0
-        ui.setContent {MaterialTheme {NeovimShortcutButton(NeovimShortcuts.defaults,target.value,enabled.value,{_,_->sent++},{})}}
+        ui.setContent {MaterialTheme {NeovimShortcutButton(NeovimShortcuts.defaults,target.value,enabled.value,{_,_->sent++})}}
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick();ui.onNodeWithText(":q").assertIsDisplayed()
         ui.runOnIdle {target.value="two"};ui.onNodeWithText(":q").assertDoesNotExist()
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
@@ -113,7 +112,7 @@ class NeovimShortcutUiTest {
         ui.runOnIdle {assertEquals(NeovimShortcutEffect.EXPAND,effect.value)}
         ui.onNodeWithText("None").performScrollTo().performClick().assertIsSelected()
         ui.runOnIdle {assertEquals(NeovimShortcutEffect.NONE,effect.value)}
-        ui.onNodeWithText("Selection haptics").performScrollTo().assertIsOn().performClick().assertIsOff()
+        ui.onNodeWithText("Vibration feedback").performScrollTo().assertIsOn().performClick().assertIsOff()
         ui.runOnIdle {assertFalse(haptics.value)}
         ui.onNodeWithContentDescription("Back to Neovim shortcuts").performClick()
         ui.onNodeWithContentDescription("Enable Neovim shortcuts").assertIsOn().performClick().assertIsOff()
@@ -122,7 +121,7 @@ class NeovimShortcutUiTest {
         ui.onNodeWithText("Space",substring=false).performClick()
         ui.onNodeWithText("Press keys").performTextInput("lg")
         ui.onNodeWithText("Name").performTextInput("LazyGit")
-        ui.onNodeWithText("Done").performScrollTo().performClick()
+        ui.onNodeWithText("Done").performClick()
         ui.onNodeWithText("Save").performClick()
         ui.runOnIdle {assertTrue(closed);assertFalse(enabled.value);assertEquals(NeovimShortcuts.defaults+NeovimShortcut("LazyGit","<Space>lg"),saved)}
     }
@@ -133,7 +132,7 @@ class NeovimShortcutUiTest {
         var moved=0;var sent=0;var terminalTaps=0
         ui.setContent {MaterialTheme {Box(Modifier.size(320.dp,height.floatValue.dp).testTag("Terminal area")) {
             Box(Modifier.fillMaxSize().clickable {terminalTaps++})
-            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->sent++},{},position=position.value,onPosition={position.value=it;moved++},layout=layout)
+            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->sent++},position=position.value,onPosition={position.value=it;moved++},layout=layout)
         }}}
         val button=ui.onNodeWithContentDescription("Neovim shortcuts")
         val before=button.fetchSemanticsNode().boundsInRoot
@@ -156,7 +155,7 @@ class NeovimShortcutUiTest {
         val items=NeovimShortcuts.defaults+(7..36).map {NeovimShortcut("Action $it",":echo $it")}
         val selected=mutableListOf<NeovimShortcut>()
         ui.setContent {ConcertinaTheme(dark.value,ThemeCatalog.defaults[if(dark.value) 0 else 1]) {
-            NeovimShortcutButton(items,"one",true,{item,_->selected+=item},{})
+            NeovimShortcutButton(items,"one",true,{item,_->selected+=item})
         }}
         captureMenu("button","Neovim shortcuts")
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
@@ -190,7 +189,7 @@ class NeovimShortcutUiTest {
         val items=NeovimShortcuts.parse(":w\n[Git]\n"+(1..19).joinToString("\n") {"Action $it = :echo $it"}+"\n[]\n:q")
         val selected=mutableListOf<NeovimShortcut>()
         ui.setContent {ConcertinaTheme(dark.value,ThemeCatalog.defaults[if(dark.value) 0 else 1]) {
-            NeovimShortcutButton(items,"one",true,{item,_->selected+=item},{})
+            NeovimShortcutButton(items,"one",true,{item,_->selected+=item})
         }}
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
         val bounds=ui.onNodeWithContentDescription("Neovim shortcut menu").fetchSemanticsNode().boundsInRoot
@@ -215,7 +214,7 @@ class NeovimShortcutUiTest {
     }
     @Test fun backFromAGroupRemembersTheRootPage() {
         val items=NeovimShortcuts.parse((1..7).joinToString("\n") {"Root $it = :echo $it"}+"\n[Git]\nLazyGit = <Space>lg")
-        ui.setContent {MaterialTheme {NeovimShortcutButton(items,"one",true,{_,_->error("Group navigation must not send keys")},{})}}
+        ui.setContent {MaterialTheme {NeovimShortcutButton(items,"one",true,{_,_->error("Group navigation must not send keys")})}}
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
         ui.onNodeWithContentDescription("Neovim shortcut pages").performTouchInput {swipeUp()};ui.waitForIdle()
         ui.onNodeWithContentDescription("Shortcut group Git").performClick()
@@ -227,11 +226,11 @@ class NeovimShortcutUiTest {
         hiddenRoots.fetchSemanticsNodes().indices.forEach {hiddenRoots[it].assertIsNotDisplayed()}
     }
     @Test fun circularWheelPagesGroupsAndKeepsActionsOpen() {
-        val dark=mutableStateOf(false);var customized=false
+        val dark=mutableStateOf(false)
         val items=NeovimShortcuts.parse(":w\n[Git]\n"+(1..19).joinToString("\n") {"Action $it = :echo $it"}+"\n[]\n:q")
         val sent=mutableListOf<NeovimShortcut>()
         ui.setContent {ConcertinaTheme(dark.value,ThemeCatalog.defaults[if(dark.value) 0 else 1]) {
-            NeovimShortcutButton(items,"one",true,{item,_->sent+=item},{customized=true},layout=NeovimShortcutLayout.CIRCULAR)
+            NeovimShortcutButton(items,"one",true,{item,_->sent+=item},layout=NeovimShortcutLayout.CIRCULAR)
         }}
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
         val bounds=ui.onNodeWithContentDescription("Neovim shortcut menu").fetchSemanticsNode().boundsInRoot
@@ -264,13 +263,13 @@ class NeovimShortcutUiTest {
         ui.onNodeWithContentDescription("Neovim shortcut menu").assertIsDisplayed()
         ui.onNodeWithContentDescription("Close Neovim shortcuts").performTouchInput {click()}
         ui.onNodeWithContentDescription("Neovim shortcut menu").assertDoesNotExist()
-        ui.runOnIdle {assertFalse(customized);assertEquals(listOf(items[0],items[19],items[19]),sent)}
+        ui.runOnIdle {assertEquals(listOf(items[0],items[19],items[19]),sent)}
     }
     @Test fun openingTheWheelKeepsItsButtonFixedAndCanOverlapThePane() {
         val position=mutableStateOf(Offset(0f,1f));var saved=0
         ui.setContent {MaterialTheme {Box(Modifier.fillMaxSize().semantics {contentDescription="Wheel app area"}.padding(top=80.dp,bottom=100.dp)) {
             Box(Modifier.size(320.dp,350.dp).semantics {contentDescription="Radial terminal area"}) {
-                NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->},{},position=position.value,
+                NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->},position=position.value,
                     onPosition={position.value=it;saved++},layout=NeovimShortcutLayout.CIRCULAR)
             }
         }}}
@@ -319,7 +318,7 @@ class NeovimShortcutUiTest {
         val sent=mutableListOf<NeovimShortcut>()
         val items=NeovimShortcuts.parse("[Git]\n"+(1..9).joinToString("\n") {"Action $it = :echo $it"})
         ui.setContent {MaterialTheme {Box(Modifier.size(360.dp,560.dp).padding(top=40.dp)) {
-            NeovimShortcutButton(items,"one",true,{item,_->sent+=item},{error("Steering must not open settings")},position=position.value,
+            NeovimShortcutButton(items,"one",true,{item,_->sent+=item},position=position.value,
                 onPosition={position.value=it;saved++},layout=NeovimShortcutLayout.CIRCULAR)
         }}}
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
@@ -343,7 +342,7 @@ class NeovimShortcutUiTest {
     @Test fun holdingTheClosedButtonSteersOnReleaseAndReturningToCenterCancels() {
         val sent=mutableListOf<Pair<NeovimShortcut,String>>()
         ui.setContent {MaterialTheme {Box(Modifier.size(360.dp,560.dp).padding(top=40.dp)) {
-            NeovimShortcutButton(NeovimShortcuts.defaults,"captured-pane",true,{item,target->sent+=item to target},{},
+            NeovimShortcutButton(NeovimShortcuts.defaults,"captured-pane",true,{item,target->sent+=item to target},
                 position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR)
         }}}
         val button=nativeBounds("Neovim shortcuts");val down=SystemClock.uptimeMillis()
@@ -370,7 +369,7 @@ class NeovimShortcutUiTest {
     @Test fun losingControlDuringWheelSteeringCancelsTheCommand() {
         val enabled=mutableStateOf(true);var sent=0
         ui.setContent {MaterialTheme {Box(Modifier.size(360.dp,560.dp)) {
-            NeovimShortcutButton(NeovimShortcuts.defaults,"one",enabled.value,{_,_->sent++},{},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR)
+            NeovimShortcutButton(NeovimShortcuts.defaults,"one",enabled.value,{_,_->sent++},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR)
         }}}
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
         val center=nativeBounds("Close Neovim shortcuts");val action=nativeBounds("Neovim shortcut :w");val down=SystemClock.uptimeMillis()
@@ -386,7 +385,7 @@ class NeovimShortcutUiTest {
         val enabled=mutableStateOf(true);val feedback=mutableListOf<HapticFeedbackType>();var sent=0
         val haptic=object: HapticFeedback {override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {feedback+=hapticFeedbackType}}
         ui.setContent {CompositionLocalProvider(LocalHapticFeedback provides haptic) {MaterialTheme {Box(Modifier.size(360.dp,560.dp)) {
-            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->sent++},{},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR,effect=NeovimShortcutEffect.NONE,hapticsEnabled=enabled.value)
+            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->sent++},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR,effect=NeovimShortcutEffect.NONE,hapticsEnabled=enabled.value)
         }}}}
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
         val center=nativeBounds("Close Neovim shortcuts");val first=nativeBounds("Neovim shortcut :w");val second=nativeBounds("Neovim shortcut :q")
@@ -417,7 +416,7 @@ class NeovimShortcutUiTest {
     @Test fun noAnimationOpensFullyAndClosesWithoutAnExitPopup() {
         var sent=0
         ui.setContent {MaterialTheme {Box(Modifier.size(360.dp,560.dp)) {
-            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->sent++},{},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR,effect=NeovimShortcutEffect.NONE)
+            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{_,_->sent++},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR,effect=NeovimShortcutEffect.NONE)
         }}}
         ui.waitForIdle();ui.mainClock.autoAdvance=false
         repeat(2) {
@@ -436,7 +435,7 @@ class NeovimShortcutUiTest {
     private fun checkAnimationLifecycle(effect: NeovimShortcutEffect) {
         val sent=mutableListOf<NeovimShortcut>()
         ui.setContent {MaterialTheme {Box(Modifier.size(360.dp,560.dp)) {
-            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{item,_->sent+=item},{},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR,effect=effect)
+            NeovimShortcutButton(NeovimShortcuts.defaults,"one",true,{item,_->sent+=item},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR,effect=effect)
         }}}
         ui.waitForIdle();ui.mainClock.autoAdvance=false
         ui.onNodeWithContentDescription("Neovim shortcuts").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) {it()}
@@ -474,7 +473,7 @@ class NeovimShortcutUiTest {
         val target=mutableStateOf("one");val enabled=mutableStateOf(true);var sent=0
         val effect=mutableStateOf(NeovimShortcutEffect.FAN_OUT)
         ui.setContent {MaterialTheme {Box(Modifier.size(360.dp,560.dp)) {
-            NeovimShortcutButton(NeovimShortcuts.defaults,target.value,enabled.value,{_,_->sent++},{},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR,effect=effect.value)
+            NeovimShortcutButton(NeovimShortcuts.defaults,target.value,enabled.value,{_,_->sent++},position=Offset(.5f,.5f),layout=NeovimShortcutLayout.CIRCULAR,effect=effect.value)
         }}}
         ui.onNodeWithContentDescription("Neovim shortcuts").performClick()
         ui.onNodeWithContentDescription("Close Neovim shortcuts").assertIsDisplayed()

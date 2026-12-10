@@ -424,16 +424,15 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                             if(ready && showingPane && model.neovimShortcutsEnabled && program.kind==ProgramKind.NEOVIM &&
                                 selected !in state.cachedPrograms && model.neovimShortcuts.isNotEmpty()) {
                                 NeovimShortcutButton(model.neovimShortcuts,client.keyTarget(),controlled,
-                                    onChoose=client::neovimShortcut,onCustomize={go(Page.VIM)},layout=model.neovimShortcutLayout,
+                                    onChoose=client::neovimShortcut,layout=model.neovimShortcutLayout,
                                     effect=model.neovimShortcutEffect,hapticsEnabled=model.neovimShortcutHaptics,
                                     modifier=Modifier.fillMaxSize(),position=model.neovimShortcutPosition,onPosition=model::moveNeovimShortcut,bottomInset=4.dp)
                             }
                             OtherOwnerNotice(selected,state.otherOwner && !controlled,ready,client.screenDimensions,{client.takeControl(false)})
                         }
                         PaneInputRow(
-                            model, client, state, title, controlled, ready, keyboardShown,
-                            ::showBrowser, ::keyboard, { go(Page.ACTIONS) }, ::pasteClipboard,
-                            onCustomizeToolbar = { go(Page.KEYBOARD) },
+                            model, client, state, controlled, ready, keyboardShown,
+                            ::keyboard, ::pasteClipboard,
                         )
                     }
                 }

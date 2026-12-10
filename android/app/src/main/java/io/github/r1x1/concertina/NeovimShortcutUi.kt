@@ -35,7 +35,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 
-@Composable internal fun NeovimShortcutButton(items: List<NeovimShortcut>,target: String,enabled: Boolean,onChoose: (NeovimShortcut,String)->Unit,onCustomize: ()->Unit,modifier: Modifier=Modifier,
+@Composable internal fun NeovimShortcutButton(items: List<NeovimShortcut>,target: String,enabled: Boolean,onChoose: (NeovimShortcut,String)->Unit,modifier: Modifier=Modifier,
     position: Offset=Offset(0f,1f),onPosition: (Offset)->Unit={},bottomInset: Dp=10.dp,layout: NeovimShortcutLayout=NeovimShortcutLayout.GRID,effect: NeovimShortcutEffect=NeovimShortcutEffect.EXPAND,hapticsEnabled: Boolean=true) {
     if(layout==NeovimShortcutLayout.CIRCULAR) {
         NeovimRadialShortcutButton(items,target,enabled,onChoose,modifier,position,onPosition,bottomInset,effect,hapticsEnabled)
@@ -75,8 +75,7 @@ import kotlin.math.roundToInt
             NeovimShortcutButtonFace(open,enabled,close=open)
         }
         if(open && enabled) {
-            NeovimShortcutPopup(items,{onChoose(it,target)},{open=false;onCustomize()},{open=false},
-                width=popupWidth)
+            NeovimShortcutPopup(items,{onChoose(it,target)},{open=false},width=popupWidth)
         }
         }
     }
@@ -93,7 +92,7 @@ import kotlin.math.roundToInt
 }
 
 /** Six cells at a time, using the same compact treatment as the Ctrl shortcut grid. */
-@Composable private fun NeovimShortcutPopup(items: List<NeovimShortcut>,onChoose: (NeovimShortcut)->Unit,onCustomize: ()->Unit,onDismiss: ()->Unit,width: Dp) {
+@Composable private fun NeovimShortcutPopup(items: List<NeovimShortcut>,onChoose: (NeovimShortcut)->Unit,onDismiss: ()->Unit,width: Dp) {
     val provider=rememberSpeechBubblePositioner()
     var group by remember(items) {mutableStateOf("")}
     var rootPage by remember(items) {mutableIntStateOf(0)}
@@ -140,10 +139,8 @@ import kotlin.math.roundToInt
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().height(48.dp),verticalAlignment=Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(11.dp)).clickable(role=Role.Button,onClick=onCustomize),contentAlignment=Alignment.CenterStart) {
-                    Text("Customize shortcuts",Modifier.padding(horizontal=8.dp),fontSize=14.sp,color=MaterialTheme.colorScheme.primary)
-                }
+            Row(Modifier.fillMaxWidth().height(48.dp),horizontalArrangement=Arrangement.End,
+                verticalAlignment=Alignment.CenterVertically) {
                 if(pages>1) Text("${pager.currentPage%pages+1}/$pages",Modifier.padding(horizontal=8.dp),fontFamily=MonoUi,fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 ChromeButton(ChromeIcon.CLOSE,"Close Neovim shortcuts",onClick=onDismiss)
             }
