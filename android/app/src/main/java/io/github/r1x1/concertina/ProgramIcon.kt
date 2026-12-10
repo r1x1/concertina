@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
     val resource = when(program.kind) {
         ProgramKind.CLAUDE -> R.drawable.ic_program_claude
         ProgramKind.CODEX -> R.drawable.ic_program_openai
-        ProgramKind.NEOVIM -> R.drawable.ic_program_neovim
         ProgramKind.VIM -> R.drawable.ic_program_vim
         ProgramKind.GIT -> R.drawable.ic_program_git
         ProgramKind.PYTHON -> R.drawable.ic_program_python
@@ -32,7 +31,7 @@ import androidx.compose.ui.unit.dp
     }
     val tint = color ?: when(program.kind) {
         ProgramKind.CLAUDE -> Color(if(dark) 0xffe6a28a else 0xffb65f42)
-        ProgramKind.NEOVIM, ProgramKind.VIM -> Color(if(dark) 0xff81be79 else 0xff43853d)
+        ProgramKind.VIM -> Color(if(dark) 0xff81be79 else 0xff43853d)
         ProgramKind.GIT -> Color(if(dark) 0xfff2876c else 0xffc7462b)
         ProgramKind.PYTHON -> Color(if(dark) 0xff8cbde5 else 0xff326f9f)
         ProgramKind.NODE -> Color(if(dark) 0xff8bc77a else 0xff477b32)

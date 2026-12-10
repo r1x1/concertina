@@ -223,7 +223,6 @@ import kotlin.math.abs
                             view.keepAwakeMode = awake
                             view.interactive = acceptInput
                             view.controlled = controlled && acceptInput
-                            view.keyboardSuggestions = state.programs[block]?.kind != ProgramKind.NEOVIM
                             view.imeEnterSubmits = imeEnterSubmits
                             view.imageInputTarget = client::imageInputTarget
                             view.onImage = onImage

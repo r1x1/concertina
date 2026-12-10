@@ -27,7 +27,6 @@ internal enum class PreferencesPage(val title: String) {
     onFont: ()->Unit,
     onToolbar: ()->Unit,
     onControlItems: ()->Unit,
-    onNeovim: ()->Unit,
     onNetwork: ()->Unit,
     onSshKeys: ()->Unit,
     onAlerts: ()->Unit,
@@ -44,7 +43,7 @@ internal enum class PreferencesPage(val title: String) {
                 onDisplay={onPage(PreferencesPage.DISPLAY)},onKeyboard={onPage(PreferencesPage.KEYBOARD)},
                 onNetwork=onNetwork,onSshKeys=onSshKeys,onAlerts=onAlerts,onAbout=onAbout)
             PreferencesPage.DISPLAY->DisplayPreferences(model,onAppearance,onFont)
-            PreferencesPage.KEYBOARD->KeyboardPreferences(model,onToolbar,onControlItems,onNeovim)
+            PreferencesPage.KEYBOARD->KeyboardPreferences(model,onToolbar,onControlItems)
         }
     }
 }
@@ -99,14 +98,13 @@ internal enum class PreferencesPage(val title: String) {
     },confirmButton={},dismissButton={TextButton(onClick={awakeDialog=false}) {Text("Cancel")}})
 }
 
-@Composable private fun KeyboardPreferences(model: RexModel,onToolbar: ()->Unit,onControlItems: ()->Unit,onNeovim: ()->Unit) {
+@Composable private fun KeyboardPreferences(model: RexModel,onToolbar: ()->Unit,onControlItems: ()->Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             SettingsNavigationRow("Keyboard toolbar",onClick=onToolbar)
             SettingsDivider(indented=false)
             SettingsNavigationRow("Ctrl shortcuts",onClick=onControlItems)
             SettingsDivider(indented=false)
-            SettingsNavigationRow("Neovim shortcuts",onClick=onNeovim)
         }
         item {
                 if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.S) {
@@ -128,7 +126,7 @@ internal enum class PreferencesPage(val title: String) {
                 SettingsDivider(indented=false)
                 SettingsChoiceRow("Open Ctrl shortcuts with") {
                     PreferenceSegments(ControlShortcutGesture.entries,model.shortcutGesture,
-                        {if(it==ControlShortcutGesture.HOLD) "Hold" else "Double tap"},showCheck=true,
+                        {if(it==ControlShortcutGesture.HOLD) "Hold" else "Double tap"},
                         onSelect=model::changeShortcutGesture)
                 }
         }
@@ -136,15 +134,14 @@ internal enum class PreferencesPage(val title: String) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun <T> PreferenceSegments(options: List<T>,selected: T,label: (T)->String,
-    showCheck: Boolean=false,onSelect: (T)->Unit) {
+@Composable private fun <T> PreferenceSegments(options: List<T>,selected: T,label: (T)->String,onSelect: (T)->Unit) {
     val colors=MaterialTheme.colorScheme
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         options.forEachIndexed {index,option->
             val active=option==selected
             SegmentedButton(selected=active,onClick={onSelect(option)},
                 shape=SegmentedButtonDefaults.itemShape(index,options.size),
-                icon={if(showCheck) SegmentedButtonDefaults.Icon(active)},
+                icon={SegmentedButtonDefaults.Icon(active)},
                 colors=SegmentedButtonDefaults.colors(activeContainerColor=colors.primary,
                     activeContentColor=colors.onPrimary)) {
                 Text(label(option),style=SettingsType.detail,maxLines=2)

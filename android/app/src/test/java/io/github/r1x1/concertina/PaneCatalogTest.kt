@@ -11,7 +11,7 @@ class PaneCatalogTest {
     private val snapshot=PaneCatalogSnapshot.parse(JSONObject("""{
         "tabs":[{"session":"ops","id":"w","label":"Releases"},{"session":"ops","id":"empty","label":"Archive"},
                 {"session":"dev","id":"old","label":"Retired"}],
-        "items":[{"session":"ops","tab":"w","block":"p","label":"Run deploy","programs":["nvim"],"title":"Edit manifest","directory":"/work/kube"},
+        "items":[{"session":"ops","tab":"w","block":"p","label":"Run deploy","programs":["git"],"title":"Edit manifest","directory":"/work/kube"},
                  {"session":"dev","tab":"old","block":"p","label":"Old pane","programs":["bash"]}]
     }"""))
     private val state=AppState(phase="connected",sessions=sessions,selectedSession="dev",
@@ -35,13 +35,13 @@ class PaneCatalogTest {
         fun result(query: String)=PaneCatalog.groups(sources,targets,query)
         assertEquals(sessions.size,result("build.example").single().sessions.size)
         assertEquals(listOf("w","empty"),result("BUILD operations").single().sessions.single().tabs.map {it.id})
-        for(query in listOf("release","deploy","manifest","nvim","Neovim","/work/kub","other operations","build operations nvim")) {
+        for(query in listOf("release","deploy","manifest","git","Git","/work/kub","other operations","build operations git")) {
             val matches=result(query).flatMap {s->s.sessions.flatMap {session->session.tabs.flatMap {it.panes}}}
             assertTrue(matches.isNotEmpty())
             assertTrue(matches.all {it.session.id=="ops" && it.pane.block=="p" && it.pane.tab=="w"})
             assertEquals(matches.size,matches.distinctBy {it.key}.size)
         }
-        assertEquals("a",result("build operations nvim").single().server.id)
+        assertEquals("a",result("build operations git").single().server.id)
         assertTrue(result("missing").isEmpty())
     }
 

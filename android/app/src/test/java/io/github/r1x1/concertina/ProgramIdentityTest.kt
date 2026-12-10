@@ -26,7 +26,7 @@ class ProgramIdentityTest {
     }
 
     @Test fun hiddenCursorInputUsesLiveAgentIdentity() {
-        val state=AppState.parse("""{"programs":{"pi-status":["pi","node"],"pi-executable":["/opt/pi-coding-agent/pi"],"claude":["claude-code"],"codex":["codex"],"editor":["nvim"],"shell":["fish"],"helper":["pi-helper"]},"titles":{"shell":"pi"}}""")
+        val state=AppState.parse("""{"programs":{"pi-status":["pi","node"],"pi-executable":["/opt/pi-coding-agent/pi"],"claude":["claude-code"],"codex":["codex"],"editor":["make"],"shell":["fish"],"helper":["pi-helper"]},"titles":{"shell":"pi"}}""")
         for(id in listOf("pi-status","pi-executable","claude","codex")) {
             assertTrue(id,state.programs.getValue(id).supportsHiddenCursorInput)
         }
@@ -36,8 +36,8 @@ class ProgramIdentityTest {
     }
 
     @Test fun usesExecutableMetadataAndFallsBackWithoutGuessingFromTitles() {
-        assertEquals(ProgramKind.NEOVIM,ProgramIdentity.resolve(listOf("/usr/local/bin/nvim")).kind)
-        assertEquals(ProgramKind.TERMINAL,ProgramIdentity.resolve(listOf("my-nvim-helper")).kind)
+        assertEquals(ProgramKind.TERMINAL,ProgramIdentity.resolve(listOf("/usr/local/bin/make")).kind)
+        assertEquals(ProgramKind.TERMINAL,ProgramIdentity.resolve(listOf("my-editor-helper")).kind)
         assertEquals(ProgramKind.TERMINAL,ProgramIdentity.resolve(listOf("/projects/claude/custom-task")).kind)
         assertEquals(ProgramKind.PYTHON,ProgramIdentity.resolve(listOf("/tmp/custom.py","python3.12")).kind)
         assertEquals(ProgramIdentity.Terminal,ProgramIdentity.resolve(emptyList()))
@@ -55,18 +55,18 @@ class ProgramIdentityTest {
         assertEquals("claude",ProgramIdentity.resolve(listOf("claude-code")).title)
     }
     @Test fun programMetadataSurvivesAnOrdinaryStateUpdateWithoutInventingPrograms() {
-        val state=AppState.parse("""{"programs":{"a":["nvim"],"b":["claude-code","node"]},"windows":[{"id":"w","label":"codex","blocks":[{"id":"a","label":"shell"},{"id":"c","label":"claude"}]}]}""")
-        assertEquals(ProgramKind.NEOVIM,state.programs["a"]?.kind)
+        val state=AppState.parse("""{"programs":{"a":["make"],"b":["claude-code","node"]},"windows":[{"id":"w","label":"codex","blocks":[{"id":"a","label":"shell"},{"id":"c","label":"claude"}]}]}""")
+        assertEquals(ProgramKind.TERMINAL,state.programs["a"]?.kind)
         assertEquals(ProgramKind.CLAUDE,state.programs["b"]?.kind)
         assertNull(state.programs["c"])
         assertTrue(AppState.parse("{}").programs.isEmpty())
     }
     @Test fun defaultTabsFollowTheirFocusedProgramWhileCustomNamesStayPut() {
         val codex=ProgramIdentity.resolve(listOf("codex"))
-        val nvim=ProgramIdentity.resolve(listOf("nvim"))
+        val make=ProgramIdentity.resolve(listOf("make"))
         for (label in listOf("shell", "Shell", "Terminal", "Terminal 2", "Window 1", "Window 494741a8", "")) {
             assertEquals("codex",codex.tabTitle(label,"shell",1))
-            assertEquals("nvim",nvim.tabTitle(label,"shell",1))
+            assertEquals("make",make.tabTitle(label,"shell",1))
         }
         assertEquals("Investigate Rex protocol",codex.tabTitle("shell","shell",1,"Investigate Rex protocol"))
         assertEquals("Investigate Rex protocol",codex.paneTitle("shell","Investigate Rex protocol"))

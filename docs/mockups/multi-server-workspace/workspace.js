@@ -1,6 +1,6 @@
 // All workspace data belongs to this example. Order is stored separately from identity.
 const programs = {
-  nvim: ['nvim src/main.rs', 'fn main() {', '    run_workspace();', '}'],
+  source: ['head src/main.rs', 'fn main() {', '    run_workspace();', '}'],
   zsh: ['git status --short --branch', '## main...origin/main', ' M src/workspace.rs'],
   test: ['cargo test --quiet', 'running 12 tests', '............', 'test result: ok. 12 passed'],
   logs: ['tail -f service.log', '10:21:04  info  connected', '10:21:07  info  ready'],
@@ -16,10 +16,10 @@ const server = (id, name, icon, tint, online, ...children) =>
 const root = { id: 'workspace', name: 'Workspace', type: 'root', children: [
   server('studio', 'Studio Mac', 'monitor', 'fern', true,
     session('development', 'Development',
-      tab('editor', 'Editor', pane('source', 'Neovim', 'nvim'), pane('shell', 'Shell', 'zsh'), pane('tests', 'Tests', 'test')),
+      tab('editor', 'Editor', pane('source', 'Source', 'source'), pane('shell', 'Shell', 'zsh'), pane('tests', 'Tests', 'test')),
       tab('services', 'Services', pane('dev-log', 'Service log', 'logs'), pane('dev-build', 'Build', 'build'))),
     session('tooling', 'Tooling', tab('toolbox', 'Tools', pane('tool-shell', 'Shell', 'zsh'))),
-    session('notes', 'Notes', tab('writing', 'Writing', pane('journal', 'Journal', 'nvim')))),
+    session('notes', 'Notes', tab('writing', 'Writing', pane('journal', 'Journal', 'source')))),
   server('forge', 'Build box', 'server', 'iris', true,
     session('release', 'Release',
       tab('pipeline', 'Pipeline', pane('compile', 'Compile', 'build', true), pane('verify', 'Tests', 'test')),

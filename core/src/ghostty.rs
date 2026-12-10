@@ -763,7 +763,7 @@ mod tests {
         t.write("\x1b]133;A\x07$ \x1b]133;B\x07echo 'λ\r\n\x1b]133;P;k=c\x07> \x1b]133;B\x07🦀'\x1b]133;C\x07\r\nλ\r\n🦀\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07".as_bytes()).unwrap();
         assert_eq!(t.command_text(0,2,false).unwrap().as_deref(),Some("echo 'λ\n🦀'"));
         assert_eq!(t.command_text(0,2,true).unwrap().as_deref(),Some("λ\n🦀"));
-        t.write(b"\x1b[?1049hneovim").unwrap();assert!(t.command_text(0,0,true).unwrap().is_none());
+        t.write(b"\x1b[?1049hfullscreen").unwrap();assert!(t.command_text(0,0,true).unwrap().is_none());
         let mut plain=Terminal::new(20,4).unwrap();plain.write(b"$ fake command\r\nfake output").unwrap();
         assert!(plain.command_text(0,1,true).unwrap().is_none());
     }

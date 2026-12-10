@@ -12,7 +12,7 @@ class ToolbarLayoutTest {
             assertEquals(ToolbarEnterAction.SEND, ToolbarEnterAction.resolve(true, false, program))
             assertEquals(ToolbarEnterAction.ENTER, ToolbarEnterAction.resolve(true, true, program.copy(pending = true)))
         }
-        for (program in listOf(null, ProgramIdentity.resolve(listOf("fish")), ProgramIdentity.resolve(listOf("nvim")))) {
+        for (program in listOf(null, ProgramIdentity.resolve(listOf("fish")), ProgramIdentity.resolve(listOf("vim")))) {
             assertEquals(ToolbarEnterAction.ENTER, ToolbarEnterAction.resolve(true, true, program))
             assertEquals(ToolbarEnterAction.ENTER, ToolbarEnterAction.resolve(true, false, program))
         }

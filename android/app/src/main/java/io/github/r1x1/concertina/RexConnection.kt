@@ -194,15 +194,6 @@ internal class RexConnection(application: Application, private val scope: Corout
             ToolbarEnterAction.ENTER, ToolbarEnterAction.SEND -> sendInput(TerminalInput.key("enter"), submit = true)
         }
     }
-    internal fun neovimShortcut(item: NeovimShortcut,target: String): Boolean {
-        val current=state.value
-        val input=NeovimShortcuts.input(current,item,target,keyTarget(),visible && foreground,navigationRequest.pending) ?: return false
-        resetModifiers()
-        if(!command("input","text" to input,"session" to current.selectedSession,"block" to current.selectedBlock,
-                "navigationId" to current.navigationId,"connectionEpoch" to current.connectionEpoch)) return false
-        keyboardRequest=""
-        return true
-    }
     private var seen=runCatching {JSONObject(preferences.getString("activity_seen:$savedEndpoint","{}").orEmpty())}.getOrDefault(JSONObject())
     fun isActivitySeen(record: ActivityRecord)=record.attentionKey.isNotBlank() && seen.optString(record.attentionKey)==record.attentionVersion
     fun markAttentionSeen(key: String,version: String) {

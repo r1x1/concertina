@@ -5,7 +5,7 @@
 ## Overview
 
 A mobile terminal for Superlogical Rex. Pick up any session, tab, or pane from your phone.
-Concertina also runs on Android tablets, with touch controls for everyday shell work, Neovim, Codex and Claude.
+Concertina also runs on Android tablets, with touch controls for everyday shell work, Codex and Claude.
 
 ## Build and verify Concertina
 
@@ -45,8 +45,7 @@ components and their own release key. [Build instructions](BUILDING.md)
   PNG/RGB/RGBA images, transparency and animation. Images restore with the
   terminal snapshot when reconnecting.
 - **Keyboard and touch controls** — customize the keyboard toolbar and Ctrl
-  shortcuts. Use the arrow joystick, navigation popup, function keys, and
-  Neovim shortcuts in a wheel or grid.
+  shortcuts. Use the arrow joystick, navigation popup, and function keys.
 - **File and image uploads** — attach files or paste images with upload progress
   and cancellation. Rex inserts the uploaded path into the destination terminal.
   Requires Rex API revision 11 or newer.

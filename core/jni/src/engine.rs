@@ -3137,8 +3137,8 @@ mod tests {
         assert_eq!(program_candidates(&process, &status, &json!({"title":"fish"})), login);
         let stale = json!({"records":[{"app":"pi","owner":{"pid":12,"name":"node"}}]});
         assert_eq!(program_candidates(&process, &stale, &title), login);
-        let foreground = json!({"foreground":{"pid":13,"name":"nvim"}});
-        assert_eq!(program_candidates(&foreground, &status, &title), json!(["nvim"]));
+        let foreground = json!({"foreground":{"pid":13,"name":"make"}});
+        assert_eq!(program_candidates(&foreground, &status, &title), json!(["make"]));
     }
     #[test]
     fn program_titles_prefer_live_terminal_titles_and_reject_stale_owners() {
@@ -3422,126 +3422,6 @@ mod tests {
             }
             app.command(json!({"type":"release"})).unwrap();
             wait(&app, |v| v["controlled"] == false);
-            app.command(json!({"type":"disconnect"})).unwrap();
-            wait(&app, |v| v["phase"] == "disconnected");
-        }));
-        runtime
-            .block_on(writer.call("session.destroy", json!({"session_id":id})))
-            .unwrap();
-        runtime.block_on(writer.close()).unwrap();
-        result.unwrap();
-    }
-    #[test]
-    #[ignore = "requires an explicitly supplied owned Rex server with nvim"]
-    fn live_neovim_theme_follows_ownership_and_survives_pause() {
-        let server = std::env::var("REX_TEST_SERVER").expect("set REX_TEST_SERVER");
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let mut writer = runtime
-            .block_on(Control::connect(
-                Endpoint::new(&server, Duration::from_secs(10)).unwrap(),
-                None,
-                Trace::default(),
-            ))
-            .unwrap();
-        let mut nvim_command=vec![std::env::var("REX_TEST_NVIM_BIN").unwrap_or_else(|_|"nvim".into())];
-        if std::env::var_os("REX_TEST_NVIM_CONFIGURED").is_none(){nvim_command.push("--clean".into());}
-        let indicator=if std::env::var_os("REX_TEST_NVIM_CONFIGURED").is_some() {
-            "lua vim.defer_fn(function() local function bg() vim.api.nvim_buf_set_lines(0,0,-1,false,{'BG='..vim.o.background}) end; vim.api.nvim_create_autocmd('OptionSet',{pattern='background',callback=bg}); bg() end,1500)"
-        } else {"set laststatus=2 statusline=BG=%{&background}"};
-        nvim_command.extend(["-n","-i","NONE","-c",indicator].map(str::to_owned));
-        let created = runtime.block_on(writer.call("session.create", json!({
-            "label":format!("concertina-android-nvim-test-{}",std::process::id()),
-            "initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell",
-                "options":{"shell":"none","command":nvim_command}}}}]
-        }))).unwrap();
-        let id = created["session_id"].as_str().unwrap();
-        let block = created["initial_windows"][0]["block_ids"][0]
-            .as_str()
-            .unwrap();
-        runtime.block_on(writer.attach(id)).unwrap();
-        let theme = |light: bool| {
-            json!({"scheme":if light {"light"} else {"dark"},
-            "background":if light {"#ffffff"} else {"#11120f"},
-            "foreground":if light {"#202432"} else {"#d9dccf"}})
-        };
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            runtime
-                .block_on(writer.call(
-                    "session.own_block",
-                    json!({"session_id":id,"block_ids":[block],"mode":"take"}),
-                ))
-                .unwrap();
-            runtime
-                .block_on(writer.terminal(id, block, "set_theme", theme(false)))
-                .unwrap();
-            runtime.block_on(writer.call("session.disown_block",json!({"session_id":id,"block_ids":[block]}))).unwrap();
-            let app = Session::spawn().unwrap();
-            // Store the resolved appearance before connecting, as Compose does.
-            app.command(json!({"type":"theme","args":theme(true)}))
-                .unwrap();
-            app.command(json!({"type":"connect","server":server}))
-                .unwrap();
-            wait(&app, |v| v["phase"] == "connected");
-            app.command(json!({"type":"session","id":id})).unwrap();
-            wait(&app, |v| v["selectedSession"] == id);
-            app.command(json!({"type":"block","id":block})).unwrap();
-            wait(&app, |v| text(v).contains("BG=dark"));
-            app.command(json!({"type":"take"})).unwrap();
-            wait(&app, |v| {
-                v["controlled"] == true && text(v).contains("BG=light")
-            });
-            if std::env::var_os("REX_TEST_NVIM_CONFIGURED").is_some() {
-                // Simulate a stale editor while the canonical terminal is already light.
-                // Repeated focus-in and set_theme can both be deduplicated here.
-                app.command(json!({"type":"input","text":":set background=dark\r"})).unwrap();
-                wait(&app, |v| text(v).contains("BG=dark"));
-                runtime.block_on(writer.call("session.own_block",json!({"session_id":id,"block_ids":[block],"mode":"take"}))).unwrap();
-                wait(&app, |v| v["controlled"]==false);
-                app.command(json!({"type":"take","columns":63,"rows":35})).unwrap();
-                wait(&app, |v| v["controlled"]==true && text(v).contains("BG=light") && v["screen"]["columns"]==63);
-            }
-            app.command(json!({"type":"theme","args":theme(false)}))
-                .unwrap();
-            wait(&app, |v| text(v).contains("BG=dark"));
-            app.command(json!({"type":"pause"})).unwrap();
-            wait(&app, |v| v["phase"] == "paused");
-            // Another client owns the terminal while Android is suspended.
-            runtime
-                .block_on(writer.call(
-                    "session.own_block",
-                    json!({"session_id":id,"block_ids":[block],"mode":"take"}),
-                ))
-                .unwrap();
-            runtime
-                .block_on(writer.terminal(id, block, "set_theme", theme(false)))
-                .unwrap();
-            app.command(json!({"type":"theme","args":theme(true)}))
-                .unwrap();
-            app.command(json!({"type":"resume"})).unwrap();
-            wait(&app, |v| {
-                v["phase"] == "connected" && text(v).contains("BG=dark")
-            });
-            app.command(json!({"type":"take"})).unwrap();
-            wait(&app, |v| {
-                v["controlled"] == true && text(v).contains("BG=light")
-            });
-            app.command(json!({"type":"theme","args":theme(false)}))
-                .unwrap();
-            wait(&app, |v| text(v).contains("BG=dark"));
-            // Command-session foreground metadata on the tested Mac server reports
-            // /usr/bin/login. Keep strict recognition coverage on the Linux fixture.
-            if std::env::var_os("REX_TEST_NVIM_BIN").is_none() {wait(&app, |v| {
-                v["programs"][block].as_array().is_some_and(|a| {
-                    a.iter().any(|n| {
-                        n.as_str()
-                            .is_some_and(|n| n == "nvim" || n.ends_with("/nvim"))
-                    })
-                })
-            });
-            }
             app.command(json!({"type":"disconnect"})).unwrap();
             wait(&app, |v| v["phase"] == "disconnected");
         }));

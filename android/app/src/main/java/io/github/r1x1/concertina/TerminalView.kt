@@ -124,7 +124,6 @@ class TerminalView(context: Context) : View(context) {
         if(resetCursor) refreshCursorBlink()
         if(onDisplayFrame) invalidate() else postInvalidateOnAnimation()
     }
-    var keyboardSuggestions: Boolean = true
     /** The on-screen keyboard's Enter submits (CR) instead of inserting a newline (LF). */
     var imeEnterSubmits: Boolean = false
     var controlled: Boolean = false
@@ -926,7 +925,7 @@ class TerminalView(context: Context) : View(context) {
                 val start=getComposingSpanStart(editor)
                 val end=if(start<0) editor.length else start
                 submit(editor.substring(0,end),if(start<0) android.text.Selection.getSelectionEnd(editor).coerceIn(0,end) else end)
-                if(!keyboardSuggestions || editor.length>8192 || editor.any {it<' '}) {
+                if(editor.length>8192 || editor.any {it<' '}) {
                     editor.clear();android.text.Selection.setSelection(editor,0);imeLine.reset()
                 }
                 sync()

@@ -55,7 +55,7 @@ class GboardSuggestionsTest {
         val clipboard=instrumentation.targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         var previous: ClipData?=null
         try {
-            ui.setContent {AndroidView(factory={TerminalView(it).also {v->view=v;v.controlled=true;v.keyboardSuggestions=true;v.onInput={sent+=it}
+            ui.setContent {AndroidView(factory={TerminalView(it).also {v->view=v;v.controlled=true;v.onInput={sent+=it}
                 v.screen=TerminalScreen(40,12,0,0,-1,0,emptyList())}},modifier=Modifier.fillMaxSize())}
             ui.runOnIdle {previous=clipboard.primaryClip;clipboard.clearPrimaryClip();view.keyboard()}
             ui.waitUntil(timeoutMillis=10000) {root()!=null}

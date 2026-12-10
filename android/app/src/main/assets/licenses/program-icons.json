@@ -15,11 +15,6 @@
       "sha256": "2b4a04ddc2395b20d168694d3850ce2050a702c4a0cdeb4d8b31b9a970481a8c"
     },
     {
-      "name": "neovim",
-      "url": "https://raw.githubusercontent.com/simple-icons/simple-icons/15.0.0/icons/neovim.svg",
-      "sha256": "b82225d459a28530dfdabb93b78bee75e1cf070feebfee70fd393266710e6b04"
-    },
-    {
       "name": "vim",
       "url": "https://raw.githubusercontent.com/simple-icons/simple-icons/15.0.0/icons/vim.svg",
       "sha256": "d3a39e8a2820764d98e9f481f6dd8bc90fe49788fb5f682e742eb3c98f2fc39e"

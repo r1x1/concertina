@@ -52,6 +52,7 @@ class SettingsScreensTest {
             }
         }}
         ui.onNodeWithText("Keyboard").performClick()
+        ui.onNodeWithText("Ctrl shortcuts").assertIsDisplayed()
         ui.onNodeWithText("Keyboard toolbar").assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Back to keyboard").assertIsDisplayed()
         ui.onNodeWithText("Arrow joystick").assertDoesNotExist()
@@ -120,6 +121,6 @@ class SettingsScreensTest {
 
 @Composable private fun PreferencesForTest(model: RexModel,page: PreferencesPage=PreferencesPage.INDEX,
     onPage: (PreferencesPage)->Unit={},onToolbar: ()->Unit={}) {
-    PreferencesSheet(model,onAppearance={},onFont={},onToolbar=onToolbar,onControlItems={},onNeovim={},
+    PreferencesSheet(model,onAppearance={},onFont={},onToolbar=onToolbar,onControlItems={},
         onNetwork={},onSshKeys={},onAlerts={},onAbout={},onClose={},page=page,onPage=onPage)
 }

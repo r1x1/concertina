@@ -20,7 +20,7 @@ class TerminalClipboardTest {
             val previous=manager.primaryClip
             try {
                 val delivery=TerminalClipboardDelivery {manager.setPrimaryClip(ClipData.newPlainText("Terminal",it))}
-                val text="copied from Neovim\nλ 🦀\n"
+                val text="copied from the terminal\nλ 🦀\n"
                 val state=AppState(phase="connected",selectedBlock="pane",connectionEpoch=1,navigationId=2,
                     clipboardWrite=TerminalClipboardWrite(1,text,"pane",1,2))
                 delivery.deliver(state,true,true)

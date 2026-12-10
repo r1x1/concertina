@@ -158,7 +158,7 @@ class TerminalImageInputTest {
             val sent=mutableListOf<String>()
             lateinit var view: TerminalView
             view=TerminalView(instrumentation.targetContext).apply {
-                controlled=true;keyboardSuggestions=true
+                controlled=true
                 onInput={view.flushComposingText();sent+=it}
             }
             val input=view.onCreateInputConnection(EditorInfo())!!

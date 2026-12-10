@@ -2,7 +2,7 @@ package io.github.r1x1.concertina
 
 import java.util.Locale
 
-enum class ProgramKind { TERMINAL, CLAUDE, CODEX, NEOVIM, VIM, GIT, PYTHON, NODE, SSH, TMUX, MONITOR, CLOUDFLARE }
+enum class ProgramKind { TERMINAL, CLAUDE, CODEX, VIM, GIT, PYTHON, NODE, SSH, TMUX, MONITOR, CLOUDFLARE }
 data class ProgramIdentity(val kind: ProgramKind, val label: String, val executable: String="",val pending: Boolean=false) {
     /** These agents keep the terminal cursor at the input row while drawing their own. */
     internal val supportsHiddenCursorInput: Boolean get() = when(kind) {
@@ -12,7 +12,7 @@ data class ProgramIdentity(val kind: ProgramKind, val label: String, val executa
     }
 
     val title: String get() = when(kind) {
-        ProgramKind.CLAUDE -> "claude"; ProgramKind.CODEX -> "codex"; ProgramKind.NEOVIM -> "nvim"
+        ProgramKind.CLAUDE -> "claude"; ProgramKind.CODEX -> "codex"
         ProgramKind.VIM -> "vim"; ProgramKind.GIT -> "git"; ProgramKind.PYTHON -> "python"
         ProgramKind.NODE -> "node"; ProgramKind.SSH -> "ssh"; ProgramKind.TMUX -> "tmux"
         ProgramKind.MONITOR -> "monitor"; ProgramKind.CLOUDFLARE -> "cloudflared"; ProgramKind.TERMINAL -> label
@@ -47,7 +47,6 @@ data class ProgramIdentity(val kind: ProgramKind, val label: String, val executa
                 val kind = when {
                     name in listOf("claude", "claude-code", "claude-code.js") || path.contains("/@anthropic-ai/claude-code/") -> ProgramKind.CLAUDE
                     name in listOf("codex", "codex.js", "@openai/codex") || path.contains("/@openai/codex/") || Regex("codex-(aarch64|x86_64)-.*").matches(name) -> ProgramKind.CODEX
-                    name in listOf("nvim", "neovim") -> ProgramKind.NEOVIM
                     name in listOf("vim", "vi", "gvim") -> ProgramKind.VIM
                     name in listOf("git", "lazygit", "tig") -> ProgramKind.GIT
                     name == "python" || Regex("python[23](\\.\\d+)?").matches(name) || name == "ipython" -> ProgramKind.PYTHON
@@ -64,7 +63,7 @@ data class ProgramIdentity(val kind: ProgramKind, val label: String, val executa
                 }
                 val resolved=ProgramIdentity(kind, when(kind) {
                     ProgramKind.CLAUDE -> "Claude Code"; ProgramKind.CODEX -> "Codex"
-                    ProgramKind.NEOVIM -> "Neovim"; ProgramKind.VIM -> "Vim"; ProgramKind.GIT -> "Git"
+                    ProgramKind.VIM -> "Vim"; ProgramKind.GIT -> "Git"
                     ProgramKind.PYTHON -> "Python"; ProgramKind.NODE -> "JavaScript runtime"
                     ProgramKind.SSH -> "Remote shell"; ProgramKind.TMUX -> "Terminal multiplexer"
                     ProgramKind.MONITOR -> "System monitor"; ProgramKind.CLOUDFLARE -> "Cloudflare"; ProgramKind.TERMINAL -> "Terminal"

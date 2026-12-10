@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, VIM, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, NETWORK, SSH }
+private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, NETWORK, SSH }
 
 @Composable internal fun ConcertinaApp(model: RexModel) {
     FloatingNoticeLayer { ConcertinaContent(model) }
@@ -362,13 +362,6 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
                                 onOpenPane = ::focusPaneTarget,
                             )
-                            if(ready && showingPane && model.neovimShortcutsEnabled && program.kind==ProgramKind.NEOVIM &&
-                                selected !in state.cachedPrograms && model.neovimShortcuts.isNotEmpty()) {
-                                NeovimShortcutButton(model.neovimShortcuts,client.keyTarget(),controlled,
-                                    onChoose=client::neovimShortcut,layout=model.neovimShortcutLayout,
-                                    effect=model.neovimShortcutEffect,hapticsEnabled=model.neovimShortcutHaptics,
-                                    modifier=Modifier.fillMaxSize(),position=model.neovimShortcutPosition,onPosition=model::moveNeovimShortcut,bottomInset=4.dp)
-                            }
                             OtherOwnerNotice(selected,state.otherOwner && !controlled,ready,client.screenDimensions,{client.takeControl(false)})
                         }
                         PaneInputRow(
@@ -408,16 +401,12 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
         val serverListState = rememberLazyListState()
         when(page) {
             Page.PREFERENCES -> PreferencesSheet(model,onAppearance={go(Page.APPEARANCE)},onFont={go(Page.FONT)},onToolbar={go(Page.KEYBOARD)},
-                onControlItems={go(Page.CTRL)},onNeovim={go(Page.VIM)},onNetwork={go(Page.NETWORK)},onSshKeys={go(Page.SSH)},
+                onControlItems={go(Page.CTRL)},onNetwork={go(Page.NETWORK)},onSshKeys={go(Page.SSH)},
                 onAlerts={go(Page.ALERTS)},onAbout={go(Page.ABOUT)},onClose=::back,page=preferencePage,onPage={preferencePage=it})
             Page.APPEARANCE -> AppearanceSheet(model.appearance,model.themes,model.theme(false),model.theme(true),model::changeAppearance,model::chooseTheme,onClose=::back)
             Page.FONT -> FontSizeDialog(model.fontSize,model::changeFontSize,onClose=::back)
             Page.CTRL -> ControlShortcutsSheet(model.controlItems,model::saveControlShortcuts,onClose=::back)
             Page.KEYBOARD -> KeyboardToolbarSheet(model.toolbarKeys,model::changeToolbar,onClose=::back)
-            Page.VIM -> NeovimShortcutsSheet(model.neovimShortcuts,model::saveNeovimShortcuts,onClose=::back,
-                enabled=model.neovimShortcutsEnabled,onEnabled=model::enableNeovimShortcuts,layout=model.neovimShortcutLayout,
-                onLayout=model::changeNeovimShortcutLayout,effect=model.neovimShortcutEffect,onEffect=model::changeNeovimShortcutEffect,
-                hapticsEnabled=model.neovimShortcutHaptics,onHaptics=model::changeNeovimShortcutHaptics)
             Page.NETWORK -> NetworkSheet(model.activeServer,state.connected,onClose=::back)
             Page.SSH -> SshKeysSheet(onClose=::back)
             Page.ABOUT -> AboutSheet(onClose=::back, onNotice={model.notificationNotice=it})

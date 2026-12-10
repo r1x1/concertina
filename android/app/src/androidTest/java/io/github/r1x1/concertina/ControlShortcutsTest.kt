@@ -28,7 +28,7 @@ class ControlShortcutsTest {
     private var toggles=0;private val sent=mutableListOf<String>()
     private fun fixture(enabled: Boolean=true,gesture: ControlShortcutGesture=ControlShortcutGesture.HOLD,initiallyActive: Boolean=false,alignment: Alignment=Alignment.BottomCenter) {
         ui.setContent {var active by remember {mutableStateOf(initiallyActive)}
-            MaterialTheme {Box(Modifier.size(320.dp,320.dp).padding(top=40.dp)) {
+            MaterialTheme {Box(Modifier.safeDrawingPadding().size(320.dp,320.dp).padding(top=40.dp)) {
                 ControlDockKey(enabled,active,true,Modifier.align(alignment).size(36.dp),
                     {toggles++;active=!active},{sent+=it},gesture)
             }}

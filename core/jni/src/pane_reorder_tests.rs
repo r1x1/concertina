@@ -53,7 +53,7 @@ async fn exercise(reject_second:bool,stale:bool,direct_swap:bool) {
     let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
     actor.control=Some(control);actor.visible=true;actor.phase="connected".into();actor.selected_session="s".into();actor.selected_block="a".into();actor.navigation_id=11;
     actor.set_view(&view(&["a".into(),"b".into(),"c".into()]));
-    actor.programs=json!({"a":["codex"],"b":["nvim"],"c":["fish"]});actor.titles=json!({"a":"Task"});
+    actor.programs=json!({"a":["codex"],"b":["make"],"c":["fish"]});actor.titles=json!({"a":"Task"});
     let command=if direct_swap {
         json!({"type":"move_pane","session":"s","window":"w","id":"a","swapWith":"b",
             "tiled":if stale {json!(["b","a"])} else {json!(["a","b"])},"requestId":7})

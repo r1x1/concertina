@@ -14,7 +14,7 @@ internal object ProgramCatalog {
         "hunk","hx","ibm_bob","inspector","jj","julia","junie","jupyter",
         "k9s","kakoune","kiro","kube","llama_cpp","log","maki","mastra",
         "meta","micro","minimal","mise","mistral","modal","mole","moon",
-        "nano","neovim","nextflow","nix","node","nomad","nushell","ollama",
+        "nano","nextflow","nix","node","nomad","nushell","ollama",
         "omp","openclaw","opencode","opscope","orbstack","oxide","pack","packer",
         "php","pi","pixi","placeholder","pnpm","podman","poolside_icon","porter",
         "postgres","prime_agent","proto","proton_drive","proton_pass","python","railway","rclone",

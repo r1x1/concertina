@@ -48,14 +48,14 @@ class WorkspaceTest(unittest.TestCase):
         self.activate('[data-task="panes"]')
         self.activate('[aria-label="Move Tests up"]')
         self.activate("#done")
-        expect(self.page.locator(".pane-tile .tile-title")).to_have_text(["Neovim", "Tests", "Shell"])
+        expect(self.page.locator(".pane-tile .tile-title")).to_have_text(["Source", "Tests", "Shell"])
 
         self.page.reload()
         self.page.locator('input[value="outline"]').press("ArrowRight")
         expect(self.page.locator('input[value="focus"]')).to_be_checked()
         for node in ["studio", "development", "editor"]:
             self.activate(f'[data-node="{node}"]')
-        expect(self.page.locator("#browser .node-name")).to_have_text(["Neovim", "Tests", "Shell"])
+        expect(self.page.locator("#browser .node-name")).to_have_text(["Source", "Tests", "Shell"])
         self.activate('[data-reorder="editor"]')
         expect(self.page.locator("#inline-editor")).to_be_visible()
         self.activate('[aria-label="Move Shell up"]')
