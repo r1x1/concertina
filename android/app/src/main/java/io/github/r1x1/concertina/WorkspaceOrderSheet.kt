@@ -113,6 +113,7 @@ internal data class WorkspaceOrderParent(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
+        ApplySheetStatusBar()
         SheetNoticeHost()
         Column(Modifier.fillMaxWidth().heightIn(max = 600.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(context, style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)

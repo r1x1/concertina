@@ -1,7 +1,6 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,7 +14,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,6 +41,7 @@ import androidx.compose.ui.unit.sp
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         dragHandle = { BottomSheetDefaults.DragHandle(color = colors.outline) },
     ) {
+        ApplySheetStatusBar()
         SheetNoticeHost()
         Column(
             Modifier
@@ -75,38 +74,21 @@ import androidx.compose.ui.unit.sp
                     )
                 }
             }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SheetQuickTile(ChromeIcon.COPY, "Copy viewport", true, Modifier.weight(1f)) {
-                        onCopy()
-                        onDismiss()
-                    }
-                    SheetQuickTile(ChromeIcon.PASTE, "Paste", controlled, Modifier.weight(1f)) {
-                        onDismiss()
-                        onPaste()
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SheetQuickTile(ChromeIcon.FILE, "Attach file", controlled, Modifier.weight(1f)) {
-                        onDismiss()
-                        onFile()
-                    }
-                    SheetQuickTile(ChromeIcon.IMAGE, "Attach image", controlled, Modifier.weight(1f)) {
-                        onDismiss()
-                        onImage()
-                    }
-                }
+            SheetActionRow("Copy viewport", ChromeIcon.COPY) {
+                onCopy()
+                onDismiss()
+            }
+            SheetActionRow("Paste", ChromeIcon.PASTE, enabled = controlled) {
+                onDismiss()
+                onPaste()
+            }
+            SheetActionRow("Attach file", ChromeIcon.FILE, enabled = controlled) {
+                onDismiss()
+                onFile()
+            }
+            SheetActionRow("Attach image", ChromeIcon.IMAGE, enabled = controlled) {
+                onDismiss()
+                onImage()
             }
             HorizontalDivider(
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -148,38 +130,6 @@ import androidx.compose.ui.unit.sp
     }
 }
 
-@Composable private fun SheetQuickTile(
-    icon: ChromeIcon,
-    label: String,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
-    val contentAlpha = if (enabled) 1f else 0.36f
-    Row(
-        modifier
-            .fillMaxHeight()
-            .heightIn(min = 52.dp)
-            .clip(shape)
-            .background(colors.surfaceContainerHigh.copy(alpha = if (enabled) 0.9f else 0.45f))
-            .border(1.dp, colors.outline.copy(alpha = if (enabled) 0.45f else 0.25f), shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ChromeSymbol(icon, Modifier.size(19.dp), colors.onSurface.copy(alpha = contentAlpha))
-        Text(
-            label,
-            Modifier.weight(1f),
-            style = SettingsType.detail.copy(fontWeight = FontWeight.Medium),
-            color = colors.onSurface.copy(alpha = contentAlpha),
-        )
-    }
-}
-
 @Composable private fun SheetActionRow(
     label: String,
     icon: ChromeIcon,
@@ -188,7 +138,11 @@ import androidx.compose.ui.unit.sp
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint = (if (destructive) colors.error else colors.onSurface).copy(alpha = if (enabled) 1f else 0.38f)
+    val tint = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.38f)
+        destructive -> colors.error
+        else -> colors.onSurface
+    }
     Row(
         Modifier
             .fillMaxWidth()
