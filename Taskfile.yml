@@ -11,6 +11,9 @@ tasks:
   dev:
     desc: Build a debug APK
     cmds: ['{{.GRADLE}} :app:assembleDebug']
+  review:ui:
+    desc: Serve the portrait UI review dashboard on port 8090
+    cmds: ['{{.PY}} -m http.server 8090 --directory docs/ui-review']
   test:
     desc: Run release task, Go, Rust/JNI and Android tests
     cmds:

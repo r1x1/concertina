@@ -11,6 +11,8 @@ From the repository root, use `task dev`, `task test` and `task lint`. Build a
 signed ARM64 APK at `android/dist/concertina-release-<sha>.apk` with `task release:local`.
 Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`.
 
+Run `task review:ui` to view the [portrait UI review](http://localhost:8090/) with Graphite screenshots.
+
 ## Usage
 
 - Add your first HTTPS or SSH server from the welcome screen. Open **Workspace → ⋮ → Servers** to add or edit saved connections. Concertina
