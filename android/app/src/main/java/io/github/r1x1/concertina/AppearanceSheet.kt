@@ -114,11 +114,11 @@ import kotlin.math.roundToInt
                 steps=((TerminalFontSizes.endInclusive-TerminalFontSizes.start)/TerminalFontSizeStep).toInt()-1,
                 modifier=Modifier.semantics {contentDescription="Font size"})
             Column(Modifier.fillMaxWidth().heightIn(min=104.dp).clip(RoundedCornerShape(8.dp))
-                .background(Color(palette.background)).padding(12.dp)) {
+                .background(Color(palette.background))
+                .border(1.dp,MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(8.dp)).padding(12.dp)) {
                 Text("$ task test",fontFamily=MonoUi,fontSize=size.sp,lineHeight=(size*1.35f).sp,color=Color(palette.foreground))
                 Text("9 tests passed",fontFamily=MonoUi,fontSize=size.sp,lineHeight=(size*1.35f).sp,color=Color(palette.ansi[2]))
             }
-            TextButton(onClick=onClose,modifier=Modifier.align(Alignment.End)){Text("Done")}
         }
     }
 }

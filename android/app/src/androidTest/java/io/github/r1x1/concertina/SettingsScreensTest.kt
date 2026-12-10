@@ -114,7 +114,7 @@ class SettingsScreensTest {
         ui.onNodeWithText("While a terminal is visible").performClick()
         ui.runOnIdle {Assert.assertEquals(KeepScreenAwake.VISIBLE,model.keepScreenAwake)}
         ui.onNodeWithText("Appearance").assertIsDisplayed()
-        ui.onNodeWithText("Font size").assertIsDisplayed()
+        ui.onNodeWithText("Terminal text size").assertIsDisplayed()
     }
 }
 

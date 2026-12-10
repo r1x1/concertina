@@ -74,7 +74,7 @@ internal enum class PreferencesPage(val title: String) {
         item {
             SettingsRow("Appearance","",SettingsGlyph.APPEARANCE,onAppearance,badge=theme.name)
             SettingsDivider()
-            SettingsRow("Font size","",SettingsGlyph.FONT,onFont,badge=terminalFontSizeLabel(model.fontSize))
+            SettingsRow("Terminal text size","",SettingsGlyph.FONT,onFont,badge=terminalFontSizeLabel(model.fontSize))
             SettingsDivider()
             SettingsToggleRow("Immersive mode","Hide the Android status bar",model.immersiveStatusBar,
                 onChange=model::changeImmersiveStatusBar)
@@ -90,7 +90,7 @@ internal enum class PreferencesPage(val title: String) {
                 }).padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
                     RadioButton(selected=mode==model.keepScreenAwake,onClick=null)
                     Column(Modifier.padding(start=10.dp)) {
-                        Text(mode.label,style=SettingsType.row)
+                        Text(mode.label,style=SettingsType.row,color=MaterialTheme.colorScheme.onSurface)
                         Text(mode.detail,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
