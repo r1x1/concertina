@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -247,9 +248,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                             label={Text("Connection network")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(routesOpen)},
                             supportingText={Text(if(route==ServerNetworkRoute.BUILTIN)
                                 "Use a tailnet IP or device name." else "Use this phone's network and existing VPN.",style=SettingsType.detail)})
-                        ExposedDropdownMenu(routesOpen,{routesOpen=false}) {
+                        ExposedDropdownMenu(routesOpen,{routesOpen=false},shape=RaisedMenuShape,
+                            containerColor=colors.surfaceContainerHigh,border=colors.raisedMenuBorder()) {
                             ServerNetworkRoute.entries.forEach {choice->
                                 DropdownMenuItem(text={Text(choice.label,style=SettingsType.row)},
+                                    modifier=Modifier.semantics {selected=route==choice},
+                                    trailingIcon={if(route==choice) ChromeSymbol(ChromeIcon.CHECK,Modifier.size(16.dp),colors.primary)},
                                     onClick={route=choice;routesOpen=false;error=null})
                             }
                         }

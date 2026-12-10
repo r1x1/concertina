@@ -337,7 +337,7 @@ internal fun mergeWorkspaceCatalog(
                 }
                 Box {
                     ChromeButton(ChromeIcon.MORE, "Workspace menu") { menu = true }
-                    DropdownMenu(menu, { menu = false }) {
+                    RaisedDropdownMenu(menu, { menu = false }) {
                         MenuAction("Servers", ChromeIcon.SERVER) { menu = false; onServers() }
                         MenuAction("Port forwarding", ChromeIcon.FORWARD) { menu = false; onForwards() }
                         MenuAction("Preferences", ChromeIcon.SETTINGS) { menu = false; onPreferences() }
@@ -634,16 +634,16 @@ internal fun mergeWorkspaceCatalog(
                         Text(connection.label, style = detail, color = colors.onSurfaceVariant)
                     }
                     if (sessionCount > 0) Text(count, style = detail, color = colors.onSurfaceVariant)
-                    if (!connection.connected && sessionCount == 0) {
-                        Text(server.endpoint, style = detail.copy(fontFamily = MonoUi), color = colors.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
                     if (activity.isNotBlank()) Text(activity, style = detail, color = workspaceStatusColor(activityState))
+                }
+                if (!connection.connected && sessionCount == 0 && server.endpoint.isNotBlank()) {
+                    Text(server.endpoint, style = detail.copy(fontFamily = MonoUi), color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
         if (onConnect != null) {
-            TextButton(onClick = onConnect, modifier = Modifier.padding(end = 6.dp)
+            TextButton(onClick = onConnect, modifier = Modifier.padding(end = 6.dp).heightIn(min = 48.dp)
                 .semantics { contentDescription = "Connect to ${server.label}" }) { Text("Connect") }
         } else if (onNewSession != null && sessionCount == 0) {
             TextButton(onClick = onNewSession, modifier = Modifier.padding(end = 6.dp)

@@ -2,6 +2,7 @@ package io.github.r1x1.concertina
 
 import android.app.Application
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -10,10 +11,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -219,16 +225,25 @@ class WorkspaceBrowserTest {
     }
 
     @Test fun offlinePreviewOpensFromTheBrowserAndBackReturnsToTheSamePane() {
-        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {ConcertinaApp(model)}}
+        lateinit var host: android.view.View
+        ui.setContent {
+            host = LocalView.current
+            ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) }
+        }
         ui.onNodeWithText("Try preview").performClick()
         val search=hasContentDescription("Search workspace")
         ui.waitUntil(10_000) {ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty()}
+        ui.onAllNodesWithText("Active").assertCountEquals(1)
+        ui.onNodeWithText("Ready").assertDoesNotExist()
         ui.onNode(search).performTextReplacement("Terminal")
         ui.onNode(search).performImeAction()
         ui.onNode(hasText("Terminal") and isSelected()).performClick()
         ui.waitUntil(5_000) {ui.onAllNodesWithContentDescription("Terminal actions").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
         ui.onNode(search).assertDoesNotExist()
+        ui.waitUntil(5000) {
+            ViewCompat.getRootWindowInsets(host)?.isVisible(WindowInsetsCompat.Type.ime()) == false
+        }
         androidx.test.espresso.Espresso.pressBack()
         ui.waitUntil(5_000) { ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(search).assertTextContains("Terminal")
@@ -365,6 +380,37 @@ class WorkspaceBrowserTest {
                 assertEquals(mac.id, model.activeServerId)
                 assertTrue(model.connectionRequested(linux.id))
                 model.disconnectServer(linux.id)
+            }
+        }
+    }
+
+    @Test fun offlineEndpointsHaveTheirOwnLineAtPortraitFontScales() {
+        val longEndpoint = linux.copy(endpoint = "https://build.continuous-integration.preview.example")
+        val profiles = listOf(mac, longEndpoint)
+        loadSavedServers(profiles)
+        var fontScale by mutableFloatStateOf(1f)
+        ui.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
+                Box(Modifier.width(390.dp)) {
+                    ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) }
+                }
+            }
+        }
+        for (scale in listOf(1f, 1.5f)) {
+            ui.runOnIdle { fontScale = scale }
+            val statuses = ui.onAllNodesWithText("Offline").assertCountEquals(profiles.size)
+            profiles.forEachIndexed { index, server ->
+                val status = statuses[index].assertIsDisplayed().getUnclippedBoundsInRoot()
+                val url = ui.onNodeWithText(server.endpoint).assertIsDisplayed()
+                assertTrue(url.getUnclippedBoundsInRoot().top >= status.bottom)
+                val connect = ui.onNodeWithContentDescription("Connect to ${server.label}")
+                    .assertIsEnabled().getUnclippedBoundsInRoot()
+                assertTrue(connect.bottom - connect.top >= 48.dp)
+                val layouts = mutableListOf<TextLayoutResult>()
+                url.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(layouts)) }
+                assertEquals(1, layouts.single().lineCount)
+                if (server == longEndpoint) assertTrue(layouts.single().isLineEllipsized(0))
             }
         }
     }

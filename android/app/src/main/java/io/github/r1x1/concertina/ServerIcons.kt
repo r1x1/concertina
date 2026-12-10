@@ -77,7 +77,7 @@ import androidx.compose.ui.unit.dp
         }
         if(compact) Text("Icon",Modifier.offset(x=9.dp,y=(-8).dp).background(MaterialTheme.colorScheme.surface)
             .padding(horizontal=4.dp),style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        DropdownMenu(open,{open=false},containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) {
+        RaisedDropdownMenu(open,{open=false}) {
             ServerIcon.entries.forEach {icon->
                 DropdownMenuItem(text={Text(icon.label,style=SettingsType.row)},
                     leadingIcon={ServerGlyph(icon)},trailingIcon={if(selected==icon) Text("✓",color=MaterialTheme.colorScheme.primary)},

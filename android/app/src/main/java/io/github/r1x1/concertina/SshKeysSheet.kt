@@ -38,8 +38,10 @@ private enum class KeySource { PASTE,FILE }
                 Text(key?.name ?: "No key",style=SettingsType.row,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Spacer(Modifier.width(6.dp));ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(14.dp))
             }
-            DropdownMenu(expanded,{expanded=false}) {
-                DropdownMenuItem(text={Text("No key (Tailscale SSH)",style=SettingsType.row)},onClick={onSelected(null);expanded=false})
+            RaisedDropdownMenu(expanded,{expanded=false}) {
+                DropdownMenuItem(text={Text("No key (Tailscale SSH)",style=SettingsType.row)},
+                    trailingIcon={if(key==null) ChromeSymbol(ChromeIcon.CHECK,Modifier.size(16.dp))},
+                    onClick={onSelected(null);expanded=false})
                 keys.forEach {item->DropdownMenuItem(text={Column {
                     Text(item.name,style=SettingsType.row)
                     if(item.fingerprint.isNotBlank()) Text(item.fingerprint,style=SettingsType.detail,maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -76,7 +78,7 @@ private enum class KeySource { PASTE,FILE }
                     TextButton(onClick={adding=true},contentPadding=PaddingValues(horizontal=8.dp,vertical=6.dp)) {
                         ChromeSymbol(ChromeIcon.ADD,Modifier.size(16.dp),color=LocalContentColor.current);Spacer(Modifier.width(4.dp));Text("Add key",style=SettingsType.row)
                     }
-                    DropdownMenu(adding,{adding=false}) {
+                    RaisedDropdownMenu(adding,{adding=false}) {
                         DropdownMenuItem(text={Text("Paste key",style=SettingsType.row)},onClick={adding=false;source=KeySource.PASTE})
                         DropdownMenuItem(text={Text("Import file",style=SettingsType.row)},onClick={adding=false;source=KeySource.FILE})
                     }

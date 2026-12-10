@@ -92,6 +92,7 @@ class NetworkUiTest {
         compose.onNodeWithText("Name").performTextInput("Shipyard")
         compose.onNodeWithText("Server URL").performTextInput("https://shipyard")
         compose.onNodeWithText("Phone network / VPN").performScrollTo().performClick()
+        compose.onNode(hasText("Phone network / VPN") and hasAnyAncestor(isPopup())).assertIsSelected()
         compose.onNodeWithText("Built-in Tailscale").performClick()
         compose.onNodeWithText("Tailscale settings").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Control server (optional)").assertIsDisplayed()
@@ -106,6 +107,7 @@ class NetworkUiTest {
         compose.onNodeWithText("https://shipyard").assertIsDisplayed()
         compose.onNodeWithText("Tailscale settings").assertIsDisplayed()
         compose.onNodeWithText("Built-in Tailscale").performClick()
+        compose.onNode(hasText("Built-in Tailscale") and hasAnyAncestor(isPopup())).assertIsSelected()
         compose.onNodeWithText("Phone network / VPN").performClick()
         compose.onNodeWithText("Use this phone's network and existing VPN.").assertIsDisplayed()
     }

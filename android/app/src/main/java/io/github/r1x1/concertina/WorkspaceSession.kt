@@ -84,7 +84,7 @@ internal fun sessionCountLabel(detail: SessionDetail): String {
 
 @Composable internal fun sessionContainerBorderColor(current: Boolean): Color {
     val colors = MaterialTheme.colorScheme
-    return if (current) colors.primary.copy(alpha = 0.45f) else colors.outline.copy(alpha = 0.62f)
+    return colors.outline.copy(alpha = if (current) 0.82f else 0.62f)
 }
 
 /** Draws an open-bottom top cap border so the session header fuses seamlessly into its body. */
@@ -309,7 +309,7 @@ internal fun Modifier.sessionBodyBorder(
                 } else if (!preview) {
                     Box {
                         ChromeButton(ChromeIcon.MORE, "Session actions for $label", enabled = actionsReady) { menu = true }
-                        DropdownMenu(menu, { menu = false }) {
+                        RaisedDropdownMenu(menu, { menu = false }) {
                             if (!current) MenuAction("Switch to session", ChromeIcon.RIGHT) { menu = false; onSelect() }
                             MenuAction("Rename session", ChromeIcon.EDIT) { menu = false; rename = true }
                             if (onReorder != null) MenuAction("Reorder sessions", ChromeIcon.MOVE) { menu = false; onReorder() }
