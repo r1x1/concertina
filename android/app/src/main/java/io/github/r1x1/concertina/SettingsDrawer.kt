@@ -17,49 +17,49 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 
-private class SettingsNavigation {
+private class SettingsWindowState {
+    val motion = NavigationMotion()
     var dismiss: () -> Unit = {}
-    private val visited = mutableListOf<Pair<Long, String>>()
-
-    fun returning(route: Pair<Long, String>) = route in visited && visited.lastOrNull() != route
-
-    fun show(route: Pair<Long, String>) {
-        val index = visited.indexOf(route)
-        if (index < 0) visited.add(route)
-        else visited.subList(index + 1, visited.size).clear()
-    }
 }
 
-private val LocalSettingsNavigation = staticCompositionLocalOf<SettingsNavigation?> { null }
+private data class SettingsRoute(val window: SettingsWindowState, val depth: Int, val backDescription: String?)
+
+private val LocalSettingsRoute = staticCompositionLocalOf<SettingsRoute?> { null }
 
 /** Keep one full-screen window as the settings stack changes. */
-@Composable internal fun SettingsWindow(content: @Composable () -> Unit) {
-    val navigation = remember { SettingsNavigation() }
-    Dialog(onDismissRequest = { navigation.dismiss() }, properties = DialogProperties(
+@Composable internal fun SettingsWindow(
+    depth: Int = 0,
+    backDescription: String? = null,
+    content: @Composable () -> Unit,
+) {
+    val window = remember { SettingsWindowState() }
+    Dialog(onDismissRequest = { window.dismiss() }, properties = DialogProperties(
         dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
     )) {
-        FloatingNoticeLayer { CompositionLocalProvider(LocalSettingsNavigation provides navigation, content = content) }
+        FloatingNoticeLayer {
+            CompositionLocalProvider(LocalSettingsRoute provides SettingsRoute(window, depth, backDescription), content = content)
+        }
     }
 }
 
 /** Shared full-screen settings chrome. Scrolling stays in the content. */
 @Composable internal fun SettingsDrawer(title: String,closeDescription: String,onClose: ()->Unit,
-    onBack: (() -> Unit)?=null,backDescription: String="Back to appearance",
-    subtitle: String?=null,surfaceColor: Color=Color.Transparent,dismissEnabled: Boolean=true,headerActions: @Composable RowScope.()->Unit={},content: @Composable ColumnScope.()->Unit) {
+    onBack: (() -> Unit)?=null,backDescription: String?=null,
+    subtitle: String?=null,surfaceColor: Color=Color.Transparent,dismissEnabled: Boolean=true,
+    depth: Int=0,headerActions: @Composable RowScope.()->Unit={},content: @Composable ColumnScope.()->Unit) {
     val navigateBack=onBack ?: onClose
-    val navigation = LocalSettingsNavigation.current
-    if (navigation == null) {
+    val route = LocalSettingsRoute.current
+    if (route == null) {
         SettingsWindow {
             SettingsDrawer(title, closeDescription, onClose, onBack, backDescription, subtitle,
-                surfaceColor, dismissEnabled, headerActions, content)
+                surfaceColor, dismissEnabled, depth, headerActions, content)
         }
         return
     }
-    val route = currentCompositeKeyHashCode.toLong() to title
-    val returning = remember(route) { navigation.returning(route) }
+    val nested = onBack != null || depth > 0
+    val description = if (nested) backDescription ?: closeDescription else route.backDescription ?: closeDescription
     SideEffect {
-        navigation.show(route)
-        navigation.dismiss = { if (dismissEnabled) navigateBack() }
+        route.window.dismiss = { if (dismissEnabled) navigateBack() }
     }
     val immersive = LocalImmersiveStatusBar.current
     val window=(LocalView.current.parent as? DialogWindowProvider)?.window
@@ -79,8 +79,8 @@ private val LocalSettingsNavigation = staticCompositionLocalOf<SettingsNavigatio
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
             Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=8.dp),
                 verticalAlignment=Alignment.CenterVertically) {
-                ChromeButton(ChromeIcon.LEFT,
-                    if(onBack==null) closeDescription else backDescription,enabled=dismissEnabled,onClick=navigateBack)
+                ChromeButton(if (nested || route.backDescription != null) ChromeIcon.LEFT else ChromeIcon.CLOSE,
+                    description,enabled=dismissEnabled,onClick=navigateBack)
                 Column(Modifier.weight(1f).padding(horizontal=8.dp),verticalArrangement=Arrangement.Center) {
                     Text(title,style=SettingsType.title.copy(fontWeight=FontWeight.Medium),maxLines=1,
                         overflow=TextOverflow.Ellipsis)
@@ -90,7 +90,7 @@ private val LocalSettingsNavigation = staticCompositionLocalOf<SettingsNavigatio
                 headerActions()
             }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-            Column(Modifier.fillMaxWidth().weight(1f).enterSurface(route, if (returning) (-12).dp else 12.dp, NavigationMillis),content=content)
+            Column(Modifier.fillMaxWidth().weight(1f).navigateSurface(route.depth + depth, route.window.motion),content=content)
         }
     }
 }

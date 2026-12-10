@@ -41,19 +41,50 @@ class SettingsScreensTest {
         ui.onNodeWithContentDescription("Close preferences").assertIsDisplayed()
     }
 
-    @Test fun selectedPageSurvivesOpeningAndReturningFromAChild() {
+    @Test fun headerAndSystemBackReturnToTheSamePreferenceParent() {
         var page by mutableStateOf(PreferencesPage.INDEX)
-        var visible by mutableStateOf(true)
+        var editingToolbar by mutableStateOf(false)
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
-            if(visible) PreferencesForTest(model,page=page,onPage={page=it},onToolbar={visible=false})
+            SettingsWindow(depth=if(editingToolbar) 2 else 0,
+                backDescription="Back to keyboard".takeIf {editingToolbar}) {
+                if(editingToolbar) KeyboardToolbarSheet(model.toolbarKeys,model::changeToolbar,onClose={editingToolbar=false})
+                else PreferencesForTest(model,page=page,onPage={page=it},onToolbar={editingToolbar=true})
+            }
         }}
         ui.onNodeWithText("Keyboard").performClick()
         ui.onNodeWithText("Keyboard toolbar").assertIsDisplayed().performClick()
-        ui.runOnIdle {Assert.assertEquals(PreferencesPage.KEYBOARD,page);visible=true}
-        ui.onNodeWithText("Keyboard",useUnmergedTree=true).assertExists()
+        ui.onNodeWithContentDescription("Back to keyboard").assertIsDisplayed()
+        ui.onNodeWithText("Arrow joystick").assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
+        ui.onNodeWithText("Arrow joystick").assertIsDisplayed()
+        ui.onNodeWithText("Keyboard toolbar").performClick()
+        ui.onNodeWithContentDescription("Back to keyboard").performClick()
         ui.onNodeWithText("Arrow joystick").assertIsDisplayed()
         ui.onNodeWithContentDescription("Back to preferences").performClick()
         ui.onNodeWithText("Background alerts").assertIsDisplayed()
+    }
+
+    @Test fun pendingChangesBlockBothBackActionsUntilDismissIsEnabled() {
+        var dismissEnabled by mutableStateOf(false)
+        var closed = false
+        var returned = false
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
+            SettingsDrawer("Editor","Close editor",onClose={closed=true},
+                onBack={returned=true},backDescription="Back to settings",dismissEnabled=dismissEnabled) {}
+        }}
+        ui.onNodeWithContentDescription("Back to settings").assertIsNotEnabled()
+        androidx.test.espresso.Espresso.pressBack()
+        ui.runOnIdle {
+            Assert.assertFalse(closed)
+            Assert.assertFalse(returned)
+            dismissEnabled=true
+        }
+        ui.onNodeWithContentDescription("Back to settings").assertIsEnabled()
+        androidx.test.espresso.Espresso.pressBack()
+        ui.runOnIdle {
+            Assert.assertFalse(closed)
+            Assert.assertTrue(returned)
+        }
     }
 
     @Test fun keyboardBehaviorWritesThroughTheModel() {

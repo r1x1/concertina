@@ -143,7 +143,8 @@ import kotlinx.coroutines.delay
             .onSuccess {entry->error=onDone(entry);if(error==null) keyboard?.hide()}
             .onFailure {error=it.message}
     }
-    SettingsDrawer(if(item==null) "Add Ctrl shortcut" else "Edit Ctrl shortcut","Cancel Ctrl shortcut recording",{keyboard?.hide();onCancel()}) {
+    SettingsDrawer(if(item==null) "Add Ctrl shortcut" else "Edit Ctrl shortcut","Cancel Ctrl shortcut recording",
+        {keyboard?.hide();onCancel()},depth=1) {
         Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text("Ctrl is included for the first key. Each following key is added to the sequence.",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)

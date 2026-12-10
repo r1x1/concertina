@@ -15,7 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
-internal enum class PreferencesPage { INDEX, DISPLAY, KEYBOARD }
+internal enum class PreferencesPage(val title: String) {
+    INDEX("Preferences"), DISPLAY("Display"), KEYBOARD("Keyboard");
+
+    val depth get() = if (this == INDEX) 0 else 1
+}
 
 @Composable internal fun PreferencesSheet(
     model: RexModel,
@@ -29,23 +33,15 @@ internal enum class PreferencesPage { INDEX, DISPLAY, KEYBOARD }
     onAlerts: ()->Unit,
     onAbout: ()->Unit,
     onClose: ()->Unit,
-    page: PreferencesPage=PreferencesPage.INDEX,
-    onPage: (PreferencesPage)->Unit={},
+    page: PreferencesPage,
+    onPage: (PreferencesPage)->Unit,
 ) {
-    var localPage by rememberSaveable {mutableStateOf(page)}
-    LaunchedEffect(page) {localPage=page}
-    fun navigate(next: PreferencesPage) {localPage=next;onPage(next)}
-    val title=when(localPage) {
-        PreferencesPage.INDEX->"Preferences"
-        PreferencesPage.DISPLAY->"Display"
-        PreferencesPage.KEYBOARD->"Keyboard"
-    }
-    SettingsDrawer(title,"Close preferences",onClose,
-        onBack=if(localPage==PreferencesPage.INDEX) null else ({navigate(PreferencesPage.INDEX)}),
-        backDescription="Back to preferences") {
-        when(localPage) {
+    SettingsDrawer(page.title,"Close preferences",onClose,
+        onBack=if(page==PreferencesPage.INDEX) null else ({onPage(PreferencesPage.INDEX)}),
+        backDescription="Back to preferences",depth=page.depth) {
+        when(page) {
             PreferencesPage.INDEX->PreferencesIndex(
-                onDisplay={navigate(PreferencesPage.DISPLAY)},onKeyboard={navigate(PreferencesPage.KEYBOARD)},
+                onDisplay={onPage(PreferencesPage.DISPLAY)},onKeyboard={onPage(PreferencesPage.KEYBOARD)},
                 onNetwork=onNetwork,onSshKeys=onSshKeys,onAlerts=onAlerts,onAbout=onAbout)
             PreferencesPage.DISPLAY->DisplayPreferences(model,onAppearance,onFont)
             PreferencesPage.KEYBOARD->KeyboardPreferences(model,onToolbar,onControlItems,onNeovim)

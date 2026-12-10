@@ -201,6 +201,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     var browserOpen by rememberSaveable {mutableStateOf(!model.openFocusedPane)}
     val noPane = ready && selected.isBlank()
     val browsing = (browserOpen && !model.openFocusedPane) || noPane
+    val workspaceMotion = Modifier.navigateSurface(if (browsing) 0 else 1)
     LaunchedEffect(noPane) { if (noPane) browserOpen = true }
     var page by rememberSaveable {mutableStateOf(Page.WORKSPACE)}
     var editingServerId by rememberSaveable {mutableStateOf<String?>(null)}
@@ -361,7 +362,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                             }
                         }
                     }
-                    browsing -> Column(Modifier.enterSurface(browsing, (-12).dp, NavigationMillis)) {
+                    browsing -> Column(workspaceMotion) {
                         browserState.SaveableStateProvider("workspaceBrowser") {
                             WorkspaceBrowser(model,client,state,windows,session,selected,sessionLabel,ready,browserQuery,onBrowserQuery,
                                 onPane=::openPane,onOpenCatalog=model::openCatalogPane,onSelectSession=model::selectSessionTarget,
@@ -369,7 +370,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                                 onMenu={go(Page.ACTIONS)},onClose={closeTarget=it},visibleToUser=workspaceVisible)
                         }
                     }
-                    else -> Column(Modifier.enterSurface(browsing, 12.dp, NavigationMillis)) {
+                    else -> Column(workspaceMotion) {
                         val visibleBlocks = window?.visiblePanes().orEmpty()
                         val siblings = visibleBlocks.map { it.id }
                         val swipeTabs = remember(windows, state.programs, state.titles) {
@@ -455,7 +456,14 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
             onClosePane=block?.let { {closeTarget=TerminalCloseTarget(session,it.id,title,false,listOf(it.id))} },
             programResume=if(resume) state.programResume else null)
     }
-    if (page != Page.WORKSPACE && page != Page.ACTIONS) SettingsWindow {
+    if (page != Page.WORKSPACE && page != Page.ACTIONS) SettingsWindow(
+        depth=parents.size + if (Page.PREFERENCES in parents) preferencePage.depth else 0,
+        backDescription=when (parents.lastOrNull()) {
+            Page.PREFERENCES -> "Back to ${preferencePage.title.lowercase()}"
+            Page.SERVERS -> "Back to servers"
+            else -> null
+        },
+    ) {
         val serverListState = rememberLazyListState()
         when(page) {
             Page.PREFERENCES -> PreferencesSheet(model,onAppearance={go(Page.APPEARANCE)},onFont={go(Page.FONT)},onToolbar={go(Page.KEYBOARD)},

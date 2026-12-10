@@ -61,13 +61,15 @@ private data class NeovimEditorRow(val id: String,val node: NeovimEditNode,val c
     }
     if(editing) {
         val original=nodes.firstOrNull {it.id==sourceId}?.let {node->node.shortcuts.getOrNull(sourceChild ?: 0)?.copy(group=node.group.orEmpty())}
-        key(sourceId,sourceChild) {NeovimShortcutForm(original,current?.group.orEmpty(),nodes.mapNotNull {it.group},onCancel={editing=false},onDone={item->
+        key(sourceId,sourceChild) {NeovimShortcutForm(original,current?.group.orEmpty(),nodes.mapNotNull {it.group},
+            depth=if(current==null) 1 else 2,onCancel={editing=false},onDone={item->
             runCatching {NeovimShortcutEditor.upsert(nodes,sourceId,sourceChild,item)}.fold(onSuccess={update(it);editing=false;null},onFailure={it.message})
         })}
         return
     }
     if(options) {
-        SettingsDrawer("Neovim menu","Close Neovim menu settings",{options=false},onBack={options=false},backDescription="Back to Neovim shortcuts") {
+        SettingsDrawer("Neovim menu","Close Neovim menu settings",{options=false},
+            backDescription="Back to Neovim shortcuts",depth=1) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 NeovimMenuOptions(layout,onLayout,effect,onEffect,hapticsEnabled,onHaptics)
             }
@@ -90,6 +92,7 @@ private data class NeovimEditorRow(val id: String,val node: NeovimEditNode,val c
     }
     SettingsDrawer(current?.group ?: "Neovim shortcuts","Close Neovim shortcuts",onClose,
         onBack=if(current!=null) ({groupId=null}) else null,backDescription="Back to Neovim shortcuts",
+        depth=if(current==null) 0 else 1,
         headerActions={if(current==null) Switch(enabled,onCheckedChange=onEnabled,
             modifier=Modifier.semantics {contentDescription="Enable Neovim shortcuts"})}) {
         Column(Modifier.fillMaxSize()) {

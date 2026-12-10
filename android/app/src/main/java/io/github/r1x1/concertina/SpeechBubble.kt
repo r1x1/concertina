@@ -1,5 +1,7 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.PopupPositionProvider
@@ -65,7 +68,9 @@ internal class SpeechBubblePositioner(private val edge: Int,private val tail: In
 
 @Composable internal fun SpeechBubble(positioner: SpeechBubblePositioner,modifier: Modifier=Modifier,shadowElevation: Dp=10.dp,content: @Composable ()->Unit) {
     val shape=remember(positioner.tip,positioner.above) {SpeechBubbleShape(positioner.tip,positioner.above)}
-    Box(modifier.enterSurface(positioner).shadow(shadowElevation,shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    val opacity=remember(positioner) {Animatable(0f)}
+    LaunchedEffect(opacity) {opacity.animateTo(1f,tween(FeedbackMillis))}
+    Box(modifier.graphicsLayer {alpha=opacity.value}.shadow(shadowElevation,shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
         .border(1.dp,MaterialTheme.colorScheme.outline,shape)
         .padding(top=if(positioner.above) 0.dp else bubbleTail,bottom=if(positioner.above) bubbleTail else 0.dp)) {content()}
 }

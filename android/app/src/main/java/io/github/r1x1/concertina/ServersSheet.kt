@@ -249,7 +249,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
 
     if(networkOpen) {
-        NetworkSheet(onClose={networkOpen=false})
+        NetworkSheet(depth=1,onClose={networkOpen=false})
         return
     }
 

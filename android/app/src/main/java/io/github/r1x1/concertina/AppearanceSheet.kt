@@ -29,7 +29,8 @@ import kotlin.math.roundToInt
     onAppearance: (Appearance)->Unit,onTheme: (String)->Unit,onClose: ()->Unit) {
     var editing by rememberSaveable {mutableStateOf<Boolean?>(null)}
     SettingsDrawer(if(editing==null) "Appearance" else if(editing==true) "Dark theme" else "Light theme",
-        "Close appearance",onClose,onBack=if(editing!=null) ({editing=null}) else null) {
+        "Close appearance",onClose,onBack=if(editing!=null) ({editing=null}) else null,
+        backDescription="Back to appearance",depth=if(editing==null) 0 else 1) {
         Column(Modifier.fillMaxSize().then(if(editing==null) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(bottom=12.dp)) {
             if(editing==null) {
                 FlowRow(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp).selectableGroup(),

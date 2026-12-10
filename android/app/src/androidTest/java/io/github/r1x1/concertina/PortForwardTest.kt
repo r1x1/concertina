@@ -35,8 +35,11 @@ class PortForwardTest {
     @Test fun addFormValidatesPortsAndKeepsTheSelectedServer() {
         val chosen=AtomicReference<Triple<String,Int,Int>>()
         compose.setContent {MaterialTheme {
-            PortForwardSheet(listOf(ForwardServer(ServerProfile.create("Test server","http://127.0.0.1:19701","test"),"session:test",true)),"test",{}) {_,host,port,local->chosen.set(Triple(host,port,local))}
+            SettingsWindow {
+                PortForwardSheet(listOf(ForwardServer(ServerProfile.create("Test server","http://127.0.0.1:19701","test"),"session:test",true)),"test",{}) {_,host,port,local->chosen.set(Triple(host,port,local))}
+            }
         }}
+        compose.onNodeWithText("Add port forward").assertDoesNotExist()
         compose.onNodeWithContentDescription("Add port forward").performClick()
         compose.onNodeWithText("Port forwarding").assertDoesNotExist()
         compose.onNodeWithContentDescription("Back to port forwarding").performClick()

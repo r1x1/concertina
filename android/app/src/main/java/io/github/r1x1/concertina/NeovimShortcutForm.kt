@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun NeovimShortcutForm(item: NeovimShortcut?,defaultGroup: String,groups: List<String>,onCancel: ()->Unit,onDone: (NeovimShortcut)->String?) {
+@Composable internal fun NeovimShortcutForm(item: NeovimShortcut?,defaultGroup: String,groups: List<String>,depth: Int,onCancel: ()->Unit,onDone: (NeovimShortcut)->String?) {
     var commandMode by rememberSaveable {mutableStateOf(item?.keys?.startsWith(':') ?: true)}
     var command by rememberSaveable {mutableStateOf(item?.keys?.takeIf {it.startsWith(':')}?.drop(1).orEmpty())}
     var sequence by rememberSaveable {mutableStateOf(item?.keys?.takeIf {!it.startsWith(':')}.orEmpty())}
@@ -59,7 +59,8 @@ import androidx.compose.ui.unit.dp
             error=onDone(it);if(error==null) keyboard?.hide()
         }.onFailure {error=it.message}
     }
-    SettingsDrawer(if(item==null) "Add action" else "Edit action","Cancel Neovim shortcut editing",{keyboard?.hide();onCancel()}) {
+    SettingsDrawer(if(item==null) "Add action" else "Edit action","Cancel Neovim shortcut editing",
+        {keyboard?.hide();onCancel()},depth=depth) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=14.dp)) {
                 PreferenceSegments(listOf(true,false),commandMode,{if(it) "Command" else "Key sequence"}) {

@@ -23,7 +23,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun NetworkSheet(server: ServerProfile?=null,serverConnected: Boolean=false,onClose: ()->Unit) {
+@Composable internal fun NetworkSheet(server: ServerProfile?=null,serverConnected: Boolean=false,depth: Int=0,onClose: ()->Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val status by NetworkSettings.status.collectAsStateWithLifecycle()
@@ -65,7 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         else {if(url.isNotEmpty()) openLogin(url);null}
     }
     SettingsDrawer("Network","Close network settings",onClose,
-        surfaceColor=MaterialTheme.colorScheme.surface) {
+        surfaceColor=MaterialTheme.colorScheme.surface,depth=depth) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=20.dp),
             verticalArrangement=Arrangement.spacedBy(0.dp)) {
             if(server!=null && server.endpoint.isNotBlank()) {

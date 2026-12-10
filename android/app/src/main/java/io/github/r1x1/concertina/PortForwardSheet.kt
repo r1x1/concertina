@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.dp
                     Text(if(canAdd) "Open a localhost link in a terminal, or add a forward."
                         else "Connect to a server with a session to add a forward.",style=SettingsType.detail,
                         color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick={editing=true},enabled=canAdd) {Text("Add port forward")}
                 }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f),state=listState,
@@ -140,7 +139,7 @@ import androidx.compose.ui.unit.dp
     }
 
     SettingsDrawer("Add port forward","Close port forward editor",onClose,
-        onBack=onClose,backDescription="Back to port forwarding",surfaceColor=colors.surface,
+        backDescription="Back to port forwarding",surfaceColor=colors.surface,depth=1,
         headerActions={
             TextButton(::forward,modifier=Modifier.padding(end=4.dp),
                 contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)) {
