@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
@@ -27,31 +28,41 @@ class AppearanceSheetTest {
     @get:Rule val ui=createComposeRule()
     private val app=InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
     private val themes=ThemeCatalog.load(app)
-    @Test fun bothSystemThemesUseTheAndroidSchemeForTheirOwnMode() {
-        var dark by mutableStateOf(false)
+    @Test fun devicePalettesUseTheAndroidSchemeForTheirOwnMode() {
+        var theme by mutableStateOf(SystemTheme.Light)
         ui.setContent {
             val context = LocalContext.current
+            val dark = theme.dark
             val expected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             } else {
                 if (dark) darkColorScheme() else lightColorScheme()
             }
-            ConcertinaTheme(dark, if (dark) SystemTheme.Dark else SystemTheme.Light) {
+            ConcertinaTheme(dark, theme) {
+                val scheme = MaterialTheme.colorScheme
                 val palette = LocalTerminalPalette.current
-                assertEquals(expected.primary, MaterialTheme.colorScheme.primary)
-                assertEquals(expected.surface, MaterialTheme.colorScheme.surface)
-                assertEquals(expected.surface.toArgb(), palette.background)
+                assertEquals(expected.primary, scheme.primary)
+                if (theme == SystemTheme.Dim) {
+                    assertTrue(scheme.background.luminance() > expected.background.luminance())
+                    assertTrue(scheme.surface.luminance() > expected.surface.luminance())
+                } else {
+                    assertEquals(expected.background, scheme.background)
+                    assertEquals(expected.surface, scheme.surface)
+                }
+                assertEquals(scheme.surface.toArgb(), palette.background)
                 assertEquals(expected.onSurface.toArgb(), palette.foreground)
                 assertEquals(expected.primary.toArgb(), palette.accent)
             }
         }
-        ui.runOnIdle {dark=true}
-        ui.waitForIdle()
+        for (variant in listOf(SystemTheme.Black, SystemTheme.Dim)) {
+            ui.runOnIdle {theme=variant}
+            ui.waitForIdle()
+        }
     }
 
     @Test fun onlyActivePalettesAppearAndChoicesAreKeptForEachMode() {
         var light by mutableStateOf<AppTheme>(SystemTheme.Light)
-        var dark by mutableStateOf<AppTheme>(SystemTheme.Dark)
+        var dark by mutableStateOf<AppTheme>(SystemTheme.Dim)
         var mode by mutableStateOf(Appearance.DARK)
         var androidDark by mutableStateOf(false)
         ui.setContent {
@@ -66,9 +77,14 @@ class AppearanceSheetTest {
             },onClose={})}
         }
         val deviceLight = ui.onNodeWithContentDescription("Device colors, Light palette")
-        val deviceDark = ui.onNodeWithContentDescription("Device colors, Dark palette")
-        deviceDark.assertIsDisplayed().assertIsSelected()
-        ui.onNodeWithContentDescription("Graphite, Dark palette").performClick().assertIsSelected()
+        val deviceDim = ui.onNodeWithContentDescription("Device dim, Dark palette")
+        val deviceBlack = ui.onNodeWithContentDescription("Device black, Dark palette")
+        deviceDim.assertIsDisplayed().assertIsSelected()
+        deviceBlack.performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("In use · Device black").assertIsDisplayed()
+        deviceDim.performClick().assertIsSelected()
+        ui.onNodeWithText("In use · Device dim").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Graphite, Dark palette").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("In use · Graphite").assertIsDisplayed()
         ui.onNodeWithText("Appearance").assertIsDisplayed()
 
@@ -76,7 +92,8 @@ class AppearanceSheetTest {
         ui.onNodeWithText("Light palette").assertDoesNotExist()
         ui.onNodeWithText("Light").performClick().assertIsSelected()
         deviceLight.assertIsDisplayed().assertIsSelected()
-        deviceDark.assertDoesNotExist()
+        deviceDim.assertDoesNotExist()
+        deviceBlack.assertDoesNotExist()
         ui.onNodeWithText("Dark palette").assertDoesNotExist()
         ui.onNodeWithContentDescription("Folio, Light palette").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("In use · Folio").assertIsDisplayed()
@@ -93,7 +110,8 @@ class AppearanceSheetTest {
         deviceLight.assertDoesNotExist()
         ui.onNodeWithText("System").performClick().assertIsSelected()
         ui.onNodeWithText("In use · Folio").assertIsDisplayed()
-        deviceDark.assertDoesNotExist()
+        deviceDim.assertDoesNotExist()
+        deviceBlack.assertDoesNotExist()
         ui.runOnIdle {androidDark=true}
         ui.onNodeWithText("In use · Graphite").assertIsDisplayed()
         deviceLight.assertDoesNotExist()
@@ -124,7 +142,7 @@ class AppearanceSheetTest {
                 val first=RexModel(app,name);store.put("theme",first)
                 assertEquals(11.5f,first.fontSize)
                 assertEquals(Appearance.SYSTEM,first.appearance)
-                assertSame(SystemTheme.Dark,first.theme(true))
+                assertSame(SystemTheme.Dim,first.theme(true))
                 assertSame(SystemTheme.Light,first.theme(false))
                 first.chooseTheme("selene-sakura");first.chooseTheme("selene-pumice")
                 first.changeFontSize(21f)
@@ -142,9 +160,9 @@ class AppearanceSheetTest {
                 assertFalse(second.arrowJoystickEnabled)
                 assertTrue(second.toolbarSystemColors)
                 assertEquals(ControlShortcutGesture.DOUBLE_TAP,second.shortcutGesture)
-                second.chooseTheme(SystemTheme.Dark.id)
+                second.chooseTheme(SystemTheme.Dim.id)
                 val third=RexModel(app,name);store.put("theme3",third)
-                assertSame(SystemTheme.Dark,third.theme(true))
+                assertSame(SystemTheme.Dim,third.theme(true))
                 assertEquals("selene-pumice",third.theme(false).id)
             }
         } finally {main {store.clear()};app.deleteSharedPreferences(name)}

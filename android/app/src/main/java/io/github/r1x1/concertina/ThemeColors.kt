@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -31,19 +32,35 @@ internal fun systemColorScheme(dark: Boolean): ColorScheme {
 internal fun AppTheme.resolveColors(dark: Boolean = this.dark): ThemeColors = when (this) {
     is SeleneTheme -> remember(this, dark) { ThemeColors(rexColorScheme(dark, ui), terminal) }
     is SystemTheme -> {
-        val scheme = systemColorScheme(dark)
-        remember(scheme, dark) { systemThemeColors(dark, scheme) }
+        val scheme = systemColorScheme(this.dark)
+        remember(this, scheme) { systemThemeColors(this, scheme) }
     }
 }
 
-internal fun systemThemeColors(dark: Boolean, scheme: ColorScheme): ThemeColors {
-    val base = if (dark) TerminalPalette.Dark else TerminalPalette.Light
+internal fun systemThemeColors(theme: SystemTheme, deviceScheme: ColorScheme): ThemeColors {
+    val scheme = if (theme == SystemTheme.Dim) deviceScheme.withDimSurfaces() else deviceScheme
+    val base = if (theme.dark) TerminalPalette.Dark else TerminalPalette.Light
     return ThemeColors(scheme, base.copy(
         background = scheme.surface.toArgb(),
         foreground = scheme.onSurface.toArgb(),
         accent = scheme.primary.toArgb(),
         cursorText = scheme.onPrimary.toArgb(),
     ))
+}
+
+private fun ColorScheme.withDimSurfaces(): ColorScheme {
+    // Lift the whole surface ramp together to keep its wallpaper tint and depth.
+    fun lift(color: Color) = lerp(color, surfaceBright, 0.4f)
+    return copy(
+        background = lift(background),
+        surface = lift(surface),
+        surfaceDim = lift(surfaceDim),
+        surfaceContainerLowest = lift(surfaceContainerLowest),
+        surfaceContainerLow = lift(surfaceContainerLow),
+        surfaceContainer = lift(surfaceContainer),
+        surfaceContainerHigh = lift(surfaceContainerHigh),
+        surfaceContainerHighest = lift(surfaceContainerHighest),
+    )
 }
 
 /** Canonical named colors for Graphite and Folio. */

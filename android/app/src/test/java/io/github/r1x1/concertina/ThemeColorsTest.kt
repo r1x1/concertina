@@ -14,16 +14,37 @@ class ThemeColorsTest {
         .first {it.exists()}.readText())
 
     @Test fun systemTerminalUsesMaterialRolesAndModeSpecificAnsiColors() {
-        for (dark in listOf(false, true)) {
-            val scheme = if (dark) darkColorScheme() else lightColorScheme()
-            val palette = systemThemeColors(dark, scheme).terminal
-            assertEquals(dark, palette.dark)
+        for (theme in ThemeCatalog.deviceThemes) {
+            val deviceScheme = if (theme.dark) darkColorScheme() else lightColorScheme()
+            val (scheme, palette) = systemThemeColors(theme, deviceScheme)
+            assertEquals(theme.dark, palette.dark)
             assertEquals(scheme.surface.toArgb(), palette.background)
-            assertEquals(scheme.onSurface.toArgb(), palette.foreground)
-            assertEquals(scheme.primary.toArgb(), palette.accent)
-            assertEquals(scheme.onPrimary.toArgb(), palette.cursorText)
-            assertEquals((if (dark) TerminalPalette.Dark else TerminalPalette.Light).ansi, palette.ansi)
+            assertEquals(deviceScheme.onSurface.toArgb(), palette.foreground)
+            assertEquals(deviceScheme.primary.toArgb(), palette.accent)
+            assertEquals(deviceScheme.onPrimary.toArgb(), palette.cursorText)
+            assertEquals((if (theme.dark) TerminalPalette.Dark else TerminalPalette.Light).ansi, palette.ansi)
         }
+    }
+
+    @Test fun deviceDimLiftsTheCanvasAndPreservesSurfaceDepth() {
+        val deviceScheme = darkColorScheme()
+        val dim = systemThemeColors(SystemTheme.Dim, deviceScheme).scheme
+
+        assertTrue(dim.background.luminance() > deviceScheme.background.luminance())
+        assertTrue(dim.surface.luminance() > deviceScheme.surface.luminance())
+        val ramp = listOf(dim.surfaceContainerLowest, dim.surface, dim.surfaceContainerLow,
+            dim.surfaceContainer, dim.surfaceContainerHigh, dim.surfaceContainerHighest, dim.surfaceBright)
+        assertTrue(ramp.zipWithNext().all { (lower, higher) -> lower.luminance() < higher.luminance() })
+        assertTrue(contrast(dim.background, dim.onBackground) >= 4.5f)
+        assertTrue(contrast(dim.surface, dim.onSurface) >= 4.5f)
+        assertTrue(contrast(dim.surfaceContainerHigh, dim.onSurfaceVariant) >= 4.5f)
+    }
+
+    @Test fun deviceBlackAndLightKeepTheOriginalMaterialSchemes() {
+        val black = darkColorScheme()
+        val light = lightColorScheme()
+        assertSame(black, systemThemeColors(SystemTheme.Black, black).scheme)
+        assertSame(light, systemThemeColors(SystemTheme.Light, light).scheme)
     }
 
     @Test fun everyMaterialRoleComesFromTheSelectedSelenePalette() {
@@ -68,12 +89,13 @@ class ThemeColorsTest {
         assertEquals(themes[1].ui,DefaultUiTokens.light)
     }
 
+    private fun contrast(a: Color,b: Color): Float {
+        val light=maxOf(a.luminance(),b.luminance())
+        val dark=minOf(a.luminance(),b.luminance())
+        return (light+.05f)/(dark+.05f)
+    }
+
     @Test fun everyTextAndControlPairKeepsReadableContrast() {
-        fun contrast(a: Color,b: Color): Float {
-            val light=maxOf(a.luminance(),b.luminance())
-            val dark=minOf(a.luminance(),b.luminance())
-            return (light+.05f)/(dark+.05f)
-        }
         themes.forEach {theme->
             val scheme=rexColorScheme(theme.terminal.dark,theme.ui)
             val pairs=listOf("surface text" to (scheme.surface to scheme.onSurface),

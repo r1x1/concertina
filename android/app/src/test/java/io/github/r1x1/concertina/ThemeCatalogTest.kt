@@ -21,19 +21,21 @@ class ThemeCatalogTest {
     }
 
     @Test fun missingUnknownAndWrongModeSelectionsUseSystemColors() {
-        assertSame(SystemTheme.Dark,ThemeCatalog.resolve(themes,true,""))
-        assertSame(SystemTheme.Dark,ThemeCatalog.resolve(themes,true,"missing"))
-        assertSame(SystemTheme.Light,ThemeCatalog.resolve(themes,false,"selene-sakura"))
+        val withDeviceColors = ThemeCatalog.deviceThemes + themes
+        assertSame(SystemTheme.Dim,ThemeCatalog.resolve(withDeviceColors,true,""))
+        assertSame(SystemTheme.Dim,ThemeCatalog.resolve(withDeviceColors,true,"missing"))
+        assertSame(SystemTheme.Dim,ThemeCatalog.resolve(withDeviceColors,true,"system-light"))
+        assertSame(SystemTheme.Light,ThemeCatalog.resolve(withDeviceColors,false,"system-dim"))
+        assertSame(SystemTheme.Light,ThemeCatalog.resolve(withDeviceColors,false,"selene-sakura"))
         assertEquals("selene-graphite",ThemeCatalog.resolve(themes,true,"selene-graphite").id)
         assertEquals("selene-folio",ThemeCatalog.resolve(themes,false,"selene-folio").id)
         assertEquals("selene-sakura",ThemeCatalog.resolve(themes,true,"selene-sakura").id)
     }
 
     @Test fun devicePalettesReuseTheirSavedIds() {
-        val withDeviceColors = listOf(SystemTheme.Dark,SystemTheme.Light) + themes
-        assertEquals("Device colors",ThemeCatalog.resolve(withDeviceColors,true,"system-dark").name)
-        assertEquals("Device colors",ThemeCatalog.resolve(withDeviceColors,false,"system-light").name)
-        assertSame(SystemTheme.Dark,ThemeCatalog.resolve(withDeviceColors,true,"system-dark"))
+        val withDeviceColors = ThemeCatalog.deviceThemes + themes
+        assertSame(SystemTheme.Dim,ThemeCatalog.resolve(withDeviceColors,true,"system-dim"))
+        assertSame(SystemTheme.Black,ThemeCatalog.resolve(withDeviceColors,true,"system-dark"))
         assertSame(SystemTheme.Light,ThemeCatalog.resolve(withDeviceColors,false,"system-light"))
     }
 

@@ -280,10 +280,9 @@ class SettingsScreensTest {
             ConcertinaTheme(dark,model.theme(dark)) {PreferencesForTest(model,page=PreferencesPage.DISPLAY)}
         }
         ui.onNodeWithText("System · Device colors").assertIsDisplayed()
-        ui.runOnIdle {
-            model.chooseTheme("selene-graphite")
-            model.changeAppearance(Appearance.DARK)
-        }
+        ui.runOnIdle { model.changeAppearance(Appearance.DARK) }
+        ui.onNodeWithText("Dark · Device dim").assertIsDisplayed()
+        ui.runOnIdle { model.chooseTheme("selene-graphite") }
         ui.onNodeWithText("Dark · Graphite").assertIsDisplayed()
     }
 }

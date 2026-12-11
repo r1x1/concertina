@@ -8,14 +8,16 @@ internal sealed class AppTheme(val id: String, val name: String, val dark: Boole
 internal class SeleneTheme(id: String, name: String, val terminal: TerminalPalette,
     val ui: Map<String, Int>, val colors: Map<String, Int>) : AppTheme(id, name, terminal.dark)
 
-internal class SystemTheme private constructor(id: String, dark: Boolean) : AppTheme(id, "Device colors", dark) {
+internal class SystemTheme private constructor(id: String, name: String, dark: Boolean) : AppTheme(id, name, dark) {
     companion object {
-        val Dark = SystemTheme("system-dark", true)
-        val Light = SystemTheme("system-light", false)
+        val Dim = SystemTheme("system-dim", "Device dim", true)
+        val Black = SystemTheme("system-dark", "Device black", true)
+        val Light = SystemTheme("system-light", "Device colors", false)
     }
 }
 
 internal object ThemeCatalog {
+    val deviceThemes = listOf(SystemTheme.Dim, SystemTheme.Black, SystemTheme.Light)
     private val colorNames=setOf("night","base","mantle","raised","surface","outline","edge","comment","muted","subtle","text","bright",
         "selection","rust","red","red_bright","green","green_bright","yellow","yellow_bright","blue","blue_bright","magenta","magenta_bright",
         "cyan","cyan_bright","beam","glow","peach")
@@ -26,7 +28,7 @@ internal object ThemeCatalog {
         SeleneTheme("selene-folio","Folio",TerminalPalette.Light,DefaultUiTokens.light,DefaultUiTokens.lightColors))
     @Volatile private var cached: List<AppTheme>?=null
     fun load(context: Context): List<AppTheme> = cached ?: synchronized(this) {
-        cached ?: (listOf(SystemTheme.Dark, SystemTheme.Light) +
+        cached ?: (deviceThemes +
             parse(context.assets.open("themes/selene-palettes.json").bufferedReader().use {it.readText()})).also {cached=it}
     }
     private val hex=Regex("#[0-9a-fA-F]{6}")
@@ -55,6 +57,6 @@ internal object ThemeCatalog {
             "concertina-default-light" -> "selene-folio"
             else -> id
         }
-        return themes.firstOrNull {it.id==currentId && it.dark==dark} ?: if(dark) SystemTheme.Dark else SystemTheme.Light
+        return themes.firstOrNull {it.id==currentId && it.dark==dark} ?: if(dark) SystemTheme.Dim else SystemTheme.Light
     }
 }
