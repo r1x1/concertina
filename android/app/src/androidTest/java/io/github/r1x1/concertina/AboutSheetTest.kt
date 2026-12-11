@@ -1,8 +1,18 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -46,6 +56,24 @@ class AboutSheetTest {
         }
         ui.onNodeWithContentDescription("Close about").assertIsDisplayed().performClick()
         ui.runOnIdle {assertTrue(closed)}
+    }
+
+    @Test fun wrappedIdentityAndBuildMetadataStayCentered() {
+        val info=AppBuildInfo("2026.11.03",2026110301,"release","1234567890",true)
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,fontScale=2f)) {
+                MaterialTheme {
+                    Box(Modifier.width(240.dp)) {AboutContent(info,{},{},{})}
+                }
+            }
+        }
+        val lines=listOf("A mobile terminal for Superlogical Rex","${info.version} (build ${info.number})","${info.type} · ${info.commit}")
+        for(line in lines) {
+            val layout=mutableListOf<TextLayoutResult>()
+            ui.onNodeWithText(line).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {it(layout)}
+            assertTrue(layout.single().lineCount>1)
+            assertEquals(TextAlign.Center,layout.single().layoutInput.style.textAlign)
+        }
     }
 }
 

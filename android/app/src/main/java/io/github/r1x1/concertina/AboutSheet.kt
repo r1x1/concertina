@@ -3,6 +3,7 @@ package io.github.r1x1.concertina
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +17,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 internal data class AppBuildInfo(val version: String,val number: Int,val type: String,val revision: String,val modified: Boolean) {
@@ -34,6 +36,7 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
         AboutContent(AppBuildInfo.current,onClose,onCopy={text->
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                 .setPrimaryClip(ClipData.newPlainText("Concertina build",text))
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) onNotice("Build info copied")
         },onOpen={url->
             runCatching {uri.openUri(url)}.onFailure {onNotice("No browser available")}
         },showHeader=false)
@@ -53,16 +56,16 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=36.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.app_name),style=SettingsType.title)
-                Text(stringResource(R.string.app_subtitle),style=SettingsType.body,
+                Text(stringResource(R.string.app_name),style=SettingsType.title,textAlign=TextAlign.Center)
+                Text(stringResource(R.string.app_subtitle),style=SettingsType.body,textAlign=TextAlign.Center,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${info.version} (build ${info.number})",style=SettingsType.detail,
+                Text("${info.version} (build ${info.number})",style=SettingsType.detail,textAlign=TextAlign.Center,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${info.type} · ${info.commit}",style=SettingsType.detail,
+                Text("${info.type} · ${info.commit}",style=SettingsType.detail,textAlign=TextAlign.Center,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-            AboutAction("Copy build info",onClick={onCopy(info.description)})
+            AboutAction("Copy build info",icon=ChromeIcon.COPY,onClick={onCopy(info.description)})
             HorizontalDivider(Modifier.padding(start=24.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
             AboutAction("Source code",AppBuildInfo.repository.removePrefix("https://"),onClick={onOpen(AppBuildInfo.repository)})
             HorizontalDivider(Modifier.padding(start=24.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
@@ -75,13 +78,13 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
     }
 }
 
-@Composable private fun AboutAction(title: String,subtitle: String="",onClick: ()->Unit) {
+@Composable private fun AboutAction(title: String,subtitle: String="",icon: ChromeIcon=ChromeIcon.RIGHT,onClick: ()->Unit) {
     Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=onClick).padding(horizontal=24.dp,vertical=16.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Text(title,style=SettingsType.row,fontWeight=FontWeight.Normal)
             if(subtitle.isNotEmpty()) Text(subtitle,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        ChromeSymbol(ChromeIcon.RIGHT,Modifier.size(18.dp),MaterialTheme.colorScheme.onSurfaceVariant)
+        ChromeSymbol(icon,Modifier.size(18.dp),MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
