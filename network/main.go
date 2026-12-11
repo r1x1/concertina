@@ -401,7 +401,10 @@ func sshClient(ctx context.Context, u *url.URL, key *string) (*cachedSSH, error)
 		fingerprint := ssh.FingerprintSHA256(key)
 		state.Lock()
 		defer state.Unlock()
-		trusted := state.config.Trusted[identity]
+		if config.changesEndpoint(state.config, endpoint) {
+			return errors.New("SSH settings changed")
+		}
+		trusted := config.Trusted[identity]
 		if trusted == fingerprint {
 			if _, ok := state.prompts[identity]; ok {
 				delete(state.prompts, identity)
@@ -426,7 +429,7 @@ func sshClient(ctx context.Context, u *url.URL, key *string) (*cachedSSH, error)
 		return nil
 	}
 	client, err := openSSH(ctx, u, *key, hostKey, banner, func(ctx context.Context, address string) (net.Conn, error) {
-		return networkDial(ctx, endpoint, address)
+		return dialNetwork(ctx, config.builtInFor(endpoint), address)
 	})
 	if err != nil {
 		return nil, err

@@ -61,6 +61,7 @@ pub async fn run(
     let address = listener.local_addr()?.to_string();
     let mut block: Option<String> = None;
     let mut token: Option<String> = None;
+    let mut owner_id: Option<String> = None;
     let label = format!("Concertina forward {}", request.id);
     let mut delay = 1;
     let mut created = false;
@@ -107,6 +108,7 @@ pub async fn run(
                     );
                 }
                 let block_id = block.as_deref().unwrap();
+                let client_id=control.client_id().context("Missing tunnel client identity")?.to_owned();
                 let ownership = control
                 .call(
                     "session.own_block",
@@ -117,9 +119,10 @@ pub async fn run(
                     ownership["blocks"]
                         .as_array()
                         .is_some_and(|blocks| blocks.iter().any(|b| b["block_id"] == block_id
-                            && b["owner"].as_str() == control.client_id())),
+                            && b["owner"].as_str() == Some(client_id.as_str()))),
                     "Tunnel ownership changed"
                 );
+                owner_id=Some(client_id);
                 created = true;
                 delay = 1;
                 status(json!({"phase":"active","address":address,"block":block_id}));
@@ -163,6 +166,10 @@ pub async fn run(
                 .map(str::to_owned);
         }
         if let Some(id) = &block {
+            // A stop may race the ownership event on the original control socket.
+            let info=control.call("com.superlogical.tunnel.info",json!({"session_id":request.session,"block_id":id,"args":{}})).await?;
+            if let Some(current)=info["last_owner"].as_str().filter(|id|!id.is_empty())
+                && owner_id.as_deref()!=Some(current) && control.client_id()!=Some(current) {return Ok(());}
             control
                 .call(
                     "block.close",

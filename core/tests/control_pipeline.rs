@@ -226,3 +226,39 @@ async fn live_ordered_key_pipeline_preserves_utf8_keys_and_paste_order() {
     cleanup.unwrap();
     control.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn opening_a_pane_overlaps_the_ticket_and_retries_a_premature_upgrade() {
+    use concertina_core::{data::Data,transport::TERMINAL};
+    use tokio_tungstenite::tungstenite::http;
+    let (early,rejected)=tokio::sync::oneshot::channel();
+    let (endpoint,control_peer)=peer(Duration::from_secs(3),move |mut ws|async move {
+        let ticket=request(&mut ws).await;
+        assert_eq!(ticket["method"],"data.connect");
+        rejected.await.unwrap();
+        ws.send(Message::text(json!({"type":"response","id":ticket["id"],"payload":{"ticket":"AAAAAAAAAAAAAAAAAAAAAA"}}).to_string())).await.unwrap();
+    }).await;
+    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let data_endpoint=Endpoint::new(&format!("http://{}",listener.local_addr().unwrap()),Duration::from_secs(3)).unwrap();
+    let data_peer=tokio::spawn(async move {
+        let (socket,_)=listener.accept().await.unwrap();
+        #[allow(clippy::result_large_err)]
+        let result=accept_hdr_async(socket,|_:&Request,_:Response|Err(http::Response::builder()
+            .status(http::StatusCode::TOO_EARLY).body(None).unwrap())).await;
+        assert!(result.is_err());
+        early.send(()).unwrap();
+        let (socket,_)=listener.accept().await.unwrap();
+        #[allow(clippy::result_large_err)]
+        let mut ws=accept_hdr_async(socket,|_:&Request,mut response:Response| {
+            response.headers_mut().insert("Sec-WebSocket-Protocol",TERMINAL.parse().unwrap());Ok(response)
+        }).await.unwrap();
+        assert_eq!(ws.next().await.unwrap().unwrap().into_data().len(),17);
+        let mut welcome=vec![0;32];welcome[0]=0x81;welcome[24]=1;
+        ws.send(Message::Binary(welcome.into())).await.unwrap();
+    });
+    let mut control=Control::connect(endpoint,None,Trace::default()).await.unwrap();
+    let data=Data::open(&data_endpoint,&mut control,"s","b",Trace::default()).await.unwrap();
+    assert_eq!(data.nonce,1);
+    control_peer.await.unwrap();
+    data_peer.await.unwrap();
+}
