@@ -92,8 +92,10 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
             val handle=NativeBridge.downloadCreate(request.toString())
             check(handle!=0L) {"Could not start the Rex download."}
             try {
+                var revision=0L
                 while(true) {
-                    val status=JSONObject(NativeBridge.downloadPoll(handle))
+                    val status=awaitTransfer(handle,revision,NativeBridge::downloadDestroy)
+                    revision=status.optLong("revision")
                     when(status.getString("phase")) {
                         "done" -> break
                         "unsupported" -> error("Update this Rex server to download files.")
@@ -104,7 +106,6 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                             if(total>0) fraction=(received.toDouble()/total).toFloat().coerceIn(0f,1f)
                         }
                     }
-                    delay(100)
                 }
             } finally {NativeBridge.downloadDestroy(handle)}
 

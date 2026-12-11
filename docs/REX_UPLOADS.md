@@ -23,7 +23,7 @@ The server returns a ticket for the data connection. An older revision or a miss
 ## Transfer and completion
 
 1. Open a WebSocket at `/api/data` with subprotocol `rex.data.bytes.v1`. Send a binary hello containing `0x01` and the 16 bytes of the base64url-decoded ticket. Validate the 32-byte welcome.
-2. Send the raw file in chunks of up to 16 KiB. Ping checkpoints every 64 KiB and after the last chunk let the client show acknowledged progress and bound unacknowledged data to 4 MiB.
+2. Send the raw file in chunks of up to 16 KiB. Ping checkpoints every 256 KiB, earlier on slow sends, and after the last chunk let the client show acknowledged progress and bound unacknowledged data to 4 MiB.
 3. Once the server acknowledges receipt of the last chunk, send an empty binary message to mark EOF. A normal server close confirms completion. Rex inserts the path in the original pane.
 4. A cancellation before EOF closes the stream. After attempting EOF, a cancellation or lost confirmation leaves the outcome uncertain. Check the original pane before starting another upload.
 

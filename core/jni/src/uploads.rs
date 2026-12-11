@@ -1,3 +1,4 @@
+use crate::job_status::JobStatus;
 use anyhow::{Context, Result};
 use concertina_core::{
     download,
@@ -16,7 +17,7 @@ use std::{
 };
 use tokio::sync::oneshot;
 struct Job {
-    state: Arc<Mutex<Value>>,
+    state: Arc<JobStatus>,
     cancel: oneshot::Sender<()>,
     receiving: bool,
 }
@@ -25,6 +26,45 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 fn jobs() -> &'static Mutex<HashMap<u64, Job>> {
     JOBS.get_or_init(|| Mutex::new(HashMap::new()))
 }
+struct Batch {
+    runtime: tokio::runtime::Runtime,
+    session: Mutex<upload::UploadSession>,
+}
+impl Batch {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            runtime: tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?,
+            session: Mutex::default(),
+        })
+    }
+}
+static BATCHES: OnceLock<Mutex<HashMap<u64, Arc<Batch>>>> = OnceLock::new();
+fn batches() -> &'static Mutex<HashMap<u64, Arc<Batch>>> {
+    BATCHES.get_or_init(Mutex::default)
+}
+pub fn begin_batch() -> Result<u64> {
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    batches()
+        .lock()
+        .unwrap()
+        .insert(id, Arc::new(Batch::new()?));
+    Ok(id)
+}
+pub fn end_batch(id: u64) {
+    let batch = batches().lock().unwrap().remove(&id);
+    if let Some(batch) = batch {
+        let _ = std::thread::Builder::new()
+            .name("concertina-upload-close".into())
+            .spawn(move || {
+                if let Ok(mut session) = batch.session.lock() {
+                    batch.runtime.block_on(session.close());
+                }
+            });
+    }
+}
+
 pub fn create(value: Value, receiving: bool) -> Result<u64> {
     let endpoint = Endpoint::new(
         value["endpoint"]
@@ -45,7 +85,19 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
     let name = field(if receiving { "source" } else { "name" })?;
     let max_bytes = value["max_bytes"].as_u64().unwrap_or(0);
     let reference = field("ref")?;
-    let state = Arc::new(Mutex::new(upload::status(Phase::Preparing, 0, 0, "")));
+    let batch = value["batch"]
+        .as_u64()
+        .filter(|id| *id != 0)
+        .map(|id| {
+            batches()
+                .lock()
+                .unwrap()
+                .get(&id)
+                .cloned()
+                .context("Upload batch closed")
+        })
+        .transpose()?;
+    let state = Arc::new(JobStatus::new(upload::status(Phase::Preparing, 0, 0, "")));
     let shared = state.clone();
     let (tx, rx) = oneshot::channel();
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -68,13 +120,28 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
         .spawn(move || {
             let result =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()?;
-                    let progress = |phase, sent, total| {
-                        if let Ok(mut state) = shared.lock() {
-                            *state = upload::status(phase, sent, total, "");
+                    let grouped = batch.is_some();
+                    let standalone;
+                    let batch = match batch.as_deref() {
+                        Some(batch) => batch,
+                        None => {
+                            standalone = Batch::new()?;
+                            &standalone
                         }
+                    };
+                    let runtime = &batch.runtime;
+                    let last = std::cell::Cell::new(None::<(Phase, std::time::Instant)>);
+                    let counts = std::cell::Cell::new((0, 0));
+                    let progress = |phase, sent, total| {
+                        counts.set((sent, total));
+                        if last.get().is_some_and(|(p, time)| {
+                            p == phase && time.elapsed() < Duration::from_millis(100)
+                        }) && sent != total
+                        {
+                            return;
+                        }
+                        last.set(Some((phase, std::time::Instant::now())));
+                        shared.set(upload::status(phase, sent, total, ""));
                     };
                     let (phase, error) = if receiving {
                         runtime.block_on(download::download(
@@ -91,7 +158,8 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
                             progress,
                         ))
                     } else {
-                        runtime.block_on(upload::upload(
+                        runtime.block_on(upload::upload_in_session(
+                            &mut batch.session.lock().unwrap(),
                             Request {
                                 endpoint,
                                 session: &session,
@@ -104,11 +172,11 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
                             progress,
                         ))
                     };
-                    if let Ok(mut state) = shared.lock() {
-                        let sent = state["sent"].as_u64().unwrap_or(0);
-                        let total = state["total"].as_u64().unwrap_or(0);
-                        *state = upload::status(phase, sent, total, &error);
+                    if !receiving && !grouped {
+                        runtime.block_on(batch.session.lock().unwrap().close());
                     }
+                    let (sent, total) = counts.get();
+                    shared.set(upload::status(phase, sent, total, &error));
                     Ok(())
                 }));
             let error = match result {
@@ -116,13 +184,13 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
                 Ok(Err(error)) => Some(error.to_string()),
                 Err(_) => Some("File transfer worker failed".into()),
             };
-            if let Some(error) = error && let Ok(mut state) = shared.lock() {
+            if let Some(error) = error {
                 let phase = if receiving {
                     Phase::Failed
                 } else {
                     Phase::Uncertain
                 };
-                *state = upload::status(phase, 0, 0, &error);
+                shared.set(upload::status(phase, 0, 0, &error));
             }
         });
     worker.context("Could not start file transfer worker")?;
@@ -137,17 +205,20 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
     Ok(id)
 }
 pub fn poll(id: u64) -> Value {
-    jobs()
-        .lock()
-        .ok()
-        .and_then(|jobs| {
-            jobs.get(&id)
-                .and_then(|job| job.state.lock().ok().map(|state| state.clone()))
-        })
-        .unwrap_or_else(|| json!({"phase":"failed","error":"File transfer is no longer available"}))
+    wait(id, 0)
+}
+pub fn wait(id: u64, after: u64) -> Value {
+    let state = jobs().lock().unwrap().get(&id).map(|job| job.state.clone());
+    state.map_or_else(
+        || json!({"phase":"failed","error":"File transfer is closed"}),
+        |s| s.wait(after),
+    )
 }
 pub fn destroy(id: u64) {
-    if let Ok(mut jobs) = jobs().lock() && let Some(job) = jobs.remove(&id) {
+    if let Ok(mut jobs) = jobs().lock()
+        && let Some(job) = jobs.remove(&id)
+    {
+        job.state.close();
         let _ = job.cancel.send(());
     }
 }

@@ -51,8 +51,33 @@ pub struct Request<'a> {
     pub reference: &'a str,
 }
 
+/// An attached control connection belongs to one target and one file selection.
+#[derive(Default)]
+pub struct UploadSession {
+    target: Option<(String,String,String)>,
+    control: Option<Control>,
+}
+impl UploadSession {
+    pub async fn close(&mut self) {
+        if let Some(mut control)=self.control.take() {
+            let _=tokio::time::timeout(Duration::from_secs(2),control.close()).await;
+        }
+    }
+}
+
 /// All callbacks are metadata only; file content/tickets/paths are never logged.
 pub async fn upload(
+    request: Request<'_>,
+    cancel: oneshot::Receiver<()>,
+    progress: impl Fn(Phase, u64, u64),
+) -> (Phase, String) {
+    let mut session=UploadSession::default();
+    let result=upload_in_session(&mut session,request,cancel,progress).await;
+    session.close().await;
+    result
+}
+pub async fn upload_in_session(
+    session: &mut UploadSession,
     request: Request<'_>,
     mut cancel: oneshot::Receiver<()>,
     progress: impl Fn(Phase, u64, u64),
@@ -66,12 +91,20 @@ pub async fn upload(
             size > 0 && size <= 100 * 1024 * 1024,
             "Choose a file smaller than 100 MiB"
         );
-        let mut control = Control::connect_upload(request.endpoint.clone()).await?;
-        if control.welcome()["api_revision"].as_u64().unwrap_or(0) < 11 {
-            phase = Phase::Unsupported;
-            return Ok::<(), anyhow::Error>(());
+        let target=(request.endpoint.address().to_owned(), request.session.to_owned(),request.block.to_owned());
+        if session.control.is_none() || session.target.as_ref()!=Some(&target) {
+            session.close().await;
+            let mut control=Control::connect_upload(request.endpoint.clone()).await?;
+            if control.welcome()["api_revision"].as_u64().unwrap_or(0) < 11 {
+                phase=Phase::Unsupported;
+                return Ok::<(), anyhow::Error>(());
+            }
+            control.attach(request.session).await?;
+            session.control=Some(control);
+            session.target=Some(target);
         }
-        control.attach(request.session).await?;
+        let control=session.control.as_mut().unwrap();
+        control.drain_events();
         let result=control.call("com.superlogical.terminal.upload_begin",json!({"session_id":request.session,"block_id":request.block,"args":{"ref":request.reference,"name":request.name,"size":size}})).await;
         let ticket = match result {
             Ok(value) => value,
@@ -109,7 +142,8 @@ pub async fn upload(
         let mut checkpoint = 0;
         // Pipeline checkpoints rather than paying an RTT for each chunk. A pong
         // confirms transport receipt of preceding frames, not file commit.
-        const CHECKPOINT: u64 = 64 * 1024;
+        const CHECKPOINT: u64 = 256 * 1024;
+        let mut last_checkpoint=tokio::time::Instant::now();
         const IN_FLIGHT: u64 = 4 * 1024 * 1024;
         let mut buffer = [0u8; 16384];
         while sent < size {
@@ -123,7 +157,8 @@ pub async fn upload(
             .await
             .context("Upload stalled")??;
             sent += count as u64;
-            if sent - checkpoint >= CHECKPOINT || sent == size {
+            if sent - checkpoint >= CHECKPOINT || sent == size || last_checkpoint.elapsed()>=Duration::from_millis(250) {
+                last_checkpoint=tokio::time::Instant::now();
                 checkpoint = sent;
                 let mut ping = b"rex-upload".to_vec();
                 ping.extend(sent.to_le_bytes());
@@ -176,7 +211,6 @@ pub async fn upload(
         .context("Upload confirmation timed out")??;
         phase = Phase::Done;
         progress(phase, sent, size);
-        let _ = control.close().await;
         Ok(())
     };
     let outcome = tokio::select! {biased;result=operation=>Some(result),_= &mut cancel=>None};
@@ -190,6 +224,7 @@ pub async fn upload(
         )
         .await;
     }
+    if phase!=Phase::Done {session.close().await;}
     match outcome {
         Some(Ok(())) => (phase, String::new()),
         Some(Err(error)) if phase == Phase::Finishing => (

@@ -1,9 +1,9 @@
 //! Loopback uploads: real WebSocket control/data framing, no production hosts.
-use futures_util::{SinkExt, StreamExt};
 use concertina_core::{
     transport::{CONTROL, Endpoint},
     upload::{self, BYTES, Phase, Request},
 };
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
     sync::{
@@ -22,7 +22,10 @@ use tokio_tungstenite::{
     },
 };
 type Ws = WebSocketStream<tokio::net::TcpStream>;
-#[allow(clippy::result_large_err, reason = "Tungstenite specifies the handshake callback error type")]
+#[allow(
+    clippy::result_large_err,
+    reason = "Tungstenite specifies the handshake callback error type"
+)]
 async fn accept(listener: &tokio::net::TcpListener, protocol: &str) -> Ws {
     let (tcp, _) = listener.accept().await.unwrap();
     let protocol = protocol.to_string();
@@ -61,7 +64,7 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
         std::process::id(),
         ID.fetch_add(1, Ordering::Relaxed)
     ));
-    let bytes = if mode == "slow" { 512 * 1024 } else { 70000 };
+    let bytes = if mode == "slow" { 1536 * 1024 } else { 70000 };
     let expected = (0..bytes).map(|i| (i % 251) as u8).collect::<Vec<_>>();
     std::fs::write(&path, &expected).unwrap();
     let (cancel_tx, cancel_rx) = oneshot::channel();
@@ -81,73 +84,79 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
         assert_eq!(attach["method"], "session.attach");
         assert_eq!(attach["payload"]["session_id"], "session:original");
         reply(&mut control, &attach, json!({"view":{}})).await;
-        let begin = request(&mut control).await;
-        assert_eq!(begin["method"], "com.superlogical.terminal.upload_begin");
-        assert_eq!(begin["payload"]["block_id"], "block:original");
-        assert_eq!(begin["payload"]["args"]["size"], expected.len());
-        if mode == "missing" || mode == "limit" {
-            control.send(Message::Text(json!({"type":"response","id":begin["id"],"error":{"code":if mode=="missing" {"method_not_found"}else{"too_large"},"message":"fixture rejection"}}).to_string().into())).await.unwrap();
-            return;
-        }
-        reply(
-            &mut control,
-            &begin,
-            json!({"ticket":"AAAAAAAAAAAAAAAAAAAAAA","expires_in_ms":60000}),
-        )
-        .await;
-        let mut stream = accept(&listener, BYTES).await;
-        let hello = stream.next().await.unwrap().unwrap().into_data();
-        assert_eq!(
-            &hello[..],
-            &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        );
-        if mode == "cancel" {
-            let _ = started_tx.send(());
-            let close = stream.next().await.unwrap().unwrap();
-            assert!(matches!(close,Message::Close(Some(c)) if c.code==CloseCode::Normal));
-            return;
-        }
-        let mut welcome = vec![0; 32];
-        welcome[0] = 0x81;
-        welcome[24] = 1;
-        stream.send(Message::Binary(welcome.into())).await.unwrap();
-        let mut received = Vec::new();
-        loop {
-            let message = stream.next().await.unwrap().unwrap();
-            match message {
-                Message::Ping(_) => {
-                    stream.flush().await.unwrap();
-                }
-                Message::Binary(bytes) => {
-                    if bytes.is_empty() {
-                        break;
-                    }
-                    assert!(bytes.len() <= 16384);
-                    received.extend_from_slice(&bytes);
-                    server_received.store(received.len() as u64, Ordering::SeqCst);
-                    if mode == "slow" {
-                        tokio::time::sleep(Duration::from_millis(15)).await;
-                    }
-                }
-                other => panic!("Unexpected upload message: {other:?}"),
+        let mut started_tx = Some(started_tx);
+        for file in 0..if mode == "batch" { 2 } else { 1 } {
+            let begin = request(&mut control).await;
+            if mode == "batch" {
+                assert_eq!(begin["payload"]["args"]["name"], format!("batch-{file}"));
             }
+            assert_eq!(begin["method"], "com.superlogical.terminal.upload_begin");
+            assert_eq!(begin["payload"]["block_id"], "block:original");
+            assert_eq!(begin["payload"]["args"]["size"], expected.len());
+            if mode == "missing" || mode == "limit" {
+                control.send(Message::Text(json!({"type":"response","id":begin["id"],"error":{"code":if mode=="missing" {"method_not_found"}else{"too_large"},"message":"fixture rejection"}}).to_string().into())).await.unwrap();
+                return;
+            }
+            reply(
+                &mut control,
+                &begin,
+                json!({"ticket":"AAAAAAAAAAAAAAAAAAAAAA","expires_in_ms":60000}),
+            )
+            .await;
+            let mut stream = accept(&listener, BYTES).await;
+            let hello = stream.next().await.unwrap().unwrap().into_data();
+            assert_eq!(
+                &hello[..],
+                &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            );
+            if mode == "cancel" {
+                let _ = started_tx.take().unwrap().send(());
+                let close = stream.next().await.unwrap().unwrap();
+                assert!(matches!(close,Message::Close(Some(c)) if c.code==CloseCode::Normal));
+                return;
+            }
+            let mut welcome = vec![0; 32];
+            welcome[0] = 0x81;
+            welcome[24] = 1;
+            stream.send(Message::Binary(welcome.into())).await.unwrap();
+            let mut received = Vec::new();
+            loop {
+                let message = stream.next().await.unwrap().unwrap();
+                match message {
+                    Message::Ping(_) => {
+                        stream.flush().await.unwrap();
+                    }
+                    Message::Binary(bytes) => {
+                        if bytes.is_empty() {
+                            break;
+                        }
+                        assert!(bytes.len() <= 16384);
+                        received.extend_from_slice(&bytes);
+                        server_received.store(received.len() as u64, Ordering::SeqCst);
+                        if mode == "slow" {
+                            tokio::time::sleep(Duration::from_millis(15)).await;
+                        }
+                    }
+                    other => panic!("Unexpected upload message: {other:?}"),
+                }
+            }
+            assert_eq!(received, expected);
+            if mode == "lost" {
+                return;
+            }
+            let code = if mode == "rejected" {
+                CloseCode::Library(4006)
+            } else {
+                CloseCode::Normal
+            };
+            stream
+                .send(Message::Close(Some(CloseFrame {
+                    code,
+                    reason: "".into(),
+                })))
+                .await
+                .unwrap();
         }
-        assert_eq!(received, expected);
-        if mode == "lost" {
-            return;
-        }
-        let code = if mode == "rejected" {
-            CloseCode::Library(4006)
-        } else {
-            CloseCode::Normal
-        };
-        stream
-            .send(Message::Close(Some(CloseFrame {
-                code,
-                reason: "".into(),
-            })))
-            .await
-            .unwrap();
     });
     let events = Arc::new(Mutex::new(Vec::new()));
     let observed = events.clone();
@@ -159,27 +168,43 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
             std::future::pending::<()>().await;
         }
     });
-    let result = upload::upload(
-        Request {
-            endpoint,
-            session: "session:original",
-            block: "block:original",
-            path: &path,
-            name: "image.png",
-            reference: "upload:00000000-0000-4000-8000-000000000001",
+    let mut session = upload::UploadSession::default();
+    let request = Request {
+        endpoint: endpoint.clone(),
+        session: "session:original",
+        block: "block:original",
+        path: &path,
+        name: if mode == "batch" {
+            "batch-0"
+        } else {
+            "image.png"
         },
-        cancel_rx,
-        move |p, s, t| {
-            if p == Phase::Sending {
-                assert!(
-                    s <= received_count.load(Ordering::SeqCst),
-                    "Progress cannot precede remote receipt"
-                );
-            }
-            observed.lock().unwrap().push((p, s, t));
-        },
-    )
-    .await;
+        reference: "upload:00000000-0000-4000-8000-000000000001",
+    };
+    let progress = move |p, s, t| {
+        if p == Phase::Sending {
+            assert!(
+                s <= received_count.load(Ordering::SeqCst),
+                "Progress cannot precede remote receipt"
+            );
+        }
+        observed.lock().unwrap().push((p, s, t));
+    };
+    let result = if mode == "batch" {
+        let second = Request {
+            endpoint: request.endpoint.clone(),
+            name: "batch-1",
+            reference: "upload:00000000-0000-4000-8000-000000000002",
+            ..request
+        };
+        let first = upload::upload_in_session(&mut session, request, cancel_rx, &progress).await;
+        assert_eq!(first.0, Phase::Done, "{}", first.1);
+        let (_tx, rx) = oneshot::channel();
+        upload::upload_in_session(&mut session, second, rx, &progress).await
+    } else {
+        upload::upload(request, cancel_rx, progress).await
+    };
+    session.close().await;
     server.await.unwrap();
     cancellation.abort();
     std::fs::remove_file(path).unwrap();
@@ -192,6 +217,12 @@ async fn streams_chunks_half_closes_and_waits_for_server_confirmation() {
     assert_eq!(phase, Phase::Done, "{error}");
     assert!(events.iter().any(|e| e.0 == Phase::Finishing));
     assert_eq!(events.last(), Some(&(Phase::Done, 70000, 70000)));
+}
+#[tokio::test]
+async fn a_selection_reuses_control_and_confirms_each_file_in_order() {
+    let (phase, error, events) = run("batch").await;
+    assert_eq!(phase, Phase::Done, "{error}");
+    assert_eq!(events.iter().filter(|e| e.0 == Phase::Done).count(), 2);
 }
 #[tokio::test]
 async fn older_servers_are_unsupported_before_reservation() {
@@ -232,6 +263,6 @@ async fn slow_receiver_reports_multiple_confirmed_progress_updates_before_finish
     assert!(
         events[..finishing]
             .iter()
-            .any(|e| e.0 == Phase::Sending && e.1 == 512 * 1024)
+            .any(|e| e.0 == Phase::Sending && e.1 == 1536 * 1024)
     );
 }

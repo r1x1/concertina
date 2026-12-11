@@ -68,7 +68,9 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
         val release = { if (released.compareAndSet(false, true)) onCopied() }
         val id = ++operation
         val uploadJob = scope.launch(start = CoroutineStart.LAZY) {
+            var backend=native
             try {
+                if(files.size>1) backend=native.beginSelection()
                 val current = checkNotNull(state)
                 for (index in (current.fileNumber - 1)..files.lastIndex) {
                     state = current.copy(phase = ImagePhase.PREPARING, error = "", progress = 0f, fileNumber = index + 1)
@@ -79,7 +81,7 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
                         staged = withContext(Dispatchers.IO) { stage(uri, file, release) }
                         preparing = null
                     }
-                    if (!upload(id)) return@launch
+                    if (!upload(id,backend)) return@launch
                     discardStagedFiles()
                 }
                 state = state?.copy(phase = ImagePhase.SUCCESS, progress = 1f)
@@ -90,7 +92,7 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
             } catch (error: Exception) {
                 if (id == operation) state = state?.copy(phase = ImagePhase.FAILED,
                     error = error.message ?: if (staged == null) "Could not prepare this file" else "Upload failed")
-            }
+            } finally {backend.endSelection()}
         }
         job = uploadJob
         uploadJob.invokeOnCompletion { release() }
@@ -116,10 +118,10 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
         } catch(error: Throwable) {file.delete();throw error}
         finally {onCopied()}
     }
-    private suspend fun upload(id: Long): Boolean {
+    private suspend fun upload(id: Long,backend: RexUploadBackend): Boolean {
         val current=checkNotNull(state)
         val image=staged ?: error("Choose the file again to retry")
-        val result=native.upload(current.target,image) {phase,progress->
+        val result=backend.upload(current.target,image) {phase,progress->
             if(id==operation) state=state?.copy(phase=when(phase) {"preparing"->ImagePhase.PREPARING;"finishing"->ImagePhase.FINISHING;else->ImagePhase.UPLOADING},progress=progress)
         }
         if(id!=operation) return false

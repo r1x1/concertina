@@ -81,6 +81,8 @@ impl Endpoint {
         self
     }
 
+    pub(crate) fn address(&self)->&str { self.url.as_str() }
+
     pub async fn open(&self, path: &str, protocol: &str) -> Result<Ws> {
         let unix = self.url.scheme() == "unix";
         let ssh = self.url.scheme() == "ssh";

@@ -3,6 +3,7 @@ mod progress;
 mod engine;
 mod shell_directory;
 mod updates;
+mod job_status;
 mod uploads;
 mod forwards;
 mod mirror;
@@ -143,6 +144,21 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_readUpdate(
 }
 
 mod input_queue;
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_uploadBatchCreate(_env:JNIEnv,_class:JClass)->jlong {
+    std::panic::catch_unwind(uploads::begin_batch).ok().and_then(Result::ok).unwrap_or(0) as jlong
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_uploadBatchDestroy(_env:JNIEnv,_class:JClass,id:jlong) {
+    let _=std::panic::catch_unwind(||uploads::end_batch(id as u64));
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_transferAwait(mut env:JNIEnv,_class:JClass,id:jlong,after:jlong)->jstring {
+    let value=std::panic::catch_unwind(||uploads::wait(id as u64,after as u64)).unwrap_or_else(|_|serde_json::json!({"phase":"failed"}));
+    string(&mut env,value.to_string())
+}
+
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_uploadCreate(mut env:JNIEnv,_class:JClass,request:JString)->jlong {
