@@ -31,7 +31,6 @@ class ExtraKeysButtonTest {
 
     private lateinit var terminal: TerminalView
 
-    private var editing = false
     private fun fixture(
         withEditor: Boolean = false,
         macros: List<FnMacro> = FnMacroConfig.defaults,
@@ -59,7 +58,7 @@ class ExtraKeysButtonTest {
                                     is ToolbarButton.Macro -> item.macro.sequence
                                     else -> item.id
                                 }
-                            }, onEdit = { editing = true })
+                            })
                     }
                 }
             }
@@ -119,16 +118,13 @@ class ExtraKeysButtonTest {
         ui.runOnIdle { terminal.hideKeyboard() }
     }
 
-    @Test fun emptyMenuStillOpensTheEditorWithoutSendingInput() {
+    @Test fun emptyMenuPointsToKeyboardSettingsWithoutSendingInput() {
         fixture(menu = emptyList())
         fn.performClick()
         f12.assertDoesNotExist()
-        ui.onNodeWithContentDescription("Edit Fn menu").performClick()
-        ui.onNodeWithContentDescription("Fn menu").assertDoesNotExist()
-        ui.runOnIdle {
-            assertTrue(editing)
-            assertTrue(sent.isEmpty())
-        }
+        ui.onNodeWithText("Settings → Keyboard → Fn menu", substring = true).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Edit Fn menu").assertDoesNotExist()
+        ui.runOnIdle { assertTrue(sent.isEmpty()) }
     }
 
     @Test fun holdTracksTheFingerAndSendsOnlyTheReleasedKey() {
@@ -210,7 +206,7 @@ class ExtraKeysButtonTest {
         ui.runOnIdle { assertEquals(List(2) { claude.sequence }, sent) }
     }
 
-    @Test fun longMenusJumpToNamedSectionsAndRunTheLastButton() {
+    @Test fun longMenusScrollThroughNamedSectionsAndRunTheLastButton() {
         val macros = List(300) { FnMacro("m$it", "Command $it", "run $it") }
         fixture(macros = macros, menu = listOf(
             FnMenuSection("first", "Commands", macros.dropLast(1).map { "macro:${it.id}" }),
@@ -219,8 +215,11 @@ class ExtraKeysButtonTest {
         fn.performClick()
         ui.onNodeWithText("Command 0").assertIsDisplayed()
         ui.onNodeWithText("Command 299").assertDoesNotExist()
-        ui.onNodeWithText("Jump to section").performClick()
-        ui.onNodeWithText("Favorites").performClick()
+        ui.onNodeWithText("Jump to section").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Edit Fn menu").assertDoesNotExist()
+        ui.onNodeWithContentDescription("More Fn buttons").performClick()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(301)
+        ui.onNodeWithText("Favorites").assertIsDisplayed()
         ui.onNodeWithText("Command 299").assertIsDisplayed().performClick()
         ui.runOnIdle { assertEquals(listOf("run 299"), sent) }
     }

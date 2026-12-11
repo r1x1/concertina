@@ -18,7 +18,7 @@ import java.util.UUID
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     val id = editingId
     if (id == null) {
-        SettingsDrawer("Fn macros", "Close Fn macros", onClose, headerActions = {
+        SettingsDrawer("Macros", "Close macros", onClose, headerActions = {
             TextButton(onClick = { editingId = UUID.randomUUID().toString() }) { Text("Add macro") }
         }) {
             LazyColumn(Modifier.fillMaxSize()) {
@@ -64,7 +64,7 @@ import java.util.UUID
     val validSequence = remember(sequence) { FnMacroConfig.terminalInput(sequence) != null }
     val sequenceError = sequence.isNotEmpty() && !validSequence
 
-    SettingsDrawer(if (onDelete == null) "Add macro" else "Edit macro", "Back to Fn macros", onBack,
+    SettingsDrawer(if (onDelete == null) "Add macro" else "Edit macro", "Back to macros", onBack,
         depth = 1, headerActions = {
             TextButton(
                 enabled = FnMacroConfig.validLabel(label) && validSequence,

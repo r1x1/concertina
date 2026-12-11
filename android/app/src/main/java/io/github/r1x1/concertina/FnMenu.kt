@@ -8,8 +8,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -40,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.launch
 
-private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS, INDEX }
+private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
 
 @Composable internal fun ExtraKeysButton(
     controlled: Boolean,
@@ -51,7 +49,6 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS, INDEX }
     canCopy: Boolean,
     isActive: (ToolbarButton) -> Boolean,
     onActivate: (ToolbarButton) -> Unit,
-    onEdit: () -> Unit,
     onPrompt: ((Int) -> Unit)? = null,
 ) {
     var menu by remember(target) { mutableStateOf(ExtraKeysMenu.CLOSED) }
@@ -134,8 +131,6 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS, INDEX }
                 }
             }
             val grid = rememberLazyGridState()
-            val showIndex = groups.size > 1
-            val indexing = menu == ExtraKeysMenu.INDEX
             val arrows = menu == ExtraKeysMenu.ARROWS
             ContextMenuPopup(
                 onDismissRequest = { menu = ExtraKeysMenu.CLOSED },
@@ -144,30 +139,18 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS, INDEX }
                 fitAvailableHeight = true,
             ) {
                 Column(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (arrows || indexing) {
-                            ChromeButton(ChromeIcon.LEFT, "Back to Fn buttons") { menu = ExtraKeysMenu.TAPPED }
-                        }
-                        val jump = showIndex && !arrows && !indexing
-                        Row(Modifier.weight(1f).then(if (jump) Modifier.clickable(role = Role.Button) {
-                            menu = ExtraKeysMenu.INDEX
-                        } else Modifier).heightIn(min = 44.dp).padding(start = if (arrows || indexing) 0.dp else 14.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            val title = when {
-                                arrows -> "Arrow keys"
-                                indexing -> "Sections"
-                                jump -> "Jump to section"
-                                else -> groups.firstOrNull()?.first?.title ?: "Fn menu"
+                    if (arrows || groups.size == 1 || grid.canScrollForward || grid.canScrollBackward) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (arrows) {
+                                ChromeButton(ChromeIcon.LEFT, "Back to Fn buttons") { menu = ExtraKeysMenu.TAPPED }
                             }
-                            Text(title, Modifier.weight(1f, fill = false).semantics { heading() },
+                            Text(
+                                if (arrows) "Arrow keys" else groups.singleOrNull()?.first?.title ?: "Fn menu",
+                                Modifier.weight(1f).padding(start = if (arrows) 0.dp else 14.dp).semantics { heading() },
                                 style = SettingsType.section, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                color = if (jump) colors.primary else colors.onSurfaceVariant)
-                            if (jump) ChromeSymbol(ChromeIcon.CHEVRON, Modifier.padding(start = 6.dp).size(16.dp), colors.primary)
-                        }
-                        if (!arrows && !indexing) FnPageButton(grid)
-                        ChromeButton(ChromeIcon.EDIT, "Edit Fn menu") {
-                            menu = ExtraKeysMenu.CLOSED
-                            onEdit()
+                                color = colors.onSurfaceVariant,
+                            )
+                            if (!arrows) FnPageButton(grid)
                         }
                     }
                     when {
@@ -176,17 +159,8 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS, INDEX }
                                 activate(ToolbarKey.entries.first { it.terminal == code })
                             }, controlled, target, onPrompt)
                         }
-                        indexing -> LazyColumn {
-                            items(groups, key = { it.first.id }) { (section, _) ->
-                                MenuAction(section.title, ChromeIcon.GRID) {
-                                    val index = groups.takeWhile { it.first != section }.sumOf { 1 + it.second.size }
-                                    grid.requestScrollToItem(index)
-                                    menu = ExtraKeysMenu.TAPPED
-                                }
-                            }
-                        }
-                        groups.isEmpty() -> Text("Use the pencil to add buttons.",
-                            Modifier.padding(start = 14.dp, end = 14.dp, bottom = 16.dp), style = SettingsType.detail)
+                        groups.isEmpty() -> Text("Add buttons in Settings → Keyboard → Fn menu.",
+                            Modifier.padding(16.dp), style = SettingsType.detail)
                         else -> FnGrid(groups, grid, Modifier.weight(1f, fill = false)) { item ->
                             val enabled = when (item) {
                                 ToolbarKey.COPY_VIEWPORT -> canCopy
@@ -230,7 +204,7 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS, INDEX }
     // Twelve tracks fit four short keys, three navigation keys, or two named actions.
     LazyVerticalGrid(
         columns = GridCells.Fixed(12), state = grid, modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = 8.dp, top = if (groups.size > 1) 6.dp else 0.dp, end = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {

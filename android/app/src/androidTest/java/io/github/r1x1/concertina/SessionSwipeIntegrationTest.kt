@@ -72,7 +72,7 @@ class SessionSwipeIntegrationTest {
                 val hideKeyboard = ui.onNodeWithContentDescription("Hide keyboard")
                 val editToolbar = ui.onNodeWithText("Edit toolbar")
                 val ctrlShortcuts = ui.onNodeWithText("Ctrl shortcuts")
-                val fnMacros = ui.onNodeWithText("Fn macros")
+                val fnMacros = ui.onNodeWithText("Macros")
 
                 showKeyboard.performTouchInput { longClick() }
                 showKeyboard.assertIsDisplayed()
@@ -106,7 +106,7 @@ class SessionSwipeIntegrationTest {
                 showKeyboard.performTouchInput { longClick() }
                 fnMacros.performClick()
                 ui.onNodeWithText("Add macro").assertIsDisplayed()
-                ui.onNodeWithContentDescription("Close Fn macros").performClick()
+                ui.onNodeWithContentDescription("Close macros").performClick()
                 showKeyboard.assertIsDisplayed()
             } finally {
                 ui.runOnUiThread { store.clear() }

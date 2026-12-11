@@ -113,7 +113,7 @@ internal enum class PreferencesPage(val title: String) {
             SettingsDivider(indented=false)
             SettingsNavigationRow("Ctrl shortcuts",onClick=onControlItems)
             SettingsDivider(indented=false)
-            SettingsNavigationRow("Fn macros",onClick=onFnMacros)
+            SettingsNavigationRow("Macros",onClick=onFnMacros)
             SettingsDivider(indented=false)
         }
         item {

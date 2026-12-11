@@ -213,7 +213,7 @@ class SettingsScreensTest {
                 else PreferencesForTest(model, page = PreferencesPage.KEYBOARD, onFnMacros = { listOpen = true })
             }
         } }
-        ui.onNodeWithText("Fn macros").performClick()
+        ui.onNodeWithText("Macros").performClick()
         ui.onNodeWithText("Claude").performClick()
         ui.onNodeWithText("Show in Fn menu").assertDoesNotExist()
         ui.onNodeWithText("Name").performTextReplacement("Claude Code")

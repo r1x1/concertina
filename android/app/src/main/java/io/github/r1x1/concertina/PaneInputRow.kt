@@ -137,7 +137,6 @@ internal val RepeatToolbarKeys = setOf(
                         },
                         onActivate = ::activate,
                         onPrompt = client::scrollPrompt.takeIf { client.hasSemanticPrompts },
-                        onEdit = { onKeyboardSettings(KeyboardSettingsDestination.FN_MENU) },
                     )
                     TerminalKeyboardButton(
                         controlled = controlled,
