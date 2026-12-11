@@ -16,6 +16,7 @@ use std::{
     time::Duration,
 };
 use tokio::sync::mpsc;
+use crate::metadata_reader::ReaderCache;
 use crate::input_queue::{Commands,Target,is_input};
 
 pub struct Shared {
@@ -506,6 +507,8 @@ struct Actor {
     pane_catalog_stale: bool,
     activity_open: bool,
     monitoring: bool,
+    activity_reader: ReaderCache,
+    program_reader: ReaderCache,
     activity_task: Option<ProgramTask>,
     activity_refresh: tokio::time::Instant,
     activity: Value,
@@ -590,6 +593,7 @@ impl Actor {
             pane_catalog: Value::Null,
             pane_catalog_open: false,
             pane_catalog_stale: true,
+            activity_reader:ReaderCache::default(),program_reader:ReaderCache::default(),
             activity_open:false,monitoring:false,activity_task:None,activity_refresh:tokio::time::Instant::now(),
             activity:json!([]),activity_snapshot:Arc::default(),activity_dirty:true,activity_panes:json!([]),activity_titles:BTreeMap::new(),activity_initialized:false,activity_full:false,activity_inflight_full:false,activity_pending:BTreeSet::new(),activity_inflight:BTreeSet::new(),activity_seen:json!({}),attention_count:0,activity_error:String::new(),activity_partial:false,
             program_task: None, program_pending: BTreeSet::new(), program_debounce: tokio::time::Instant::now(),
@@ -725,6 +729,7 @@ impl Actor {
                             self.dirty=true;render_at=tokio::time::Instant::now();
                         }
                         else {
+                            self.program_reader=ReaderCache::default();
                             if self.program_task.take().is_some() {self.program_refresh=tokio::time::Instant::now();}
                             park_data_at=Some(tokio::time::Instant::now()+Duration::from_secs(5));
                             self.commands.clear();
@@ -930,11 +935,11 @@ impl Actor {
                         self.activity_inflight_full=self.activity_full;
                         self.activity_inflight=std::mem::take(&mut self.activity_pending);
                         self.activity_task=if self.activity_full {
-                            self.activity_full=false;Some(Box::pin(crate::activity::scan(self.endpoint.clone().unwrap())))
+                            self.activity_full=false;Some(Box::pin(crate::activity::scan(self.endpoint.clone().unwrap(),self.activity_reader.clone())))
                         } else {
                             let panes=self.activity_panes.as_array().into_iter().flatten().filter(|p|
                                 self.activity_inflight.contains(&crate::activity::pane_key(p["session"]["session_id"].as_str().unwrap_or(""),p["block"]["block_id"].as_str().unwrap_or("")))).cloned().collect();
-                            Some(Box::pin(crate::activity::refresh(self.endpoint.clone().unwrap(),panes)))
+                            Some(Box::pin(crate::activity::refresh(self.endpoint.clone().unwrap(),panes,self.activity_reader.clone())))
                         };
                         if self.activity_open || self.monitoring {self.publish();}
                     }
@@ -947,7 +952,7 @@ impl Actor {
                         }
                         self.program_debounce = now + Duration::from_secs(1);
                         if !ids.is_empty() {
-                            self.program_task=Some(program_task(self.endpoint.clone().unwrap(),self.selected_session.clone(),ids.into_iter().collect()));
+                            self.program_task=Some(program_task(self.endpoint.clone().unwrap(),self.selected_session.clone(),ids.into_iter().collect(),self.program_reader.clone()));
                         }
                     }
                     if self.visible && (self.dirty || animation_at.is_some_and(|at|at<=now)) {
@@ -998,8 +1003,9 @@ impl Actor {
         self.pane_catalog = Value::Null;
         self.pane_catalog_open = false;
         self.pane_catalog_stale = true;
+        self.activity_reader=ReaderCache::default();
         self.activity_task=None;
-        self.program_task = None;self.program_pending.clear();
+        self.program_reader=ReaderCache::default();self.program_task = None;self.program_pending.clear();
         self.preview_updates.clear();
         self.session_details = json!({});self.activity=json!([]);self.activity_dirty=true;self.activity_panes=json!([]);self.activity_titles.clear();self.attention_count=0;self.activity_pending.clear();self.activity_inflight.clear();self.activity_initialized=false;self.activity_full=false;self.activity_error.clear();self.activity_partial=false;
         self.programs = json!({});
@@ -1034,8 +1040,9 @@ impl Actor {
         self.pane_catalog = Value::Null;
         self.pane_catalog_open = false;
         self.pane_catalog_stale = true;
+        self.activity_reader=ReaderCache::default();
         self.activity_task=None;
-        self.program_task = None;self.program_pending.clear();
+        self.program_reader=ReaderCache::default();self.program_task = None;self.program_pending.clear();
         if let Some(c) = self.control.take() {
             self.control_token = c.token().map(str::to_owned);
             drop(c);
@@ -1077,7 +1084,7 @@ impl Actor {
         self.clipboard = Value::Null;
         self.commands.discard_input();
         self.preview_task = None;
-        self.program_task = None;self.program_pending.clear();
+        self.program_reader=ReaderCache::default();self.program_task = None;self.program_pending.clear();
         self.summary_task = None;
         self.preview_updates.clear();
         if let Ok(mut shared) = self.shared.lock() {
@@ -1723,7 +1730,12 @@ impl Actor {
                 // failure: keep the existing channels, ownership and in-flight input.
                 // Actual I/O failure still goes through recover(); availability then
                 // controls when a replacement handshake can start.
-                if network && self.phase=="connected" {return Ok(());}
+                if network && self.phase=="connected" {
+                    // Let active reads finish. Their old caches will fall out of scope.
+                    self.program_reader = ReaderCache::default();
+                    self.activity_reader = ReaderCache::default();
+                    return Ok(());
+                }
                 self.lose_connections();self.backoff=1;self.phase="reconnecting".into();
                 self.retry=self.network_online.then(tokio::time::Instant::now);self.error.clear();
                 self.notice=if self.network_online {"Reconnecting; input is paused"} else {"Waiting for network; input is paused"}.into();
@@ -1892,6 +1904,9 @@ impl Actor {
                 }
                 let attached = self.control.as_mut().unwrap().attach(&id).await?;
                 self.recent_close = None;
+                self.program_reader=ReaderCache::default();
+                self.program_task=None;self.program_pending.clear();
+                self.program_refresh=tokio::time::Instant::now();
                 self.selected_session = id;
                 self.selected_block.clear();
                 self.awaiting_pane_selection = false;
@@ -1993,7 +2008,7 @@ impl Actor {
                     self.recent_close = None;
                     self.preview_task = None;
                     self.summary_task = None;
-                    self.program_task = None;self.program_pending.clear();
+                    self.program_reader=ReaderCache::default();self.program_task = None;self.program_pending.clear();
                     self.programs = json!({});
                     self.directories = json!({});self.titles=json!({});self.working=json!([]);self.title_owners=json!({});self.title_events.clear();self.process_events.clear();
                     self.program_refresh = tokio::time::Instant::now();
@@ -2757,17 +2772,23 @@ pub(super) fn terminal_read(session: &str, block: &str, method: &str) -> (String
     (format!("com.superlogical.terminal.{method}"), json!({"session_id":session,"block_id":block,"args":{}}))
 }
 
-fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> Pin<Box<dyn Stream<Item=Result<Value>>>> {
+fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: ReaderCache) -> Pin<Box<dyn Stream<Item=Result<Value>>>> {
     let initial = async move {
-        let mut control = Control::connect(endpoint, None, Trace::default()).await?;
-        control.call("client.set_label", json!({"label":"concertina-android-programs"})).await?;
-        control.attach(&session).await?;
-        Ok::<_, anyhow::Error>((control,session,ids.into_iter()))
+        let control=match reader.take(&session).await {
+            Some(control)=>control,
+            None=>{
+                let mut control=Control::connect(endpoint,None,Trace::default()).await?;
+                control.call("client.set_label",json!({"label":"concertina-android-programs"})).await?;
+                control.attach(&session).await?;
+                control
+            }
+        };
+        Ok::<_, anyhow::Error>((control,session,ids.into_iter(),reader))
     };
     use futures_util::TryStreamExt;
-    Box::pin(stream::once(initial).map_ok(|state| stream::try_unfold(state, |(mut control,session,mut ids)| async move {
+    Box::pin(stream::once(initial).map_ok(|state| stream::try_unfold(state, |(mut control,session,mut ids,reader)| async move {
         let batch: Vec<_> = ids.by_ref().take(8).collect();
-        if batch.is_empty() { let _=control.close().await; return Ok(None); }
+        if batch.is_empty() { reader.park(session,control); return Ok(None); }
         let calls=batch.iter().flat_map(|id| ["process","program_status","title"].map(|method| terminal_read(&session,id,method))).collect();
         let results=control.read_batch(calls).await?;
         let pwd_calls=batch.iter().zip(results.chunks_exact(3)).filter_map(|(id,reads)|
@@ -2789,7 +2810,7 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> Pin<Bo
                 if program_working(&process,&status) { details["working"].as_array_mut().unwrap().push(json!(id)); }
             }
         }
-        Ok(Some((details,(control,session,ids))))
+        Ok(Some((details,(control,session,ids,reader))))
     })).try_flatten())
 }
 fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask {

@@ -1,4 +1,5 @@
 mod activity;
+mod metadata_reader;
 mod progress;
 mod engine;
 mod shell_directory;

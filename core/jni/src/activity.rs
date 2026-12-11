@@ -1,4 +1,5 @@
 //! Read-only status snapshots. This connection never opens PTY data or takes ownership.
+use crate::metadata_reader::ReaderCache;
 use anyhow::{Context,Result};
 use concertina_core::{control::{Control,Trace},transport::Endpoint};
 use serde_json::{Value,json};
@@ -78,8 +79,12 @@ async fn open(endpoint: Endpoint)->Result<(Control,Value)> {
     let mut control=Control::connect(endpoint,None,Trace::default()).await?;
     control.call("client.set_label",json!({"label":"concertina-android-activity"})).await?;
     // Passive server attachment permits read-only methods without joining sessions.
-    let sessions=control.call("session.attach_all",json!({"event_scope":"session"})).await?["sessions"].clone();
+    let sessions = attach_all(&mut control).await?;
     Ok((control,sessions))
+}
+
+async fn attach_all(control: &mut Control) -> Result<Value> {
+    Ok(control.call("session.attach_all", json!({"event_scope":"session"})).await?["sessions"].clone())
 }
 async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::time::Instant)
     -> Result<(Vec<Value>, Vec<String>, bool)> {
@@ -131,9 +136,15 @@ async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::tim
     }
     Ok((items,replaced,partial))
 }
-pub async fn scan(endpoint: Endpoint)->Result<Value> {
+pub async fn scan(endpoint: Endpoint, reader: ReaderCache)->Result<Value> {
     tokio::time::timeout(Duration::from_secs(15),async {
-        let (mut control,sessions)=open(endpoint).await?;
+        let (mut control,sessions)=match reader.take("").await {
+            Some(mut control)=>{
+                let sessions = attach_all(&mut control).await?;
+                (control,sessions)
+            }
+            None=>open(endpoint).await?,
+        };
         let sessions=sessions.as_array().context("missing sessions")?;
         let mut panes=Vec::new();
         let mut partial=sessions.len()>64;
@@ -156,15 +167,15 @@ pub async fn scan(endpoint: Endpoint)->Result<Value> {
             }
         }
         let (items,replaced,incomplete)=read_panes(&mut control,&panes,deadline).await?;
-        let _=control.close().await;
+        if !partial && !incomplete {reader.park(String::new(),control);}
         Ok::<_,anyhow::Error>(json!({"full":true,"items":items,"replace":replaced,"panes":panes,"partial":partial || incomplete}))
     }).await.context("Activity refresh timed out")?
 }
-pub async fn refresh(endpoint: Endpoint,panes: Vec<Value>)->Result<Value> {
+pub async fn refresh(endpoint: Endpoint,panes: Vec<Value>,reader: ReaderCache)->Result<Value> {
     tokio::time::timeout(Duration::from_secs(15),async {
-        let (mut control,_)=open(endpoint).await?;
+        let mut control=match reader.take("").await {Some(c)=>c,None=>open(endpoint).await?.0};
         let (items,replaced,partial)=read_panes(&mut control,&panes,tokio::time::Instant::now()+Duration::from_secs(10)).await?;
-        let _=control.close().await;
+        if !partial {reader.park(String::new(),control);}
         Ok::<_,anyhow::Error>(json!({"full":false,"items":items,"replace":replaced,"partial":partial}))
     }).await.context("Activity refresh timed out")?
 }

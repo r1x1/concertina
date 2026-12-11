@@ -302,7 +302,7 @@ async fn pane_header_displays_the_wsl_directory_reported_by_rex() {
         ("block:private-cwd", ""),
     ];
     let ids = expected.iter().map(|(id, _)| (*id).to_owned()).collect();
-    let metadata = program_task(peer.endpoint.clone(), "session:test".into(), ids)
+    let metadata = program_task(peer.endpoint.clone(), "session:test".into(), ids,ReaderCache::default())
         .next().await.unwrap()
         .unwrap();
     for (id, directory) in expected {
@@ -806,7 +806,7 @@ async fn incremental_metadata_keeps_other_panes_and_updates_targeted_status() {
     let (mut actor,_)=peer.actor(8,true).await;
     let ids:Vec<_>=(0..10).map(|i|format!("p{i}")).collect();
     actor.windows=json!([{"blocks":ids.iter().map(|id|json!({"id":id})).collect::<Vec<_>>()}]);
-    let mut pages=program_task(peer.endpoint.clone(),"session:test".into(),ids);
+    let mut pages=program_task(peer.endpoint.clone(),"session:test".into(),ids,ReaderCache::default());
     actor.apply_program_details(pages.next().await.unwrap().unwrap());
     assert_eq!(actor.programs.as_object().unwrap().len(),8);
     actor.apply_program_details(pages.next().await.unwrap().unwrap());
@@ -858,4 +858,34 @@ async fn hidden_terminal_parks_then_resumes_from_its_last_byte() {
         until(||shared.lock().unwrap().frame.as_ref().is_some_and(|f|f.text().contains("RESUMED_TERMINAL"))).await;
         shutdown(&tx).await;
     });
+}
+
+#[tokio::test]
+async fn completed_program_reads_reuse_only_the_matching_attachment() {
+    let peer=Peer::new(Duration::ZERO,false,false).await;
+    let reader=ReaderCache::default();
+    for session in ["session:test","session:test","session:other"] {
+        let mut pages=program_task(peer.endpoint.clone(),session.into(),vec!["p".into()],reader.clone());
+        assert!(pages.next().await.unwrap().is_ok());
+        assert!(pages.next().await.is_none());
+    }
+    assert_eq!(peer.methods.lock().unwrap().iter().filter(|m|m.as_str()=="client.set_label").count(),2);
+}
+
+#[tokio::test]
+async fn activity_refresh_reuses_the_passive_reader_and_full_scans_refresh_topology() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let reader = ReaderCache::default();
+    let pane = json!({"session":{"session_id":"s"},"block":{"block_id":"p"}});
+    for _ in 0..2 {
+        let result = crate::activity::refresh(peer.endpoint.clone(), vec![pane.clone()], reader.clone()).await.unwrap();
+        assert_eq!(result["partial"], false);
+        assert_eq!(result["replace"], json!([crate::activity::pane_key("s", "p")]));
+    }
+    let result = crate::activity::scan(peer.endpoint.clone(), reader).await.unwrap();
+    assert_eq!(result["full"], true);
+    let methods = peer.methods.lock().unwrap();
+    assert_eq!(methods.iter().filter(|m| m.as_str() == "client.set_label").count(), 1);
+    assert_eq!(methods.iter().filter(|m| m.as_str() == "session.attach_all").count(), 2);
+    assert!(!methods.iter().any(|m| matches!(m.as_str(), "session.attach" | "data.connect")));
 }
