@@ -16,7 +16,8 @@ class ConnectionChromeTest {
         val other=mutableStateOf(true);var takes=0
         ui.setContent {MaterialTheme {OtherOwnerNotice("b",other.value,true,67 to 25,{takes++})}}
         ui.mainClock.autoAdvance=false;ui.mainClock.advanceTimeBy(450)
-        ui.onNodeWithText("Sized by another client · 67×25").assertIsDisplayed()
+        ui.onNodeWithText("Sized for another screen").assertIsDisplayed()
+        ui.onNodeWithText("67×25 · Reflow to fit this phone").assertIsDisplayed()
         ui.onNodeWithText("Take over").performClick();ui.runOnIdle {assertEquals(1,takes);other.value=false}
         ui.mainClock.advanceTimeByFrame();ui.onNodeWithText("Take over").assertDoesNotExist()
     }

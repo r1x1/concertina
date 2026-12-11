@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import androidx.core.content.edit
 import org.json.JSONObject
 import java.util.UUID
 
@@ -122,7 +123,7 @@ internal object BackgroundAlerts {
             val keys=current.keys().asSequence().toList()
             keys.take(current.length()-2048).forEach {current.remove(it)}
         }
-        preferences.edit().putString(prefKey,current.toString()).apply()
+        preferences.edit {putString(prefKey,current.toString())}
     }
     fun servers(preferences: SharedPreferences): List<ServerProfile> {
         val desired=preferences.getStringSet("connected_servers",emptySet()).orEmpty()

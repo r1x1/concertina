@@ -52,9 +52,9 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
         private set
     var fraction by mutableStateOf<Float?>(null)
         private set
-    var bytesReceived by mutableStateOf(0L)
+    var bytesReceived by mutableLongStateOf(0L)
         private set
-    var bytesTotal by mutableStateOf(0L)
+    var bytesTotal by mutableLongStateOf(0L)
         private set
     var completed by mutableStateOf<CompletedDownload?>(null)
     private var job: Job?=null

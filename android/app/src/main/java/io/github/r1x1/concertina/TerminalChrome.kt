@@ -82,7 +82,8 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
     STOP(R.drawable.lucide_square),
     ZOOM(R.drawable.lucide_maximize),
     UNZOOM(R.drawable.lucide_minimize),
-    MOVE(R.drawable.lucide_grip_vertical)
+    MOVE(R.drawable.lucide_grip_vertical),
+    KEY(R.drawable.lucide_key_round),
 }
 
 @Composable internal fun ChromeSymbol(icon: ChromeIcon, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {

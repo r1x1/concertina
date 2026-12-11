@@ -3,9 +3,9 @@ package io.github.r1x1.concertina
 import android.app.*
 import android.content.*
 import android.content.pm.ServiceInfo
-import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import androidx.core.net.toUri
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.util.UUID
@@ -135,7 +135,7 @@ class PortForwardService: Service() {
         val active=spec.singleActive
         if(active!=null && TerminalLinks.webUrl(active.url)!=null) {
             val openBrowser=PendingIntent.getActivity(this,2,
-                Intent(Intent.ACTION_VIEW,Uri.parse(active.url))
+                Intent(Intent.ACTION_VIEW,active.url.toUri())
                     .addCategory(Intent.CATEGORY_BROWSABLE)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

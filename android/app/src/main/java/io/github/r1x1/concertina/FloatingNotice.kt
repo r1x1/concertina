@@ -1,25 +1,30 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.liveRegion
@@ -33,7 +38,21 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sign
+
+internal enum class NoticeTone { INFO, SUCCESS, WARNING, ERROR }
+
+@Composable internal fun noticeToneColor(tone: NoticeTone): Color {
+    val scheme = MaterialTheme.colorScheme
+    val palette = LocalTerminalPalette.current
+    return when (tone) {
+        NoticeTone.INFO -> scheme.primary
+        NoticeTone.SUCCESS -> Color(palette.ansi[2])
+        NoticeTone.WARNING -> Color(palette.ansi[3])
+        NoticeTone.ERROR -> scheme.error
+    }
+}
 
 private class Notice(val content: @Composable () -> Unit)
 private class NoticeBoard {
@@ -135,6 +154,7 @@ internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
 /** Identity denotes an occurrence. Progress and other content updates keep the original lifetime. */
 @Composable internal fun FloatingNotice(
     identity: Any?, timeout: Long? = 6_000L, onDismiss: () -> Unit = {},
+    showCountdown: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (identity == null) return
@@ -144,9 +164,10 @@ internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
         val latestDismiss by rememberUpdatedState(onDismiss)
         val latestContent by rememberUpdatedState(content)
         val latestTimeout by rememberUpdatedState(timeout)
+        val latestCountdown by rememberUpdatedState(showCountdown)
         if (!dismissed) {
             val entry = remember { Notice {
-                NoticeGesture(latestTimeout, { dismissed = true; latestDismiss() }) { latestContent() }
+                NoticeGesture(latestTimeout, latestCountdown, { dismissed = true; latestDismiss() }) { latestContent() }
             } }
             if (board != null) {
                 DisposableEffect(board) {
@@ -158,13 +179,19 @@ internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
     }
 }
 
-@Composable private fun NoticeGesture(timeout: Long?, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+@Composable private fun NoticeGesture(
+    timeout: Long?,
+    showCountdown: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     var width by remember { mutableIntStateOf(1) }
     var drag by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var direction by remember { mutableFloatStateOf(0f) }
     val visibility = remember { Animatable(0f) }
+    val countdown = remember { Animatable(1f) }
     val density = LocalDensity.current
     val accessibility = LocalAccessibilityManager.current
     val finish by rememberUpdatedState(onDismiss)
@@ -172,10 +199,16 @@ internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
         visibility.animateTo(if (leaving) 0f else 1f, tween(if (leaving) DismissMillis else NavigationMillis))
         if (leaving) finish()
     }
-    LaunchedEffect(timeout, dragging, leaving, accessibility) {
+    LaunchedEffect(timeout, showCountdown, dragging, leaving, accessibility) {
         if (timeout != null && !dragging && !leaving) {
-            delay(accessibility?.calculateRecommendedTimeoutMillis(timeout, containsIcons = true,
-                containsText = true, containsControls = true) ?: timeout)
+            val effective = accessibility?.calculateRecommendedTimeoutMillis(timeout, containsIcons = true,
+                containsText = true, containsControls = true) ?: timeout
+            if (showCountdown && effective > 0L) {
+                countdown.snapTo(1f)
+                countdown.animateTo(0f, tween(effective.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), easing = LinearEasing))
+            } else {
+                delay(effective)
+            }
             leaving = true
         }
     }
@@ -207,27 +240,60 @@ internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
         contentColor = colors.onSurface,
         border = BorderStroke(1.dp, colors.outlineVariant),
         shadowElevation = 5.dp,
-        content = content,
-    )
+    ) {
+        if (showCountdown && timeout != null) {
+            val columnWidth = if (LocalNoticeFillsWidth.current) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)
+            Column(columnWidth) {
+                content()
+                val trackColor = colors.outlineVariant.copy(alpha = 0.55f)
+                val barColor = colors.primary.copy(alpha = 0.78f)
+                Canvas(Modifier.fillMaxWidth().height(2.5.dp)) {
+                    drawRect(trackColor)
+                    val filled = (size.width * countdown.value.coerceIn(0f, 1f)).roundToInt().toFloat()
+                    if (filled > 0f) {
+                        drawRoundRect(barColor, size = Size(filled, size.height), cornerRadius = CornerRadius(size.height / 2f))
+                    }
+                }
+            }
+        } else {
+            content()
+        }
+    }
 }
 
 @Composable internal fun NoticeLine(
-    text: String, icon: ChromeIcon = ChromeIcon.INFO, error: Boolean = false,
-    busy: Boolean = false, action: (@Composable () -> Unit)? = null,
+    text: String,
+    icon: ChromeIcon = ChromeIcon.INFO,
+    error: Boolean = false,
+    busy: Boolean = false,
+    tone: NoticeTone = if (error) NoticeTone.ERROR else NoticeTone.INFO,
+    detail: String = "",
+    action: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val accent = if (error) colors.error else colors.primary
+    val accent = noticeToneColor(tone)
     val message: @Composable RowScope.() -> Unit = {
-        Box(Modifier.size(30.dp).background(accent.copy(alpha = .10f), RoundedCornerShape(10.dp)),
+        Box(Modifier.size(30.dp).background(accent.copy(alpha = .12f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center) {
             if (busy) OperationSpinner(size = 16.dp, color = accent, indeterminateSemantics = true)
             else ChromeSymbol(icon, Modifier.size(16.dp), accent)
         }
-        Text(text, Modifier.weight(1f, fill = LocalNoticeFillsWidth.current), style = SettingsType.row, color = colors.onSurface)
+        if (detail.isNotBlank()) {
+            Column(
+                Modifier.weight(1f, fill = LocalNoticeFillsWidth.current),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(text, style = SettingsType.paneTitle, color = colors.onSurface)
+                Text(detail, style = SettingsType.detail, color = colors.onSurfaceVariant)
+            }
+        } else {
+            Text(text, Modifier.weight(1f, fill = LocalNoticeFillsWidth.current), style = SettingsType.row, color = colors.onSurface)
+        }
     }
     val stacked = action != null && LocalDensity.current.fontScale >= 1.5f
+    val verticalPadding = if (detail.isNotBlank()) 8.dp else 4.dp
     val frame = Modifier.width(IntrinsicSize.Max).heightIn(min = 46.dp)
-        .padding(start = 9.dp, end = if (action == null) 16.dp else 6.dp, top = 4.dp, bottom = 4.dp)
+        .padding(start = 9.dp, end = if (action == null) 16.dp else 6.dp, top = verticalPadding, bottom = verticalPadding)
     if (stacked) {
         Column(frame, horizontalAlignment = Alignment.End) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -242,8 +308,25 @@ internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
     }
 }
 
-@Composable internal fun MessageNotice(text: String?, error: Boolean = false, onDismiss: () -> Unit = {}) {
+@Composable internal fun MessageNotice(
+    text: String?,
+    error: Boolean = false,
+    tone: NoticeTone = if (error) NoticeTone.ERROR else NoticeTone.INFO,
+    detail: String = "",
+    icon: ChromeIcon? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    onDismiss: () -> Unit = {},
+) {
+    val resolvedIcon = icon ?: if (tone == NoticeTone.SUCCESS) ChromeIcon.CHECK else ChromeIcon.INFO
+    val action: (@Composable () -> Unit)? = if (actionLabel != null && onAction != null) {
+        {
+            TextButton(onClick = { onAction(); onDismiss() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(actionLabel)
+            }
+        }
+    } else null
     FloatingNotice(text?.takeIf { it.isNotBlank() }, onDismiss = onDismiss) {
-        NoticeLine(text.orEmpty(), error = error)
+        NoticeLine(text.orEmpty(), icon = resolvedIcon, tone = tone, detail = detail, action = action)
     }
 }

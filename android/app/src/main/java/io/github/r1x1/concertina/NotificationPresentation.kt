@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import androidx.core.graphics.createBitmap
 
 internal object NotificationAccents {
     const val AMBER = 0xFFD4A84E.toInt()
@@ -480,7 +481,7 @@ internal object NotificationIcons {
     fun renderProgramBadge(context: Context, program: ProgramIdentity, accentColor: Int): Bitmap {
         val density = context.resources.displayMetrics.density
         val size = (48f * density).toInt().coerceAtLeast(48)
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(size, size)
         val canvas = Canvas(bitmap)
         val radius = 14f * density
 

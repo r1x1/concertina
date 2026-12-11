@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val identityEdited=control.trim().trimEnd('/')!=NetworkSettings.controlUrl ||
         TailscaleHostname.normalize(deviceName)!=NetworkSettings.hostname
     fun openLogin(url: String) {
-        val uri=Uri.parse(url)
+        val uri=url.toUri()
         require(uri.scheme=="https" && uri.userInfo==null && !uri.host.isNullOrEmpty()) {"Tailscale returned an invalid sign-in address"}
         context.startActivity(Intent(Intent.ACTION_VIEW,uri))
     }
@@ -256,32 +258,54 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
         val message=banner.value
         var openError by remember(banner) {mutableStateOf(false)}
         fun dismiss() {dismissed=dismissed+banner.toPair()}
-        FloatingNotice(banner.toPair(), timeout = 15_000, onDismiss = ::dismiss) {
+        FloatingNotice(banner.toPair(), timeout = null, onDismiss = ::dismiss) {
             val url = remember(message) { Regex("https?://[^\\s<>]+").find(message) }
             val styledMessage = remember(message) { buildAnnotatedString {
                 append(message)
                 if (url != null) addStyle(SpanStyle(fontFamily = MonoUi), url.range.first, url.range.last + 1)
             } }
-            Column(Modifier.widthIn(max = 360.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("SSH sign-in", Modifier.weight(1f), style = SettingsType.row)
+            val accent = noticeToneColor(NoticeTone.WARNING)
+            val fullWidth = LocalNoticeFillsWidth.current
+            val width = if (fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 360.dp)
+            Column(width.padding(start = 12.dp, top = 10.dp, end = 10.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(30.dp).background(accent.copy(alpha = .12f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center) {
+                        ChromeSymbol(ChromeIcon.KEY, Modifier.size(16.dp), accent)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("SSH sign-in required", style = SettingsType.paneTitle)
+                        Text(banner.key, style = SettingsType.detail.copy(fontFamily = MonoUi),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     ChromeButton(ChromeIcon.CLOSE, "Dismiss SSH sign-in", onClick = ::dismiss)
                 }
-                Text(banner.key, style = SettingsType.detail.copy(fontFamily = MonoUi),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState())) {
-                    Text(styledMessage, style = SettingsType.body)
+                Column(Modifier.padding(start = 40.dp, end = 4.dp).heightIn(max = 120.dp).verticalScroll(rememberScrollState())) {
+                    Text(styledMessage, style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (openError) Text("No browser available", color = MaterialTheme.colorScheme.error)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (url != null) FilledTonalButton(onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.value))) }
-                            .onSuccess { dismiss() }.onFailure { openError = true }
-                    }) { Text("Open browser") }
-                    TextButton(onClick = {
-                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .setPrimaryClip(ClipData.newPlainText("SSH sign-in", message))
-                    }) { Text("Copy message") }
+                if (openError) Text("No browser available", Modifier.padding(start = 40.dp),
+                    style = SettingsType.detail, color = MaterialTheme.colorScheme.error)
+                FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+                    TextButton(
+                        onClick = ::dismiss,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Dismiss") }
+                    TextButton(
+                        onClick = {
+                            val copied = url?.value ?: message
+                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                .setPrimaryClip(ClipData.newPlainText("SSH sign-in", copied))
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(if (url != null) "Copy URL" else "Copy message") }
+                    if (url != null) FilledTonalButton(
+                        onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.value.toUri())) }
+                                .onSuccess { dismiss() }.onFailure { openError = true }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) { Text("Sign in") }
                 }
             }
         }

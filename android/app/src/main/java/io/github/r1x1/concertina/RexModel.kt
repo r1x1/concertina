@@ -95,8 +95,16 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var backgroundAlerts by mutableStateOf(preferences.getBoolean(BackgroundAlerts.ENABLED,false))
         private set
     internal enum class NotificationRoute { WORKSPACE, ALERTS, FORWARDS }
+    internal data class AppNotice(
+        val title: String,
+        val detail: String = "",
+        val tone: NoticeTone = NoticeTone.INFO,
+        val actionLabel: String? = null,
+        val onAction: (() -> Unit)? = null,
+    )
     internal var pendingNotificationRoute by mutableStateOf<NotificationRoute?>(null)
     internal var notificationNotice by mutableStateOf("")
+    internal var appNotice by mutableStateOf<AppNotice?>(null)
     private var pendingAlert: AlertDestination?=null
     private val alertsListener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->
         if(key==BackgroundAlerts.ENABLED) {
@@ -111,7 +119,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     internal fun openAlert(target: AlertDestination) {
         val profile=servers.firstOrNull {it.id==target.serverId && it.endpoint==target.endpoint}
-        if(profile==null) {notificationNotice="That server is no longer saved.";return}
+        if(profile==null) {
+            appNotice=AppNotice("Server unavailable","That server is no longer saved.",NoticeTone.WARNING,"Browse") {
+                pendingNotificationRoute=NotificationRoute.WORKSPACE
+            }
+            return
+        }
         pendingAlert=target;connectServer(profile.id);tryOpenAlert()
     }
     private fun tryOpenAlert() {
@@ -120,11 +133,23 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val state=client.state.value
         if(!state.connected || !foreground || state.creating) return
         pendingAlert=null
-        if(state.sessions.none {it.id==target.session}) {notificationNotice="That session is no longer available.";return}
+        val serverName=servers.firstOrNull {it.id==target.serverId}?.label?.takeIf {it.isNotBlank()}
+        if(state.sessions.none {it.id==target.session}) {
+            val detail=if(serverName!=null) "That session on $serverName was closed." else "That session is no longer available."
+            appNotice=AppNotice("Session ended",detail,NoticeTone.WARNING,"Browse") {
+                pendingNotificationRoute=NotificationRoute.WORKSPACE
+            }
+            return
+        }
         if (client.openPane(target.session,target.block)) {
             client.markAttentionSeen(target.attentionKey,target.attentionVersion)
             openFocusedPane=true
-        } else notificationNotice="Could not open that pane."
+        } else {
+            val detail=if(serverName!=null) "Could not open that pane on $serverName." else "Could not open that pane."
+            appNotice=AppNotice("Pane unavailable",detail,NoticeTone.WARNING,"Browse") {
+                pendingNotificationRoute=NotificationRoute.WORKSPACE
+            }
+        }
     }
     internal val themes by lazy {ThemeCatalog.load(application)}
     private fun restoredTheme(key: String,dark: Boolean): String {

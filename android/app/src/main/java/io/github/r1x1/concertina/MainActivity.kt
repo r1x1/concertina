@@ -186,6 +186,16 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             model.downloads.notice="Allow local network access to download this file."
         }
     }
+    model.appNotice?.let { notice ->
+        MessageNotice(
+            text = notice.title,
+            tone = notice.tone,
+            detail = notice.detail,
+            actionLabel = notice.actionLabel,
+            onAction = notice.onAction,
+            onDismiss = { if (model.appNotice == notice) model.appNotice = null },
+        )
+    }
     MessageNotice(model.notificationNotice) { model.notificationNotice = "" }
     MessageNotice(model.images.notice) { model.images.notice = "" }
     MessageNotice(model.sessionActionError, error = true) { model.sessionActionError = "" }
@@ -243,6 +253,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     var preferencePage by rememberSaveable {mutableStateOf(PreferencesPage.INDEX)}
     var newSessionServer by remember {mutableStateOf<ServerProfile?>(null)}
     var closeTarget by remember(session) {mutableStateOf<TerminalCloseTarget?>(null)}
+    var lastClosedLabel by remember(session) {mutableStateOf("")}
     var terminalView by remember {mutableStateOf<TerminalView?>(null)}
     val keyboardShown=WindowInsets.isImeVisible
     val focusManager=LocalFocusManager.current
@@ -251,9 +262,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val context=LocalContext.current
     val waitingInOutline = browsing && page == Page.WORKSPACE && model.networkAvailable == false &&
         phase in listOf("connecting", "reconnecting")
-    if (!waitingInOutline) ConnectionNotice(phase, model.networkAvailable, client::retryNow, state.error)
-    if (connectionMessage(phase, model.networkAvailable) == null) MessageNotice(state.error, error = true)
-    CloseNotice(state, ready, client::undoClose)
     fun dismissInput() {
         terminalView?.flushComposingText()
         terminalView?.hideKeyboard()
@@ -281,6 +289,16 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         browserOpen=true
     }
     fun openWorkspaceFromPane() = showBrowser(paneTarget.takeIf { block != null && (ready || preview) })
+    if (!waitingInOutline) ConnectionNotice(
+        phase = phase,
+        network = model.networkAvailable,
+        onRetry = client::retryNow,
+        detail = state.error,
+        serverLabel = model.activeServer.label.takeUnless { preview }.orEmpty(),
+        onWorkspace = if (!browsing && page == Page.WORKSPACE) ::openWorkspaceFromPane else null,
+    )
+    if (connectionMessage(phase, model.networkAvailable) == null) MessageNotice(state.error, error = true)
+    CloseNotice(state, ready, client::undoClose, closedLabel = lastClosedLabel)
     fun showPane() {
         browserReturnTarget=null
         pages.value = listOf(Page.WORKSPACE)
@@ -568,7 +586,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             Page.KEYBOARD -> KeyboardToolbarSheet(model.toolbarRows, model.toolbarButtons, model::changeToolbar, onClose = ::back)
             Page.NETWORK -> NetworkSheet(model.activeServer,state.connected,onClose=::back)
             Page.SSH -> SshKeysSheet(onClose=::back)
-            Page.ABOUT -> AboutSheet(onClose=::back, onNotice={model.notificationNotice=it})
+            Page.ABOUT -> AboutSheet(onClose=::back, onNotice={ text ->
+                if (text == "Build info copied") model.appNotice = RexModel.AppNotice(text, tone = NoticeTone.SUCCESS)
+                else model.notificationNotice = text
+            })
             Page.ALERTS -> BackgroundAlertsSheet(model,onClose=::back)
             Page.SERVERS -> ServersSheet(model,serverListState,onEditor=::openServerEditor,onDismiss=::back)
             Page.SERVER_EDITOR -> {
@@ -624,6 +645,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             confirmButton={TextButton(enabled=ready && canClose,onClick={
                 closeTarget=null
                 if(target.matches(client.state.value)) {
+                    val serverSuffix=model.activeServer.label.takeIf {it.isNotBlank()}
+                    lastClosedLabel=when {
+                        target.tab && target.blocks.size>1 -> "${target.label} · ${target.blocks.size} panes"
+                        serverSuffix!=null -> "${target.label} · $serverSuffix"
+                        else -> target.label
+                    }
                     if(target.tab) client.closeTab(target.session,target.id,target.blocks) else client.closePane(target.session,target.id)
                 }
             }) {Text("Close $objectName",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick={closeTarget=null}) {Text("Cancel")}})
