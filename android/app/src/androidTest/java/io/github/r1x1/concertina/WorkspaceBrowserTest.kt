@@ -1,10 +1,12 @@
 package io.github.r1x1.concertina
 
 import android.app.Application
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
@@ -227,15 +229,40 @@ class WorkspaceBrowserTest {
         assertEquals(paneTitle, brightestTextPixel("Pane 1"), 0.01f)
     }
 
-    @Test fun offlinePreviewOpensFromTheBrowserAndBackReturnsToTheSamePane() {
+    @Test fun workspaceSlidesInFromTheLeftAndTheTerminalStaysInPlace() {
+        ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) { ConcertinaApp(model) } }
+        ui.onNodeWithText("Try preview").performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Search workspace").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasText("Terminal") and isSelected()).performClick()
+        val grid = ui.onNodeWithContentDescription("Workspace browser")
+        grid.assertIsDisplayed()
+        ui.mainClock.autoAdvance = false
+        fun translation(description: String): Float {
+            ui.mainClock.advanceTimeBy(32)
+            val node = ui.onNodeWithContentDescription(description)
+            val start = node.fetchSemanticsNode().positionInRoot.x
+            ui.mainClock.advanceTimeBy(NavigationMillis.toLong() + 60)
+            return start - node.fetchSemanticsNode().positionInRoot.x
+        }
+        grid.performClick()
+        assertTrue(translation("Return to terminal") < 0f)
+        ui.onNodeWithContentDescription("Return to terminal").performClick()
+        assertEquals(0f, translation("Terminal actions"), 0.1f)
+    }
+
+    @Test fun offlinePreviewBackPreservesSearchAndAnExplicitWorkspaceVisitCanBeReversed() {
         lateinit var host: android.view.View
+        var rootBacks = 0
         ui.setContent {
             host = LocalView.current
+            BackHandler { rootBacks++ }
             ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) }
         }
         ui.onNodeWithText("Try preview").performClick()
         val search=hasContentDescription("Search workspace")
         ui.waitUntil(10_000) {ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty()}
+        val returnToTerminal = ui.onNodeWithContentDescription("Return to terminal")
+        returnToTerminal.assertDoesNotExist()
         ui.onAllNodesWithText("Active").assertCountEquals(1)
         ui.onNodeWithText("Ready").assertDoesNotExist()
         ui.onNode(search).performTextReplacement("Terminal")
@@ -249,6 +276,7 @@ class WorkspaceBrowserTest {
         }
         androidx.test.espresso.Espresso.pressBack()
         ui.waitUntil(5_000) { ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty() }
+        returnToTerminal.assertDoesNotExist()
         ui.onNode(search).assertTextContains("Terminal")
         ui.onNode(hasText("Terminal") and isSelected()).assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Terminal actions").performClick()
@@ -256,7 +284,111 @@ class WorkspaceBrowserTest {
         ui.onNodeWithText("Servers").assertDoesNotExist()
         androidx.test.espresso.Espresso.pressBack()
         ui.onNodeWithContentDescription("Workspace browser").performClick()
+        returnToTerminal.assertIsDisplayed()
         ui.onNode(search).assertTextContains("Terminal")
+
+        androidx.test.espresso.Espresso.pressBack()
+        ui.onNode(search).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
+        returnToTerminal.assertIsDisplayed()
+        androidx.test.espresso.Espresso.pressBack()
+        ui.runOnIdle { assertEquals(1, rootBacks) }
+        returnToTerminal.performClick()
+        ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
+        ui.onNode(search).assertDoesNotExist()
+
+        androidx.test.espresso.Espresso.pressBack()
+        ui.onNode(search).assertIsDisplayed()
+        androidx.test.espresso.Espresso.pressBack()
+        ui.runOnIdle { assertEquals(2, rootBacks) }
+    }
+
+    @Test fun sidebarPreferencePersistsAndOnlyOpensOverAnExistingPane() {
+        ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) { ConcertinaApp(model) } }
+        ui.onNodeWithText("Try preview").performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Workspace menu").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Workspace menu").performClick()
+        ui.onNodeWithText("Preferences").performClick()
+        ui.onNodeWithText("Display").performClick()
+        ui.onNodeWithText("Workspace view").performClick()
+        ui.onNode(hasText("Overview") and isSelected()).assertIsDisplayed()
+        ui.onNodeWithText("Focus").assertIsDisplayed()
+        ui.onNodeWithText("Sidebar").performClick()
+        ui.runOnIdle {
+            assertEquals(WorkspaceView.SIDEBAR, model.workspaceView)
+            val restored = RexModel(app, preferences)
+            store.put("restored", restored)
+            assertEquals(WorkspaceView.SIDEBAR, restored.workspaceView)
+            assertEquals(WorkspaceView.OVERVIEW, WorkspaceView.restore("unknown"))
+        }
+        ui.onNodeWithContentDescription("Back to preferences").performClick()
+        ui.onNodeWithContentDescription("Close preferences").performClick()
+        ui.onNodeWithContentDescription("Dismiss sidebar").assertDoesNotExist()
+        ui.onNode(hasText("Terminal") and isSelected()).performClick()
+        ui.onNodeWithContentDescription("Workspace browser").performClick()
+        val rail = ui.onNodeWithContentDescription("Dismiss sidebar")
+        rail.assertIsDisplayed().assertWidthIsAtLeast(48.dp)
+        // Apply the search without bringing up Gboard. This Back targets the drawer, independently of IME dismissal.
+        ui.onNodeWithContentDescription("Search workspace").performSemanticsAction(SemanticsActions.SetText) {
+            it(androidx.compose.ui.text.AnnotatedString("Terminal"))
+        }
+        ui.onNodeWithContentDescription("Clear search").assertIsDisplayed()
+        androidx.test.espresso.Espresso.pressBack()
+        ui.waitUntil(5_000) { ui.onAllNodesWithContentDescription("Clear search").fetchSemanticsNodes().isEmpty() }
+        rail.assertIsDisplayed()
+        androidx.test.espresso.Espresso.pressBack()
+        ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
+        rail.assertDoesNotExist()
+    }
+
+    @Test fun headerReturnClosesTheWorkspaceKeyboardAndKeepsTheSearch() {
+        lateinit var host: android.view.View
+        ui.setContent {
+            host = LocalView.current
+            ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) }
+        }
+        val search = hasContentDescription("Search workspace")
+        val workspace = ui.onNodeWithContentDescription("Workspace browser")
+        ui.onNodeWithText("Try preview").performClick()
+        ui.waitUntil(10_000) { ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasText("Terminal") and isSelected()).performClick()
+        workspace.assertIsDisplayed().performClick()
+        ui.onNode(search).performClick().performTextReplacement("Terminal")
+        fun keyboardVisible() = ui.runOnUiThread {
+            ViewCompat.getRootWindowInsets(host)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        ui.waitUntil(5_000) { keyboardVisible() }
+        ui.onNodeWithContentDescription("Return to terminal").performClick()
+        workspace.assertIsDisplayed()
+        ui.waitUntil(5_000) { !keyboardVisible() }
+        workspace.performClick()
+        ui.onNode(search).assertTextContains("Terminal")
+    }
+
+    @Test fun workspaceReturnDisappearsWhenTheOriginalPaneCloses() {
+        loadSavedServers()
+        val setState = RexConnection::class.java.getDeclaredMethod("setState", AppState::class.java).apply {
+            isAccessible = true
+        }
+        ui.runOnUiThread {
+            model.activeClient.close()
+            setState.invoke(model.activeClient, state)
+            model.openFocusedPane = true
+        }
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
+        val returnToTerminal = ui.onNodeWithContentDescription("Return to terminal")
+        val currentPane = ui.onNode(hasText("Current pane", substring = true))
+        ui.onNodeWithContentDescription("Workspace browser").performClick()
+        returnToTerminal.assertIsDisplayed()
+        currentPane.assertDoesNotExist()
+
+        val remaining = windows.first().copy(blocks = windows.first().blocks.drop(1))
+        ui.runOnIdle {
+            setState.invoke(model.activeClient, state.copy(selectedBlock = "p2", windows = listOf(remaining, windows[1])))
+        }
+        returnToTerminal.assertDoesNotExist()
+        currentPane.assertIsDisplayed().assertTextContains("Current pane · Pane 2")
+        ui.onNodeWithContentDescription("Workspace browser").assertDoesNotExist()
     }
 
     @Test fun twoFingerSwipeOpensWorkspaceFromTheTerminal() {
@@ -479,7 +611,7 @@ class WorkspaceBrowserTest {
     @Test fun serversHeaderReordersSavedProfilesWithoutSwitching() {
         loadSavedServers()
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
-            ServersSheet(model, androidx.compose.foundation.lazy.rememberLazyListState(), onEditor = {}, onDismiss = {})
+            ServersSheet(model, rememberLazyListState(), onEditor = {}, onDismiss = {})
         } }
         val reorder=ui.onNodeWithText("Reorder")
         ui.onNodeWithContentDescription("Add server").assertIsDisplayed()
@@ -498,26 +630,86 @@ class WorkspaceBrowserTest {
         reorder.assertDoesNotExist()
     }
 
+    @Test fun serverReorderOpensAtTheProfileVisibleInTheServerList() {
+        loadSavedServers((1..40).map { ServerProfile.create("Server $it", "https://server-$it.example", "server-$it") })
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+            ServersSheet(model, rememberLazyListState(initialFirstVisibleItemIndex = 19), onEditor = {}, onDismiss = {})
+        } }
+        ui.onNodeWithContentDescription("Server Server 20").assertIsDisplayed()
+        ui.onNodeWithText("Reorder").performClick()
+        ui.onNodeWithContentDescription("Move Server 20 up").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Move Server 1 down").assertDoesNotExist()
+    }
+
     @Test fun contextMenusReorderFullSiblingListsFromSearch() {
         val other = SessionItem("other","Other session")
+        val source = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Opened from this item")
+        val search = ui.onNodeWithContentDescription("Search workspace")
         show(current={ state.copy(sessions=listOf(session,other)) },
             sessions=targets + SessionTarget(mac,other))
-        ui.onNodeWithContentDescription("Search workspace").performTextReplacement("Build shell")
+        search.performTextReplacement("Build shell")
         ui.onNodeWithContentDescription("Session actions for Work").performClick()
         ui.onNodeWithText("Reorder sessions").performClick()
+        ui.onNode(hasText("Work") and source).assertIsDisplayed()
         ui.onNodeWithContentDescription("Move Other session up").assertIsEnabled()
         ui.onNodeWithText("Done").performClick()
         ui.onNodeWithContentDescription("Tab actions for Tasks").performClick()
         ui.onNodeWithText("Reorder tabs").performClick()
+        ui.onNode(hasText("Tasks") and source).assertIsDisplayed()
         ui.onNodeWithContentDescription("Move Tab 1 down").assertIsEnabled()
         ui.onNodeWithText("Done").performClick()
         ui.onNodeWithContentDescription("Pane actions for Build shell").performClick()
         ui.onNodeWithText("Reorder panes").performClick()
+        val paneRow = ui.onNode(hasText("Build shell") and source).assertIsDisplayed()
+        val done = ui.onNodeWithText("Done")
+        assertTrue(done.getUnclippedBoundsInRoot().top - paneRow.getUnclippedBoundsInRoot().bottom >= 7.5.dp)
         ui.onNodeWithContentDescription("Move Logs down").assertIsEnabled()
         ui.onNodeWithContentDescription("Move Pane 1 down").assertDoesNotExist()
-        ui.onNodeWithText("Done").performClick()
+        done.performClick()
+        search.assertTextContains("Build shell")
         assertNull(opened)
         assertNull(switched)
+    }
+
+    @Test fun arrowMovesKeepTheSameRowVisibleAtTheBottomOfAReorderList() {
+        var ids by mutableStateOf((1..40).map { "Item $it" })
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
+            SiblingOrderSheet("Reorder panes", "Test Mac", ids.map { it to it }, "Item 1",
+                onMove = { id, before ->
+                    ids = requireNotNull(moveTabBefore(ids, id, before))
+                    true
+                }, onDismiss = {})
+        } }
+        val list = ui.onNode(hasScrollToIndexAction())
+        val lastVisible = (1..39).last { number ->
+            val action = ui.onAllNodesWithContentDescription("Move Item $number down")
+            action.fetchSemanticsNodes().isNotEmpty() &&
+                action[0].getUnclippedBoundsInRoot().bottom <= list.getUnclippedBoundsInRoot().bottom
+        }
+        val label = "Item $lastVisible"
+        val down = ui.onNodeWithContentDescription("Move $label down")
+        repeat(3) { offset ->
+            down.assertIsDisplayed().performClick()
+            assertTrue(down.getUnclippedBoundsInRoot().bottom <= list.getUnclippedBoundsInRoot().bottom)
+            ui.runOnIdle { assertEquals(lastVisible + offset, ids.indexOf(label)) }
+        }
+    }
+
+    @Test fun reorderArrowsDistinguishRowsWithTheSameLabel() {
+        var ids by mutableStateOf(listOf("first", "second", "third"))
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
+            SiblingOrderSheet("Reorder tabs", "Test Mac", ids.map { it to "Shell" }, "second",
+                onMove = { id, before ->
+                    ids = requireNotNull(moveTabBefore(ids, id, before))
+                    true
+                }, onDismiss = {})
+        } }
+        ui.onNodeWithContentDescription("Move Shell down, position 1 of 3").assertIsEnabled()
+        ui.onNodeWithContentDescription("Move Shell down, position 2 of 3").performClick()
+        ui.runOnIdle { assertEquals(listOf("first", "third", "second"), ids) }
+        val source = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Opened from this item")
+        ui.onNode(hasParent(source) and hasContentDescription("Move Shell down, position 3 of 3"))
+            .assertIsNotEnabled()
     }
 
     @Test fun draggingAReorderRowMovesOnlyThatSibling() {
@@ -615,6 +807,39 @@ class WorkspaceBrowserTest {
         val strip = ui.onNodeWithContentDescription("Panes in Logs").getUnclippedBoundsInRoot()
         val pane = row("Release log")
         assertEquals((pane.left - strip.left).value, (strip.right - pane.right).value, 1f)
+    }
+
+    @Test fun activeSessionBadgeWrapsBeforeItBreaksTheTitle() {
+        val label = "Concertina"
+        var fontScale by mutableFloatStateOf(1f)
+        var created = false
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                    WorkspaceSession(model, SessionTarget(mac, session.copy(label = label), SessionDetail("", 2, 6)),
+                        current = true, expanded = false, hasBody = false, preview = false,
+                        status = SessionRowStatus(), canCreateTab = true,
+                        onNewTab = { created = true }, onReorder = null, onToggle = {}, onSelect = {},
+                        modifier = Modifier.width(320.dp))
+                }
+            }
+        }
+        val title = ui.onNodeWithText(label, useUnmergedTree = true)
+        val badge = ui.onNodeWithText("Active", useUnmergedTree = true)
+        assertTrue(badge.getUnclippedBoundsInRoot().top < title.getUnclippedBoundsInRoot().bottom)
+
+        ui.runOnIdle { fontScale = 2f }
+        val layouts = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue(badge.getUnclippedBoundsInRoot().top >= title.getUnclippedBoundsInRoot().bottom)
+        val add = ui.onNodeWithContentDescription("New tab in $label")
+        val menu = ui.onNodeWithContentDescription("Session actions for $label")
+        val addBounds = add.getUnclippedBoundsInRoot()
+        assertTrue(addBounds.right - addBounds.left >= 47.9.dp)
+        assertTrue(menu.getUnclippedBoundsInRoot().left >= addBounds.right)
+        add.performClick()
+        assertTrue(created)
     }
 
     @Test fun largeSessionStatusWrapsBelowCountsAndKeepsActionsReachable() {

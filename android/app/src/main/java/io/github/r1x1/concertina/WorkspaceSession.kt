@@ -174,6 +174,8 @@ internal fun Modifier.sessionBodyBorder(
     onToggle: () -> Unit,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
+    sidebar: Boolean = false,
+    drillDown: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
@@ -189,6 +191,7 @@ internal fun Modifier.sessionBodyBorder(
         RoundedCornerShape(SessionCornerRadius)
     }
     val headerBg = when {
+        sidebar -> if (current) colors.surfaceVariant.copy(alpha = 0.4f) else Color.Transparent
         current -> colors.surfaceVariant
         hasBody -> colors.surfaceVariant.copy(alpha = 0.62f)
         else -> colors.surfaceContainer
@@ -201,11 +204,11 @@ internal fun Modifier.sessionBodyBorder(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(headerBg)
             .then(
-                if (hasBody) Modifier.sessionTopCapBorder(borderColor)
-                else Modifier.border(1.dp, borderColor, shape),
+                if (sidebar) Modifier.clip(RoundedCornerShape(8.dp)).background(headerBg)
+                else Modifier.clip(shape).background(headerBg).then(
+                    if (hasBody) Modifier.sessionTopCapBorder(borderColor) else Modifier.border(1.dp, borderColor, shape),
+                ),
             ),
     ) {
         Row(
@@ -217,29 +220,42 @@ internal fun Modifier.sessionBodyBorder(
                     .weight(1f)
                     .clickable(
                         role = Role.Button,
-                        onClickLabel = if (expanded) "Collapse session" else "Expand session",
+                        onClickLabel = when {
+                            drillDown -> "Browse session"
+                            expanded -> "Collapse session"
+                            else -> "Expand session"
+                        },
                         onClick = onToggle,
                     )
                     .semantics {
                         heading()
                         selected = current
-                        val expansion = if (expanded) "expanded" else "collapsed"
-                        stateDescription = if (current) "Current session, $expansion" else expansion
+                        if (drillDown) {
+                            if (current) stateDescription = "Current session"
+                        } else {
+                            val expansion = if (expanded) "expanded" else "collapsed"
+                            stateDescription = if (current) "Current session, $expansion" else expansion
+                        }
                     }
-                    .heightIn(min = 56.dp)
-                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    .heightIn(min = if (sidebar) 48.dp else 56.dp)
+                    .padding(
+                        start = if (sidebar) 16.dp else 12.dp,
+                        end = 4.dp,
+                        top = if (sidebar) 4.dp else 8.dp,
+                        bottom = if (sidebar) 4.dp else 8.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                WorkspaceDisclosure(expanded, if (current) colors.primary else colors.onSurfaceVariant)
+                WorkspaceDisclosure(expanded && !drillDown, if (current) colors.primary else colors.onSurfaceVariant)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             label,
-                            Modifier.weight(1f, fill = false),
                             style = SettingsType.paneTitle.copy(
                                 fontSize = 16.sp,
                                 lineHeight = 21.sp,
@@ -249,7 +265,7 @@ internal fun Modifier.sessionBodyBorder(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (current) {
+                        if (current && !sidebar) {
                             Box(
                                 Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -319,7 +335,7 @@ internal fun Modifier.sessionBodyBorder(
                 }
             }
         }
-        if (hasBody) {
+        if (hasBody && !sidebar) {
             HorizontalDivider(
                 thickness = 1.dp,
                 color = if (current) colors.primary.copy(alpha = 0.22f) else colors.outline.copy(alpha = 0.45f),

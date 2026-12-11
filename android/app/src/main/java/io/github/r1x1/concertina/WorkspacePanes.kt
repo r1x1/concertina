@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -144,7 +145,7 @@ internal fun ColorScheme.raisedMenuBorder() = BorderStroke(1.dp, onSurfaceVarian
 }
 
 /** Only a visible focused tile samples output; avoid rebuilding the grid for every terminal frame. */
-@Composable private fun FocusedPreview(
+@Composable internal fun FocusedPreview(
     client: RexConnection,
     fallback: TerminalScreen?,
     program: ProgramIdentity,
@@ -218,7 +219,33 @@ internal data class WorkspaceStrip(val top: Int, val height: Int, val panes: Lis
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+private data class WorkspacePaneInfo(
+    val program: ProgramIdentity,
+    val title: String,
+    val current: Boolean,
+    val placement: PanePlacement?,
+    val status: PaneTileStatus,
+)
+
+private fun workspacePaneInfo(
+    target: PaneCatalogTarget,
+    window: WindowItem?,
+    state: AppState,
+    selected: String,
+    badges: ActivityBadges,
+    activity: Map<String, ActivityRecord>,
+): WorkspacePaneInfo {
+    val id = target.pane.block
+    val local = window != null
+    val program = (if (local) state.programs[id] else null) ?: target.pane.program
+    val status = if (local) paneTileStatus(state, activity[id], id, badges.panes[id] ?: 0)
+    else PaneTileStatus(target.activity, target.activity?.label.orEmpty(), null, target.activity == ActivityState.WORKING, 0, null)
+    return WorkspacePaneInfo(
+        program, program.paneTitle(target.pane.label, target.pane.title), local && id == selected,
+        window?.layout?.firstOrNull { it.id == id }, status,
+    )
+}
+
 @Composable internal fun WorkspaceTab(
     tab: BrowserTabGroup,
     window: WindowItem?,
@@ -242,14 +269,17 @@ internal data class WorkspaceStrip(val top: Int, val height: Int, val panes: Lis
     onReorderTabs: () -> Unit,
     onReorderPanes: (String) -> Unit,
     isFirst: Boolean = true,
+    sidebar: Boolean = false,
 ) {
-    val initialPane = if (window == null) 0 else tab.panes.indexOfFirst { it.pane.block == selected }.coerceAtLeast(0)
-    val browseList = rememberLazyListState(initialFirstVisibleItemIndex = initialPane)
-    val list = if (query.isBlank()) browseList else key(query) { rememberLazyListState() }
+    val list = if (sidebar) null else {
+        val initialPane = if (window == null) 0 else tab.panes.indexOfFirst { it.pane.block == selected }.coerceAtLeast(0)
+        val browseList = rememberLazyListState(initialFirstVisibleItemIndex = initialPane)
+        if (query.isBlank()) browseList else key(query) { rememberLazyListState() }
+    }
     var headerHeight by remember { mutableIntStateOf(0) }
     var stripHeight by remember { mutableIntStateOf(0) }
     val panesById by rememberUpdatedState(remember(tab.panes) { tab.panes.associateBy { it.pane.block } })
-    LaunchedEffect(list, expanded) {
+    if (list != null) LaunchedEffect(list, expanded) {
         if (!expanded) return@LaunchedEffect
         try {
             snapshotFlow {
@@ -266,9 +296,9 @@ internal data class WorkspaceStrip(val top: Int, val height: Int, val panes: Lis
     var rename by remember { mutableStateOf<TerminalRenameTarget?>(null) }
     var dock by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier.fillMaxWidth().padding(bottom = if (expanded) 12.dp else 0.dp)) {
+    Column(modifier.fillMaxWidth().padding(bottom = if (expanded && !sidebar) 12.dp else 0.dp)) {
         Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }) {
-            if (!isFirst) {
+            if (!isFirst && !sidebar) {
                 HorizontalDivider(
                     Modifier.padding(horizontal = 12.dp),
                     thickness = 0.5.dp,
@@ -279,16 +309,19 @@ internal data class WorkspaceStrip(val top: Int, val height: Int, val panes: Lis
                 Modifier.fillMaxWidth()
                     .clickable(role = Role.Button,
                         onClickLabel = if (expanded) "Collapse tab" else "Expand tab", onClick = onToggle)
-                    .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                    .semantics {
+                        val expansion = if (expanded) "Expanded" else "Collapsed"
+                        stateDescription = if (sidebar && hasActivePane) "Current tab, ${expansion.lowercase()}" else expansion
+                    }
                     .heightIn(min = 48.dp)
-                    .padding(start = 24.dp, end = 12.dp),
+                    .padding(start = if (sidebar) 28.dp else 24.dp, end = if (sidebar) 0.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 WorkspaceDisclosure(expanded, if (hasActivePane) colors.primary else colors.onSurfaceVariant)
                 Text(
                     title,
-                    Modifier.weight(1f, fill = false),
+                    Modifier.weight(1f, fill = sidebar),
                     style = SettingsType.detail.copy(fontWeight = if (hasActivePane) FontWeight.SemiBold else FontWeight.Medium),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -299,30 +332,44 @@ internal data class WorkspaceStrip(val top: Int, val height: Int, val panes: Lis
                         color = colors.onSurfaceVariant)
                 }
                 if (window != null && !preview) {
-                    var menu by remember(ready) { mutableStateOf(false) }
-                    Box {
-                        ChromeButton(ChromeIcon.MORE, "Tab actions for $title", enabled = ready) { menu = true }
-                        RaisedDropdownMenu(menu, { menu = false }) {
-                            MenuAction("Rename tab", ChromeIcon.EDIT) {
-                                menu = false
-                                rename = TerminalRenameTarget(window.id, window.id, true, window.label)
-                            }
-                            if (windows.size > 1) MenuAction("Reorder tabs", ChromeIcon.MOVE) {
-                                menu = false
-                                onReorderTabs()
-                            }
-                            MenuAction("Close tab", ChromeIcon.CLOSE, destructive = true) {
-                                menu = false
-                                onClose(TerminalCloseTarget(state.selectedSession, window.id, title, true, window.blocks.map { it.id }))
-                            }
-                        }
+                    WorkspaceTabActions(window, state.selectedSession, title, ready,
+                        onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose)
+                }
+            }
+            if (expanded && !sidebar) Spacer(Modifier.height(4.dp))
+        }
+        if (!expanded) return@Column
+        if (list == null) {
+            if (tab.panes.isEmpty()) {
+                Text("No panes", Modifier.padding(start = 40.dp, top = 4.dp, bottom = 8.dp),
+                    style = SettingsType.detail, color = colors.onSurfaceVariant)
+            } else {
+                Column(Modifier.fillMaxWidth().semantics { contentDescription = "Panes in $title" }) {
+                    for (target in tab.panes) key(target.pane.block) {
+                        val info = workspacePaneInfo(target, window, state, selected, badges, activity)
+                        val hasActions = window != null && !preview
+                        var menuOpen by remember(ready) { mutableStateOf(false) }
+                        WorkspacePaneRow(
+                            title = info.title,
+                            program = info.program,
+                            status = info.status,
+                            directory = target.pane.directory,
+                            current = info.current,
+                            placement = info.placement,
+                            enabled = window == null || ready || preview,
+                            onOpen = { onOpen(target) },
+                            modifier = Modifier.padding(start = 36.dp),
+                            onLongClick = if (hasActions && ready) ({ menuOpen = true }) else null,
+                            actions = if (window != null && !preview) ({
+                                PaneActions(client, state, window, target, info.title, info.placement, ready,
+                                    menuOpen, { menuOpen = it }, { onReorderPanes(target.pane.block) },
+                                    { rename = it }, { dock = target.pane.block }, onClose)
+                            }) else null,
+                        )
                     }
                 }
             }
-            if (expanded) Spacer(Modifier.height(4.dp))
-        }
-        if (!expanded) return@Column
-        if (tab.panes.isEmpty()) {
+        } else if (tab.panes.isEmpty()) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -352,216 +399,25 @@ internal data class WorkspaceStrip(val top: Int, val height: Int, val panes: Lis
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(tab.panes, key = { it.pane.block }, contentType = { "pane" }) { target ->
-                    val id = target.pane.block
-                    val local = window != null
-                    val frame = if (local) client.paneFrames[id] else catalogThumbnail(target)
-                    val program = if (local) state.programs[id] ?: target.pane.program else target.pane.program
-                    val paneTitle = program.paneTitle(target.pane.label, target.pane.title)
-                    val current = local && id == selected
-                    val placement = window?.layout?.firstOrNull { it.id == id }
-                    val status = if (local) paneTileStatus(state, activity[id], id, badges.panes[id] ?: 0)
-                    else PaneTileStatus(target.activity, target.activity?.label.orEmpty(), null, target.activity == ActivityState.WORKING, 0, null)
-                    val hasActions = window != null && !preview
-                    var menuOpen by remember(ready, id) { mutableStateOf(false) }
-                    val shape = RoundedCornerShape(14.dp)
-                    val statusColor = workspaceStatusColor(status.state, status.terminalProgress)
-                    val alertBorder = status.state == ActivityState.BLOCKED || status.state == ActivityState.ERROR
-                    val borderColor = when {
-                        current -> colors.primary
-                        alertBorder -> statusColor.copy(alpha = 0.65f)
-                        else -> colors.outline.copy(alpha = 0.62f)
-                    }
-                    val headerBg = if (current) colors.primaryContainer.copy(alpha = 0.50f) else colors.surfaceVariant.copy(alpha = 0.62f)
-                    val hasStatus = (status.state != null && status.state != ActivityState.IDLE) || status.busy
-
-                    val directory = target.pane.directory
-                    val caption = when {
-                        placement?.minimized == true -> "Minimized"
-                        program.label.isNotBlank() && !program.label.equals(paneTitle, ignoreCase = true) -> program.label
-                        else -> null
-                    }
-
-                    Column(
-                        Modifier
-                            .width(tileWidth)
-                            .clip(shape)
-                            .background(colors.surface)
-                            .border(if (current) 1.5.dp else 1.dp, borderColor, shape)
-                            .combinedClickable(
-                                enabled = !local || ready || preview,
-                                role = Role.Button,
-                                onClickLabel = "Open $paneTitle",
-                                onLongClickLabel = if (hasActions && ready) "Pane actions" else null,
-                                onLongClick = if (hasActions && ready) { { menuOpen = true } } else null,
-                                onClick = { onOpen(target) },
-                            )
-                            .semantics { this.selected = current },
-                    ) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 40.dp)
-                                .background(headerBg)
-                                .padding(start = 11.dp, end = if (hasActions) 2.dp else 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ProgramIcon(program, Modifier.size(16.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text(
-                                paneTitle,
-                                Modifier.weight(1f),
-                                style = SettingsType.paneTitle.copy(
-                                    fontSize = 14.sp,
-                                    lineHeight = 19.sp,
-                                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                color = colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (placement?.floating == true) {
-                                ChromeSymbol(
-                                    if (placement.minimized) ChromeIcon.MINIMIZE else ChromeIcon.FLOAT,
-                                    Modifier.padding(start = 4.dp).size(14.dp),
-                                    colors.onSurfaceVariant,
-                                )
-                            }
-                            if (status.unread > 0) {
-                                Surface(
-                                    color = colors.errorContainer,
-                                    contentColor = colors.onErrorContainer,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier
-                                        .padding(start = 5.dp)
-                                        .semantics { contentDescription = "$paneTitle has ${status.unread} unread updates" },
-                                ) {
-                                    Text(
-                                        status.unread.coerceAtMost(99).toString(),
-                                        Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                        style = SettingsType.section.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                                    )
-                                }
-                            }
-                            if (window != null && !preview) {
-                                PaneActions(
-                                    client = client,
-                                    state = state,
-                                    window = window,
-                                    target = target,
-                                    title = paneTitle,
-                                    placement = placement,
-                                    ready = ready,
-                                    expanded = menuOpen,
-                                    onExpandedChange = { menuOpen = it },
-                                    onReorder = { onReorderPanes(id) },
-                                    onRename = { rename = it },
-                                    onDock = { dock = id },
-                                    onClose = onClose,
-                                )
-                            }
-                        }
-                        HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.42f))
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(104.dp)
-                                .background(Color(LocalTerminalPalette.current.background)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (current && !client.navigationRequest.pending && (id == state.selectedBlock || preview)) {
-                                FocusedPreview(client, frame, program, sampling)
-                            } else {
-                                Crossfade(
-                                    targetState = frame != null,
-                                    animationSpec = tween(180),
-                                    label = "PaneSnapshotSwap",
-                                ) { hasFrame ->
-                                    if (hasFrame && frame != null) PaneSnapshot(frame)
-                                    else PanePreviewPlaceholder(
-                                        program = program,
-                                        minimized = placement?.minimized == true,
-                                    )
-                                }
-                            }
-                            if (status.progress != null) {
-                                DeterminateHairlineProgress(
-                                    progress = status.progress,
-                                    color = statusColor,
-                                    modifier = Modifier.align(Alignment.BottomCenter),
-                                )
-                            }
-                        }
-                        if (hasStatus || directory.isNotBlank() || caption != null) {
-                            HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.34f))
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 32.dp)
-                                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (hasStatus) {
-                                    CalmStatusDot(color = statusColor, pulsing = status.busy && status.progress == null, size = 6.dp)
-                                    val statusText = status.label.ifBlank {
-                                        if (status.busy) "Working" else status.state?.label.orEmpty()
-                                    }
-                                    Text(
-                                        statusText,
-                                        style = SettingsType.detail.copy(
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp,
-                                            fontWeight = FontWeight.Medium,
-                                        ),
-                                        color = if (alertBorder || status.state == ActivityState.WORKING) statusColor else colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (directory.isNotBlank()) {
-                                        Text(
-                                            "·",
-                                            style = SettingsType.detail.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                                            color = colors.onSurfaceVariant.copy(alpha = 0.6f),
-                                        )
-                                        Text(
-                                            directory,
-                                            Modifier.weight(1f),
-                                            style = SettingsType.detail.copy(
-                                                fontSize = 12.sp,
-                                                lineHeight = 16.sp,
-                                                fontFamily = MonoUi,
-                                            ),
-                                            color = colors.onSurfaceVariant.copy(alpha = 0.85f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                } else if (directory.isNotBlank()) {
-                                    Text(
-                                        directory,
-                                        Modifier.weight(1f),
-                                        style = SettingsType.detail.copy(
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp,
-                                            fontFamily = MonoUi,
-                                        ),
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                } else if (caption != null) {
-                                    Text(
-                                        caption,
-                                        Modifier.weight(1f),
-                                        style = SettingsType.detail.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                                        color = if (current) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.8f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    WorkspacePreviewCard(
+                        target = target,
+                        window = window,
+                        client = client,
+                        state = state,
+                        selected = selected,
+                        ready = ready,
+                        preview = preview,
+                        badges = badges,
+                        activity = activity,
+                        sampling = sampling,
+                        catalogThumbnail = catalogThumbnail,
+                        onOpen = onOpen,
+                        onClose = onClose,
+                        onReorder = { onReorderPanes(target.pane.block) },
+                        onRename = { rename = it },
+                        onDock = { dock = target.pane.block },
+                        modifier = Modifier.width(tileWidth),
+                    )
                 }
             }
         }
@@ -604,7 +460,264 @@ internal data class WorkspaceStrip(val top: Int, val height: Int, val panes: Lis
     }
 }
 
-@Composable private fun PaneActions(
+@Composable internal fun WorkspaceTabActions(
+    window: WindowItem,
+    session: String,
+    title: String,
+    ready: Boolean,
+    onReorder: (() -> Unit)?,
+    onRename: (TerminalRenameTarget) -> Unit,
+    onClose: (TerminalCloseTarget) -> Unit,
+) {
+    var menu by remember(ready, window.id) { mutableStateOf(false) }
+    Box {
+        ChromeButton(ChromeIcon.MORE, "Tab actions for $title", enabled = ready) { menu = true }
+        RaisedDropdownMenu(menu, { menu = false }) {
+            MenuAction("Rename tab", ChromeIcon.EDIT) {
+                menu = false
+                onRename(TerminalRenameTarget(window.id, window.id, true, window.label))
+            }
+            if (onReorder != null) MenuAction("Reorder tabs", ChromeIcon.MOVE) {
+                menu = false
+                onReorder()
+            }
+            MenuAction("Close tab", ChromeIcon.CLOSE, destructive = true) {
+                menu = false
+                onClose(TerminalCloseTarget(session, window.id, title, true, window.blocks.map { it.id }))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable internal fun WorkspacePreviewCard(
+    target: PaneCatalogTarget,
+    window: WindowItem?,
+    client: RexConnection,
+    state: AppState,
+    selected: String,
+    ready: Boolean,
+    preview: Boolean,
+    badges: ActivityBadges,
+    activity: Map<String, ActivityRecord>,
+    sampling: Boolean,
+    catalogThumbnail: (PaneCatalogTarget) -> TerminalScreen?,
+    onOpen: (PaneCatalogTarget) -> Unit,
+    onClose: (TerminalCloseTarget) -> Unit,
+    onReorder: () -> Unit,
+    onRename: (TerminalRenameTarget) -> Unit,
+    onDock: () -> Unit,
+    modifier: Modifier = Modifier,
+    previewHeight: Dp = 104.dp,
+) {
+    val colors = MaterialTheme.colorScheme
+    val id = target.pane.block
+    val local = window != null
+    val frame = if (local) client.paneFrames[id] else catalogThumbnail(target)
+    val (program, paneTitle, current, placement, status) = workspacePaneInfo(target, window, state, selected, badges, activity)
+    val hasActions = window != null && !preview
+    var menuOpen by remember(ready, id) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    val statusColor = workspaceStatusColor(status.state, status.terminalProgress)
+    val alertBorder = status.state == ActivityState.BLOCKED || status.state == ActivityState.ERROR
+    val borderColor = when {
+        current -> colors.primary
+        alertBorder -> statusColor.copy(alpha = 0.65f)
+        else -> colors.outline.copy(alpha = 0.62f)
+    }
+    val headerBg = if (current) colors.primaryContainer.copy(alpha = 0.50f) else colors.surfaceVariant.copy(alpha = 0.62f)
+    val hasStatus = (status.state != null && status.state != ActivityState.IDLE) || status.busy
+
+    val directory = target.pane.directory
+    val caption = when {
+        placement?.minimized == true -> "Minimized"
+        program.label.isNotBlank() && !program.label.equals(paneTitle, ignoreCase = true) -> program.label
+        else -> null
+    }
+
+    Column(
+        modifier
+            .clip(shape)
+            .background(colors.surface)
+            .border(if (current) 1.5.dp else 1.dp, borderColor, shape)
+            .combinedClickable(
+                enabled = !local || ready || preview,
+                role = Role.Button,
+                onClickLabel = "Open $paneTitle",
+                onLongClickLabel = if (hasActions && ready) "Pane actions" else null,
+                onLongClick = if (hasActions && ready) { { menuOpen = true } } else null,
+                onClick = { onOpen(target) },
+            )
+            .semantics { this.selected = current },
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 40.dp)
+                .background(headerBg)
+                .padding(start = 11.dp, end = if (hasActions) 2.dp else 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ProgramIcon(program, Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+            Text(
+                paneTitle,
+                Modifier.weight(1f),
+                style = SettingsType.paneTitle.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (placement?.floating == true) {
+                ChromeSymbol(
+                    if (placement.minimized) ChromeIcon.MINIMIZE else ChromeIcon.FLOAT,
+                    Modifier.padding(start = 4.dp).size(14.dp),
+                    colors.onSurfaceVariant,
+                )
+            }
+            if (status.unread > 0) {
+                Surface(
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .padding(start = 5.dp)
+                        .semantics { contentDescription = "$paneTitle has ${status.unread} unread updates" },
+                ) {
+                    Text(
+                        status.unread.coerceAtMost(99).toString(),
+                        Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        style = SettingsType.section.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    )
+                }
+            }
+            if (window != null && !preview) {
+                PaneActions(
+                    client = client,
+                    state = state,
+                    window = window,
+                    target = target,
+                    title = paneTitle,
+                    placement = placement,
+                    ready = ready,
+                    expanded = menuOpen,
+                    onExpandedChange = { menuOpen = it },
+                    onReorder = onReorder,
+                    onRename = onRename,
+                    onDock = onDock,
+                    onClose = onClose,
+                )
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.42f))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(previewHeight)
+                .background(Color(LocalTerminalPalette.current.background)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (current && !client.navigationRequest.pending && (id == state.selectedBlock || preview)) {
+                FocusedPreview(client, frame, program, sampling)
+            } else {
+                Crossfade(
+                    targetState = frame != null,
+                    animationSpec = tween(180),
+                    label = "PaneSnapshotSwap",
+                ) { hasFrame ->
+                    if (hasFrame && frame != null) PaneSnapshot(frame)
+                    else PanePreviewPlaceholder(
+                        program = program,
+                        minimized = placement?.minimized == true,
+                    )
+                }
+            }
+            if (status.progress != null) {
+                DeterminateHairlineProgress(
+                    progress = status.progress,
+                    color = statusColor,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+        if (hasStatus || directory.isNotBlank() || caption != null) {
+            HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.34f))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 32.dp)
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (hasStatus) {
+                    CalmStatusDot(color = statusColor, pulsing = status.busy && status.progress == null, size = 6.dp)
+                    val statusText = status.label.ifBlank {
+                        if (status.busy) "Working" else status.state?.label.orEmpty()
+                    }
+                    Text(
+                        statusText,
+                        style = SettingsType.detail.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = if (alertBorder || status.state == ActivityState.WORKING) statusColor else colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (directory.isNotBlank()) {
+                        Text(
+                            "·",
+                            style = SettingsType.detail.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                            color = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                        )
+                        Text(
+                            directory,
+                            Modifier.weight(1f),
+                            style = SettingsType.detail.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                fontFamily = MonoUi,
+                            ),
+                            color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else if (directory.isNotBlank()) {
+                    Text(
+                        directory,
+                        Modifier.weight(1f),
+                        style = SettingsType.detail.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = MonoUi,
+                        ),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (caption != null) {
+                    Text(
+                        caption,
+                        Modifier.weight(1f),
+                        style = SettingsType.detail.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                        color = if (current) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable internal fun PaneActions(
     client: RexConnection,
     state: AppState,
     window: WindowItem,

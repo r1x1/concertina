@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -196,10 +197,19 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
         if(client.hasScreen) "reconnecting" else "connecting"
     } else state.phase
     var browserOpen by rememberSaveable {mutableStateOf(!model.openFocusedPane)}
+    var browserReturnTarget by rememberSaveable {mutableStateOf<Pair<String,String>?>(null)}
+    val paneTarget = session to selected
     val noPane = ready && selected.isBlank()
     val disconnected = !preview && !state.connected && !client.hasScreen && !model.hasRequestedConnections
     val browsing = (browserOpen && !model.openFocusedPane) || noPane || disconnected
-    LaunchedEffect(noPane, disconnected) { if (noPane || disconnected) browserOpen = true }
+    val canReturnToPane = browserReturnTarget == paneTarget && block != null && (ready || preview)
+    val sidebarOverPane = browsing && canReturnToPane && model.workspaceView == WorkspaceView.SIDEBAR
+    LaunchedEffect(noPane, disconnected, paneTarget, block?.id, ready) {
+        if (noPane || disconnected) browserOpen = true
+        if (disconnected || browserReturnTarget != paneTarget || (ready && block == null)) {
+            browserReturnTarget = null
+        }
+    }
     val page = pages.value.last()
     val parents = pages.value.dropLast(1)
     var editingServerId by rememberSaveable {mutableStateOf<String?>(null)}
@@ -237,23 +247,34 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
         editingServerId = id
         go(Page.SERVER_EDITOR)
     }
-    fun showBrowser() {
+    fun showBrowser(returnTarget: Pair<String,String>? = null) {
         go(Page.WORKSPACE)
+        browserReturnTarget=returnTarget
         browserOpen=true
+    }
+    fun openWorkspaceFromPane() = showBrowser(paneTarget.takeIf { block != null && (ready || preview) })
+    fun showPane() {
+        browserReturnTarget=null
+        pages.value = listOf(Page.WORKSPACE)
+        browserOpen=false
+    }
+    fun returnToPane() {
+        dismissInput()
+        if (sidebarOverPane) onBrowserQuery("")
+        showPane()
     }
     fun focusPaneTarget(id: String): Boolean {
         if (!preview && !client.focusPane(id)) return false
         if (browsing) dismissInput()
-        pages.value = listOf(Page.WORKSPACE)
-        browserOpen=false
+        if (sidebarOverPane) onBrowserQuery("")
+        showPane()
         return true
     }
     fun openPane(id: String) { focusPaneTarget(id) }
     LaunchedEffect(model.openFocusedPane) {
         if(model.openFocusedPane) {
             dismissInput()
-            browserOpen=false
-            pages.value = listOf(Page.WORKSPACE)
+            showPane()
             model.openFocusedPane=false
         }
     }
@@ -267,7 +288,10 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
         onDispose {model.setVisibleActivityPanes(null)}
     }
     BackHandler(enabled=workspaceVisible && !keyboardShown && (!browsing || browserQuery.isNotEmpty())) {
-        if(browsing) onBrowserQuery("") else showBrowser()
+        when {
+            !browsing -> showBrowser()
+            browserQuery.isNotEmpty() -> onBrowserQuery("")
+        }
     }
     LaunchedEffect(ready,selected,showingPane,terminalView,hasFrame.hasScreen) {
         if(ready && showingPane && terminalView!=null) client.claimActivePane()
@@ -297,12 +321,16 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))
             .imePadding().navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (model.servers.isEmpty() && !preview) {
+                val firstRun = model.servers.isEmpty() && !preview
+                if (firstRun) {
                     EmptyServerContent(onAdd = { openServerEditor(null) }, onPreview = { model.previewServer(model.activeServerId) })
                 } else WorkspaceDrawer(
                     open = browsing,
                     gesturesEnabled = showingPane,
-                    onOpen = ::showBrowser,
+                    onOpen = ::openWorkspaceFromPane,
+                    sidebar = sidebarOverPane,
+                    onDismiss = { if (browserQuery.isNotEmpty()) onBrowserQuery("") else returnToPane() },
+                    onReturn = ::returnToPane,
                     pane = {
                         val visibleBlocks = window?.visiblePanes().orEmpty()
                         val siblings = visibleBlocks.map { it.id }
@@ -337,7 +365,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                             siblings = siblingItems,
                             selectedId = selected,
                             onNewPane = { client.createPane(selected) },
-                            onBrowser = ::showBrowser,
+                            onBrowser = ::openWorkspaceFromPane,
                             onSelectPane = ::openPane,
                             onMenu = { go(Page.ACTIONS) },
                         )
@@ -366,10 +394,13 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                 ) {
                     browserState.SaveableStateProvider("workspaceBrowser") {
                         WorkspaceBrowser(model,client,state,windows,session,selected,sessionLabel,ready,browserQuery,onBrowserQuery,
-                            onPane=::openPane,onOpenCatalog=model::openCatalogPane,onSelectSession=model::selectSessionTarget,
+                            onPane=::openPane,onOpenCatalog={ target ->
+                                model.openCatalogPane(target).also { if (it && sidebarOverPane) onBrowserQuery("") }
+                            },onSelectSession=model::selectSessionTarget,
                             onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
                             onNewSession={server->dismissInput();newSessionServer=server},
-                            onClose={closeTarget=it},visibleToUser=workspaceVisible && browsing)
+                            onClose={closeTarget=it},visibleToUser=workspaceVisible && browsing,
+                            onReturnToTerminal=if(canReturnToPane) ::returnToPane else null)
                     }
                 }
                 CalmActivityHairline(state.creating || nav.pending)
