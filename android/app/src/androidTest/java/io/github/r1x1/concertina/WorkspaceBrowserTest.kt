@@ -501,20 +501,32 @@ class WorkspaceBrowserTest {
         }
     }
 
+    private fun SemanticsNodeInteraction.assertSingleLine() {
+        val layouts = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(layouts)) }
+        val layout = layouts.single()
+        assertEquals(layout.layoutInput.text.text, 1, layout.lineCount)
+        assertFalse(layout.isLineEllipsized(0))
+    }
+
     @Test fun serverContextMenuShowsConnectionDetailsWithoutExpandingTheServer() {
         var editedServer: String? = null
+        val identity = "build.account@example.org"
+        val info = RexServerInfo(
+            version = "1.0.2-preview.2", platform = "windows_amd64", apiRevision = 37,
+            commit = "0123456789", builtAt = "2026-12-07T00:00:00Z",
+        )
         show(
-            current = { state.copy(
-                identity = "Rex user",
-                serverInfo = RexServerInfo(version = "1.0.2", platform = "darwin_arm64", apiRevision = 37),
-            ) },
+            current = { state.copy(identity = identity, serverInfo = info) },
             onEditServer = { editedServer = it },
         )
         val server = ui.onNode(hasText(mac.label) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
         val menu = hasAnyAncestor(isPopup())
         server.performTouchInput { longClick() }
-        for (value in listOf(mac.endpoint, "Connected", "1.0.2", "macOS · ARM64", "37", "Rex user")) {
-            ui.onNode(hasText(value) and menu).assertIsDisplayed()
+        ui.onNode(isPopup()).assertWidthIsAtLeast(280.dp)
+        for (value in listOf(mac.endpoint, "Connected", info.version, info.platformLabel, "37",
+            info.buildLabel, "Connected as", identity)) {
+            ui.onNode(hasText(value) and menu).assertIsDisplayed().assertSingleLine()
         }
         ui.onNode(hasText("Edit server") and menu).performClick()
         ui.runOnIdle { assertEquals(mac.id, editedServer) }
@@ -523,16 +535,36 @@ class WorkspaceBrowserTest {
         ui.onNode(hasText(session.label) and hasClickAction()).assertIsDisplayed()
     }
 
+    @Test fun narrowServerDetailsGiveLongValuesTheirOwnLineAtLargeFontScale() {
+        val identity = "build@example.org"
+        ui.setContent {
+            val density = Density(LocalDensity.current.density, fontScale = 1.5f)
+            CompositionLocalProvider(LocalDensity provides density) {
+                ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                    ServerDetails(RexServerInfo(apiRevision = 37), identity, Modifier.width(240.dp))
+                }
+            }
+        }
+        fun bounds(text: String) = ui.onNodeWithText(text).getUnclippedBoundsInRoot()
+        assertEquals(bounds("API revision").top, bounds("37").top)
+        val label = bounds("Connected as")
+        val account = bounds(identity)
+        assertTrue(account.top >= label.bottom)
+        assertEquals(label.left, account.left)
+        ui.onNodeWithText(identity).assertSingleLine()
+    }
+
     @Test fun offlineServerContextMenuOpensTheEditorAndReturnsToWorkspace() {
-        loadSavedServers()
+        val offline = linux.copy(endpoint = "https://build-node.team.example")
+        loadSavedServers(listOf(mac, offline))
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
-        val server = ui.onNode(hasText(linux.label) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+        val server = ui.onNode(hasText(offline.label) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
         val menu = hasAnyAncestor(isPopup())
         server.performTouchInput { longClick() }
-        ui.onNode(hasText(linux.endpoint) and menu).assertIsDisplayed()
+        ui.onNode(hasText(offline.endpoint) and menu).assertIsDisplayed().assertSingleLine()
         ui.onNode(hasText("Offline") and menu).assertIsDisplayed()
         ui.onNode(hasText("Edit server") and menu).performClick()
-        ui.onNodeWithText("Server URL").assertTextContains(linux.endpoint)
+        ui.onNodeWithText("Server URL").assertTextContains(offline.endpoint)
         ui.onNodeWithContentDescription("Back to workspace").performClick()
         server.assertIsDisplayed()
         ui.runOnIdle {

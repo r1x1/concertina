@@ -23,7 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.PopupPositionProvider
 
-private val bubbleGap=8.dp
+internal val bubbleGap=8.dp
 private val bubbleTail=8.dp
 
 /** One outline keeps the pointer, border and shadow joined without a seam. */

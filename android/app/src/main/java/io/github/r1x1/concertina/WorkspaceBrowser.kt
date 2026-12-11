@@ -645,7 +645,7 @@ internal fun mergeWorkspaceCatalog(
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (onEdit != null) {
             Box(Modifier.align(Alignment.Bottom)) {
-                ContextActionMenu(menuOpen, { menuOpen = false }, menuPress?.anchor) {
+                ContextActionMenu(menuOpen, { menuOpen = false }, menuPress?.anchor, maxWidth = 384.dp) {
                     Column(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),

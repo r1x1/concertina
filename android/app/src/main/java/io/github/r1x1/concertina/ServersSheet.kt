@@ -368,9 +368,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         rows.forEach { (label, value) ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(label, Modifier.weight(1f), style = SettingsType.row, color = colors.onSurfaceVariant)
-                Text(value, Modifier.weight(1.4f), style = SettingsType.row, textAlign = TextAlign.End)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(label, Modifier.padding(end = 12.dp), style = SettingsType.row, color = colors.onSurfaceVariant)
+                Text(value, style = SettingsType.row)
             }
         }
     }

@@ -5,10 +5,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuItem
@@ -28,12 +30,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+
+private val defaultActionMenuWidth = 256.dp
 
 @Composable internal fun ContextMenuPopup(
     onDismissRequest: () -> Unit,
@@ -77,13 +82,21 @@ import androidx.compose.ui.window.PopupProperties
     anchor: Offset? = null,
     focusable: Boolean = true,
     triggerBounds: Rect? = null,
+    maxWidth: Dp = defaultActionMenuWidth,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!expanded) return
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val widthLimit = (windowWidth - bubbleGap * 2).coerceIn(0.dp, maxWidth)
+    val menuWidth = if (widthLimit <= defaultActionMenuWidth) {
+        Modifier.width(widthLimit)
+    } else {
+        Modifier.widthIn(min = defaultActionMenuWidth, max = widthLimit).width(IntrinsicSize.Max)
+    }
     val popup: @Composable () -> Unit = {
         ContextMenuPopup(
             onDismissRequest,
-            Modifier.width(256.dp),
+            menuWidth,
             focusable = focusable,
             triggerBounds = triggerBounds,
             fitAvailableHeight = true,
