@@ -54,42 +54,51 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 }
 
 @Composable internal fun ServersSheet(model: RexModel,scroll: LazyListState,onEditor: (String?)->Unit,onDismiss: ()->Unit) {
-    var reorderStart by rememberSaveable {mutableStateOf<String?>(null)}
+    var reordering by rememberSaveable { mutableStateOf(false) }
+    val order = rememberInlineReorder(scroll, if (reordering) model.servers.map { it.id } else emptyList(), model::moveServer)
+    LaunchedEffect(order != null) { if (order == null) reordering = false }
     val subtitle="${model.connectedCount} of ${model.servers.size} connected"
     val activity=remember(model.activitySources) {model.activitySources.associateBy {it.server.id}}
-    SettingsDrawer("Servers","Close servers",onDismiss,subtitle=subtitle,headerActions={
-        if(model.servers.size>1) TextButton(onClick={
-            val servers=model.servers
-            reorderStart=servers.getOrNull(scroll.firstVisibleItemIndex.coerceAtMost(servers.lastIndex))?.id
-        }) {
-            Text("Reorder",style=SettingsType.row)
+    SettingsDrawer("Servers","Close servers",onDismiss,
+        onBack = if (order != null) ({ reordering = false }) else null,
+        backDescription = "Finish reordering servers",
+        subtitle = if (order != null) "Drag the grips to reorder" else subtitle,
+        headerActions = {
+        if (model.servers.size > 1) TextButton(onClick = { reordering = !reordering }) {
+            Text(if (order == null) "Reorder" else "Done", style = SettingsType.row)
         }
-        ChromeButton(ChromeIcon.ADD,"Add server") {onEditor(null)}
+        if (order == null) ChromeButton(ChromeIcon.ADD,"Add server") {onEditor(null)}
     }) {
-        LazyColumn(Modifier.fillMaxWidth().weight(1f),state=scroll,
+        InlineNotices {
+            MessageNotice("The list changed. Try moving the item again.".takeIf { order?.failed == true }, error = true)
+        }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).inlineReorderGestures(order),state=scroll,
             contentPadding=PaddingValues(bottom=20.dp)) {
             if(model.servers.isEmpty()) item {
                 Text("Add a server to start terminal sessions.",Modifier.padding(16.dp),style=SettingsType.detail,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(model.servers,key={it.id}) {server->
+            val servers = order?.displayOrder(model.servers) { it.id } ?: model.servers
+            items(servers,key={it.id}) {server->
                 val source=activity[server.id]?.takeIf {it.connected}
-                ServerDrawerRow(
-                    server,model.serverStatuses[server.id] ?: ServerStatus(),server.id==model.activeServerId,
-                    unread=source?.items?.any {it.notifiable && it.key !in source.seen}==true,
-                    working=source?.items?.any {it.state==ActivityState.WORKING}==true,
-                    onSelect={onDismiss();model.connectServer(server.id)},
-                    onEdit={onEditor(server.id)},
-                )
+                InlineReorderRow(order, server.id, server.label) {
+                    ServerDrawerRow(
+                        server,model.serverStatuses[server.id] ?: ServerStatus(),server.id==model.activeServerId,
+                        unread=source?.items?.any {it.notifiable && it.key !in source.seen}==true,
+                        working=source?.items?.any {it.state==ActivityState.WORKING}==true,
+                        onSelect={onDismiss();model.connectServer(server.id)},
+                        onEdit={onEditor(server.id)},
+                        reordering = order != null,
+                    )
+                }
             }
         }
-        reorderStart?.let { ServerOrderSheet(model,it) {reorderStart=null} }
     }
 }
 
 @Composable internal fun ServerDrawerRow(
     server: ServerProfile,status: ServerStatus,selected: Boolean,unread: Boolean,working: Boolean,
-    onSelect: ()->Unit,onEdit: ()->Unit,
+    onSelect: ()->Unit,onEdit: ()->Unit,reordering: Boolean = false,
 ) {
     val colors=MaterialTheme.colorScheme
     val failed=status.phase=="error"
@@ -100,7 +109,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     Row(Modifier.fillMaxWidth().background(colors.surface).padding(end=12.dp),
         verticalAlignment=Alignment.CenterVertically) {
         Row(Modifier.weight(1f).heightIn(min=64.dp)
-            .selectable(selected,role=Role.RadioButton,onClick=onSelect)
+            .selectable(selected,enabled = !reordering,role=Role.RadioButton,onClick=onSelect)
             .semantics {
                 contentDescription="Server ${server.label}"
                 stateDescription=accessibilityStatus
@@ -130,7 +139,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 }
             }
         }
-        ChromeButton(ChromeIcon.EDIT,"Edit server ${server.label}",onClick=onEdit)
+        if (!reordering) ChromeButton(ChromeIcon.EDIT,"Edit server ${server.label}",onClick=onEdit)
     }
     HorizontalDivider(Modifier.padding(start=56.dp),color=colors.outlineVariant)
 }

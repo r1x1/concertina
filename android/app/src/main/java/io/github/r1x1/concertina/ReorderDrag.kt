@@ -82,7 +82,9 @@ internal class ReorderDrag(val list: LazyListState) {
         if (target == from) return
         val next = order.toMutableList().apply { add(target, removeAt(from)) }
         val first = list.firstVisibleItemIndex
-        if (order.getOrNull(first) != next.getOrNull(first)) {
+        val firstKey = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }?.key
+        val firstSibling = order.indexOf(firstKey)
+        if (firstSibling >= 0 && order[firstSibling] != next[firstSibling]) {
             // Keep the viewport in place when its first row changes position.
             list.requestScrollToItem(first, list.firstVisibleItemScrollOffset)
         }
@@ -126,6 +128,7 @@ internal class ReorderDrag(val list: LazyListState) {
     ids: List<String>,
     drag: ReorderDrag,
     handleOnly: Boolean = false,
+    handleAtEnd: Boolean = false,
     onHandleTap: ((String) -> Unit)? = null,
     onDrop: (String, String?) -> Unit,
 ): Modifier {
@@ -155,11 +158,12 @@ internal class ReorderDrag(val list: LazyListState) {
         }
     }
     if (ids.size < 2) return this
-    return pointerInput(ids, drag, handleWidth, rtl, haptics, handleOnly) {
+    return pointerInput(ids, drag, handleWidth, rtl, haptics, handleOnly, handleAtEnd) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val fromStart = if (rtl) size.width - down.position.x else down.position.x
-            val onHandle = fromStart >= 0f && fromStart < handleWidth
+            val fromHandleEdge = if (handleAtEnd) size.width - fromStart else fromStart
+            val onHandle = fromHandleEdge >= 0f && fromHandleEdge < handleWidth
             if (handleOnly && !onHandle) return@awaitEachGesture
             val start = if (onHandle) {
                 down

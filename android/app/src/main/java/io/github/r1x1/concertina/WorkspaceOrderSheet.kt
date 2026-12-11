@@ -69,15 +69,6 @@ internal data class WorkspaceOrderParent(
     SiblingOrderSheet(title, context.ifBlank { "Workspace" }, rows, parent.focus, move, onDismiss)
 }
 
-@Composable internal fun ServerOrderSheet(model: RexModel, startAt: String, onDismiss: () -> Unit) {
-    if (model.servers.size < 2) {
-        LaunchedEffect(Unit) { onDismiss() }
-        return
-    }
-    SiblingOrderSheet("Reorder servers", "Workspace", model.servers.map { it.id to it.label },
-        focus = null, onMove = model::moveServer, onDismiss = onDismiss, startAt = startAt)
-}
-
 private data class ArrowMove(val id: String, val previousIndex: Int, val rowHeight: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)

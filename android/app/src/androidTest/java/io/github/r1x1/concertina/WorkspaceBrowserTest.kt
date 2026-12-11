@@ -709,7 +709,13 @@ class WorkspaceBrowserTest {
         val reorder=ui.onNodeWithText("Reorder")
         ui.onNodeWithContentDescription("Add server").assertIsDisplayed()
         reorder.assertIsDisplayed().performClick()
-        ui.onNodeWithContentDescription("Move Ubuntu up").performClick()
+        val ubuntu = ui.onNodeWithContentDescription("Reorder Ubuntu").assertIsDisplayed()
+        val macRow = ui.onNodeWithContentDescription("Reorder Test Mac").assertIsDisplayed()
+        ui.onNodeWithText("Ubuntu").assertIsDisplayed()
+        val distance = with(ui.density) {
+            (macRow.getUnclippedBoundsInRoot().top - ubuntu.getUnclippedBoundsInRoot().top - 4.dp).toPx()
+        }
+        ubuntu.performTouchInput { swipe(center, center.copy(y = center.y + distance)) }
         ui.onNodeWithText("Done").performClick()
         assertTrue(ui.onNodeWithText("Ubuntu").getUnclippedBoundsInRoot().top <
             ui.onNodeWithText("Test Mac").getUnclippedBoundsInRoot().top)
@@ -730,8 +736,9 @@ class WorkspaceBrowserTest {
         } }
         ui.onNodeWithContentDescription("Server Server 20").assertIsDisplayed()
         ui.onNodeWithText("Reorder").performClick()
-        ui.onNodeWithContentDescription("Move Server 20 up").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Move Server 1 down").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Reorder Server 20").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Move up").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Reorder Server 1").assertDoesNotExist()
     }
 
     @Test fun contextMenusReorderFullSiblingListsFromSearch() {
