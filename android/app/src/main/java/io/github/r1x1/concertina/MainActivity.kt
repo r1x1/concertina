@@ -199,7 +199,6 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     val noPane = ready && selected.isBlank()
     val disconnected = !preview && !state.connected && !client.hasScreen && !model.hasRequestedConnections
     val browsing = (browserOpen && !model.openFocusedPane) || noPane || disconnected
-    val workspaceMotion = Modifier.navigateSurface(if (browsing) 0 else 1)
     LaunchedEffect(noPane, disconnected) { if (noPane || disconnected) browserOpen = true }
     val page = pages.value.last()
     val parents = pages.value.dropLast(1)
@@ -298,20 +297,13 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))
             .imePadding().navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                when {
-                    model.servers.isEmpty() && !preview -> {
-                        EmptyServerContent(onAdd = { openServerEditor(null) }, onPreview = { model.previewServer(model.activeServerId) })
-                    }
-                    browsing -> Column(workspaceMotion) {
-                        browserState.SaveableStateProvider("workspaceBrowser") {
-                            WorkspaceBrowser(model,client,state,windows,session,selected,sessionLabel,ready,browserQuery,onBrowserQuery,
-                                onPane=::openPane,onOpenCatalog=model::openCatalogPane,onSelectSession=model::selectSessionTarget,
-                                onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
-                                onNewSession={server->dismissInput();newSessionServer=server},
-                                onClose={closeTarget=it},visibleToUser=workspaceVisible)
-                        }
-                    }
-                    else -> Column(workspaceMotion) {
+                if (model.servers.isEmpty() && !preview) {
+                    EmptyServerContent(onAdd = { openServerEditor(null) }, onPreview = { model.previewServer(model.activeServerId) })
+                } else WorkspaceDrawer(
+                    open = browsing,
+                    gesturesEnabled = showingPane,
+                    onOpen = ::showBrowser,
+                    pane = {
                         val visibleBlocks = window?.visiblePanes().orEmpty()
                         val siblings = visibleBlocks.map { it.id }
                         val swipeTabs = remember(windows, state.programs, state.titles) {
@@ -370,6 +362,14 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                             model, client, state, controlled, ready, keyboardShown,
                             ::keyboard, ::pasteClipboard,
                         )
+                    },
+                ) {
+                    browserState.SaveableStateProvider("workspaceBrowser") {
+                        WorkspaceBrowser(model,client,state,windows,session,selected,sessionLabel,ready,browserQuery,onBrowserQuery,
+                            onPane=::openPane,onOpenCatalog=model::openCatalogPane,onSelectSession=model::selectSessionTarget,
+                            onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
+                            onNewSession={server->dismissInput();newSessionServer=server},
+                            onClose={closeTarget=it},visibleToUser=workspaceVisible && browsing)
                     }
                 }
                 CalmActivityHairline(state.creating || nav.pending)

@@ -259,6 +259,27 @@ class WorkspaceBrowserTest {
         ui.onNode(search).assertTextContains("Terminal")
     }
 
+    @Test fun twoFingerSwipeOpensWorkspaceFromTheTerminal() {
+        ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+        ui.onNodeWithText("Try preview").performClick()
+        val selected = hasText("Terminal") and isSelected()
+        ui.waitUntil(10_000) { ui.onAllNodes(selected).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(selected).performClick()
+        ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
+        ui.onRoot().performTouchInput {
+            down(0, percentOffset(.20f, .45f))
+            down(1, percentOffset(.20f, .55f))
+            updatePointerTo(0, percentOffset(.65f, .45f))
+            updatePointerTo(1, percentOffset(.65f, .55f))
+            move()
+            up(0)
+            up(1)
+        }
+        ui.onNodeWithContentDescription("Workspace menu").assertIsDisplayed()
+        ui.onNode(selected).assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
+    }
+
     @Test fun preferencesNoticesDismissWithoutLeavingPreferences() {
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
