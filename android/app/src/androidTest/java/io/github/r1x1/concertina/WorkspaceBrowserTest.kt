@@ -401,16 +401,33 @@ class WorkspaceBrowserTest {
         ui.onRoot().performTouchInput {
             down(0, percentOffset(.20f, .45f))
             down(1, percentOffset(.20f, .55f))
-            updatePointerTo(0, percentOffset(.65f, .45f))
-            updatePointerTo(1, percentOffset(.65f, .55f))
+            val pull = androidx.compose.ui.geometry.Offset(96.dp.toPx(), 0f)
+            updatePointerBy(0, pull)
+            updatePointerBy(1, pull)
             move()
         }
-        ui.onNodeWithContentDescription("Workspace menu").assertExists()
-        ui.onNode(isDialog()).assertDoesNotExist()
+        val menu = ui.onNodeWithContentDescription("Workspace menu")
+        val held = menu.fetchSemanticsNode()
+        val start = held.positionInRoot
+        ui.mainClock.autoAdvance = false
         ui.onRoot().performTouchInput {
             up(0)
             up(1)
         }
+        var previousX = start.x
+        var sawIntermediateFrame = false
+        repeat(NavigationMillis / 16 + 4) {
+            ui.mainClock.advanceTimeByFrame()
+            val frame = menu.fetchSemanticsNode()
+            assertEquals("Release replaced the drawer", held.id, frame.id)
+            assertEquals(start.y, frame.positionInRoot.y, 1f)
+            val x = frame.positionInRoot.x
+            assertTrue("Drawer moved backwards", x >= previousX - 1f)
+            if (previousX > start.x + 1f && x > previousX + 1f) sawIntermediateFrame = true
+            previousX = x
+        }
+        assertTrue("Drawer should slide through intermediate positions", sawIntermediateFrame)
+        ui.mainClock.autoAdvance = true
         val dismiss = ui.onNodeWithContentDescription("Dismiss sidebar")
         dismiss.assertIsDisplayed().assertWidthIsAtLeast(48.dp)
         ui.onNode(selected).assertIsDisplayed().performClick()

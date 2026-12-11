@@ -1,8 +1,9 @@
 package io.github.r1x1.concertina
 
-import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,21 +14,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** Observe the first touch without taking it from the terminal. Claim the stream when the second finger lands. */
@@ -80,92 +80,54 @@ private fun Modifier.workspaceSwipe(
     }
 }
 
-private class SidebarPull {
-    var released by mutableStateOf(false)
-}
-
 @Composable internal fun WorkspaceDrawer(
     open: Boolean,
     gesturesEnabled: Boolean,
     onOpen: () -> Unit,
     sidebar: Boolean = false,
-    onDismiss: () -> Unit = {},
-    onReturn: () -> Unit = onDismiss,
+    onReturn: () -> Unit = {},
     pane: @Composable ColumnScope.() -> Unit,
     workspace: @Composable (sidebar: Boolean) -> Unit,
 ) {
-    val progress = remember { mutableFloatStateOf(if (open) 1f else 0f) }
-    var pull by remember { mutableStateOf<SidebarPull?>(null) }
+    val progress = remember { Animatable(if (open) 1f else 0f) }
+    val scope = rememberCoroutineScope()
+    val openWorkspace by rememberUpdatedState(onOpen)
     var lastSidebar by remember { mutableStateOf(sidebar) }
     if (open) SideEffect { lastSidebar = sidebar }
-    val compact = if (open) sidebar else pull != null || lastSidebar
-    val openWorkspace by rememberUpdatedState(onOpen)
-    LaunchedEffect(open, pull, pull?.released) {
-        val settlingPull = pull
-        if (settlingPull?.released == false) return@LaunchedEffect
-        val target = if (open) 1f else 0f
-        if (progress.floatValue != target) {
-            animate(progress.floatValue, target, animationSpec = tween(NavigationMillis)) { value, _ ->
-                if (pull === settlingPull) progress.floatValue = value
-            }
-        }
-        if (pull === settlingPull) pull = null
+    val compact = if (open) sidebar else lastSidebar
+    LaunchedEffect(open) {
+        progress.animateTo(if (open) 1f else 0f, tween(NavigationMillis))
     }
-    val visible by remember { derivedStateOf { progress.floatValue > 0f } }
-    val fullyOpen by remember { derivedStateOf { progress.floatValue >= 1f } }
+    val visible by remember { derivedStateOf { progress.value > 0f } }
+    val fullyOpen by remember { derivedStateOf { progress.value >= 1f } }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+        val sidebarWidth = (maxWidth - 48.dp).coerceIn(1.dp, 360.dp)
         if (!open || !fullyOpen || compact) {
-            val width = with(LocalDensity.current) { sidebarWidth(maxWidth).toPx() }
-            val gesture = if (!open && gesturesEnabled) Modifier.workspaceSwipe(width, onDrag = {
-                if (pull?.released != false) pull = SidebarPull()
-                progress.floatValue = it
-            }, onFinish = { commit ->
-                pull?.released = true
-                if (commit) openWorkspace()
-            }) else Modifier
-            Column(Modifier.fillMaxSize().then(gesture), content = pane)
+            val width = with(LocalDensity.current) { sidebarWidth.toPx() }
+            val input = when {
+                open && compact -> Modifier.clearAndSetSemantics {}
+                    .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+                !open && gesturesEnabled -> Modifier.workspaceSwipe(width, onDrag = { fraction ->
+                    lastSidebar = true
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) { progress.snapTo(fraction) }
+                }, onFinish = { commit ->
+                    if (commit) openWorkspace() else scope.launch { progress.animateTo(0f, tween(NavigationMillis)) }
+                })
+                else -> Modifier
+            }
+            Column(Modifier.fillMaxSize().then(input), content = pane)
         }
         if (open || visible) {
-            // Opening a dialog during the pull would interrupt the terminal window's touch stream.
-            if (compact && (open || pull == null)) {
-                Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
-                    usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
-                )) {
-                    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-                    val immersive = LocalImmersiveStatusBar.current
-                    LaunchedEffect(window, immersive) {
-                        window?.applyImmersiveStatusBar(immersive)
-                        window?.setWindowAnimations(0)
-                        window?.setDimAmount(0f)
-                    }
-                    DrawerPanel(progress, sidebar = true, onReturn = onReturn) {
-                        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).imePadding().navigationBarsPadding()) {
-                            workspace(true)
-                        }
-                    }
-                }
-            } else {
-                DrawerPanel(progress, sidebar = compact, onReturn = onReturn) { workspace(compact) }
+            val panelWidth = if (compact) sidebarWidth else maxWidth
+            Row(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = 0.42f * progress.value)) },
+                horizontalArrangement = Arrangement.Absolute.Left) {
+                Surface(Modifier.width(panelWidth).fillMaxHeight().graphicsLayer {
+                    translationX = (progress.value - 1f) * size.width
+                }, color = MaterialTheme.colorScheme.background) { workspace(compact) }
+                if (compact) Spacer(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "Dismiss sidebar" }
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                        role = Role.Button, onClickLabel = "Dismiss sidebar", onClick = onReturn))
             }
-        }
-    }
-}
-
-private fun sidebarWidth(available: Dp) = (available - 48.dp).coerceIn(1.dp, 360.dp)
-
-@Composable private fun DrawerPanel(progress: State<Float>, sidebar: Boolean, onReturn: () -> Unit, content: @Composable () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().drawBehind {
-        drawRect(Color.Black.copy(alpha = 0.42f * progress.value))
-    }) {
-        val width = if (sidebar) sidebarWidth(maxWidth) else maxWidth
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Absolute.Left) {
-            Surface(Modifier.width(width).fillMaxHeight().graphicsLayer {
-                translationX = (progress.value - 1f) * size.width
-            }, color = MaterialTheme.colorScheme.background) { content() }
-            if (sidebar) Spacer(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "Dismiss sidebar" }
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
-                    role = Role.Button, onClickLabel = "Dismiss sidebar", onClick = onReturn))
         }
     }
 }

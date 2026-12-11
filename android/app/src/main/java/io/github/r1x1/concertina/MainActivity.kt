@@ -294,10 +294,11 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
             WatchedPanes(model.activeServerId,model.activeServer.endpoint,session,selected,setOf(selected)) else null)
         onDispose {model.setVisibleActivityPanes(null)}
     }
-    BackHandler(enabled=workspaceVisible && !keyboardShown && (!browsing || browserQuery.isNotEmpty())) {
+    BackHandler(enabled=workspaceVisible && !keyboardShown && (!browsing || browserQuery.isNotEmpty() || sidebarOverPane)) {
         when {
             !browsing -> showBrowser()
             browserQuery.isNotEmpty() -> onBrowserQuery("")
+            sidebarOverPane -> returnToPane()
         }
     }
     LaunchedEffect(ready,selected,showingPane,terminalView,hasFrame.hasScreen) {
@@ -336,7 +337,6 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                     gesturesEnabled = showingPane,
                     onOpen = { showBrowser(paneTarget, fromSwipe = true) },
                     sidebar = sidebarOverPane,
-                    onDismiss = { if (browserQuery.isNotEmpty()) onBrowserQuery("") else returnToPane() },
                     onReturn = ::returnToPane,
                     pane = {
                         val visibleBlocks = window?.visiblePanes().orEmpty()
