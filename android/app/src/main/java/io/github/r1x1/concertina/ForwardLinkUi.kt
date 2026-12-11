@@ -2,12 +2,7 @@ package io.github.r1x1.concertina
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,14 +10,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable internal fun ForwardLinkUi(modifier: Modifier=Modifier) {
     val context=LocalContext.current
     PortForwards.approval?.let { item ->
         AlertDialog(onDismissRequest=PortForwards::cancelApproval,
-            title={Text("Open phone port${item.localPort.takeIf {it>0}?.let {" $it"}.orEmpty()}?")},
+            title={Text("Open phone port${item.localPort.takeIf {it>0}?.let {" $it"}.orEmpty()}?", style = SettingsType.title)},
             text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text("Forward to ${item.target} on ${item.server}.")
                 Text("Only apps on this phone can reach the listener. The remote service still controls authentication.",
@@ -32,40 +26,70 @@ import androidx.compose.ui.unit.dp
             dismissButton={TextButton(onClick=PortForwards::cancelApproval) {Text("Cancel")}})
     }
     val message=PortForwards.linkNotice
-    if (message != null) FloatingNotice(message,
+    if (message != null) FloatingNotice(
+        message,
         timeout = if (message.url.isBlank() && message.error.isBlank()) null else 10_000L,
-        onDismiss = PortForwards::dismissLinkNotice) {
-        val current = PortForwards.linkNotice?.id == message.id
-        val ready=message.url.isNotBlank() && message.error.isBlank()
-        val record=PortForwards.items.firstOrNull {it.id==message.id}
-        val ink=MaterialTheme.colorScheme.onSurface
-        val label=when {
-            message.error.isNotBlank()->"Forwarding failed"
-            ready->"Forwarding ${record?.target ?: message.url.substringAfter("://").substringBefore('/')}"
-            PortForwards.conflict?.id==message.id->"Choose a phone port"
-            else->"Starting forward…"
+        onDismiss = { if (PortForwards.linkNotice == message) PortForwards.dismissLinkNotice() },
+    ) {
+        val current = PortForwards.linkNotice == message
+        val failed = message.error.isNotBlank()
+        val ready = message.url.isNotBlank() && !failed
+        val choosingPort = PortForwards.conflict?.id == message.id
+        val record = PortForwards.items.firstOrNull { it.id == message.id }
+        val endpoint = record?.target ?: message.url.substringAfter("://").substringBefore('/')
+        val colors = MaterialTheme.colorScheme
+        val label = when {
+            failed -> "Forwarding failed"
+            ready -> "Forwarding"
+            choosingPort -> "Choose a phone port"
+            else -> "Starting forward…"
         }
-        Box(modifier.widthIn(max=320.dp).semantics { contentDescription="Port forwarding" }) {
-            Column {
-                Row(Modifier.padding(start=8.dp,end=2.dp).heightIn(min=32.dp),
-                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    if(!ready && message.error.isBlank() && PortForwards.conflict==null)
-                        OperationSpinner(size = 14.dp, indeterminateSemantics = true)
-                    else ChromeSymbol(ChromeIcon.RIGHT,Modifier.size(14.dp),color=MaterialTheme.colorScheme.primary)
-                    Text(label,Modifier.weight(1f,fill=false).clip(RoundedCornerShape(4.dp))
-                        .clickable(enabled=current && ready,role=Role.Button,onClick={PortForwards.openBrowser(context,message.url)})
-                        .semantics {contentDescription=if(ready) "Open forwarded link" else "Forwarding status"},
-                        style=UploadPillText,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    if(ready) IconButton(enabled=current,onClick={
-                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Forwarded link",message.url))
-                    },modifier=Modifier.size(32.dp).semantics {contentDescription="Copy forwarded link"}) {
-                        ChromeSymbol(ChromeIcon.COPY,Modifier.size(13.dp),color=MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(enabled=current,onClick={PortForwards.dismissLinkNotice()},modifier=Modifier.size(32.dp).semantics {contentDescription="Dismiss forwarding notice"}) {
-                        ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(13.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
+        val fullWidth = LocalNoticeFillsWidth.current
+        val width = if (fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp)
+        Column(
+            modifier.then(width).semantics { contentDescription = "Port forwarding" }
+                .floatingTransferPadding(fullWidth),
+        ) {
+            Row(modifier = if (fullWidth) Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp) else Modifier,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.width(18.dp).padding(top = 3.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        failed -> ChromeSymbol(ChromeIcon.UNPLUG, Modifier.size(16.dp), color = colors.error)
+                        ready || choosingPort -> ChromeSymbol(ChromeIcon.FORWARD, Modifier.size(16.dp), color = colors.primary)
+                        else -> OperationSpinner(size = 14.dp, indeterminateSemantics = true)
                     }
                 }
-                if(message.error.isNotBlank()) Text(message.error,Modifier.padding(start=8.dp,end=8.dp,bottom=8.dp),style=SettingsType.detail,color=ink.copy(alpha=.75f))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(label, style = SettingsType.paneTitle, color = if (failed) colors.error else colors.onSurface)
+                    if (endpoint.isNotBlank()) {
+                        Text(endpoint, style = SettingsType.detail.copy(fontFamily = MonoUi), color = colors.onSurfaceVariant)
+                    }
+                    if (failed) {
+                        Text(message.error, style = SettingsType.detail, color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+            FlowRow(Modifier.align(Alignment.End).inlineTransferActions(fullWidth), horizontalArrangement = Arrangement.End) {
+                if (ready) {
+                    TextButton(
+                        enabled = current,
+                        onClick = { PortForwards.openBrowser(context, message.url) },
+                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open forwarded link" },
+                    ) { Text("Open") }
+                    TextButton(
+                        enabled = current,
+                        onClick = {
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("Forwarded link", message.url))
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Copy forwarded link" },
+                    ) { Text("Copy") }
+                }
+                TextButton(
+                    enabled = current,
+                    onClick = { PortForwards.dismissLinkNotice() },
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Dismiss forwarding notice" },
+                ) { Text("Dismiss") }
             }
         }
     }

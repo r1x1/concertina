@@ -146,7 +146,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
     }
     if (prompt != null) {
         val target=prompt
-        AlertDialog(onDismissRequest={downloads.prompt=null},title={Text("Download file?")},
+        AlertDialog(onDismissRequest={downloads.prompt=null},title={Text("Download file?", style = SettingsType.title)},
             text={
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text("Save ${target.name} from ${target.server.label}?")

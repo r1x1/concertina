@@ -8,9 +8,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -77,20 +80,42 @@ private val LocalSettingsRoute = staticCompositionLocalOf<SettingsRoute?> { null
     }
     Surface(Modifier.fillMaxSize(),color=background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=8.dp),
-                verticalAlignment=Alignment.CenterVertically) {
-                ChromeButton(if (nested || route.backDescription != null) ChromeIcon.LEFT else ChromeIcon.CLOSE,
-                    description,enabled=dismissEnabled,onClick=navigateBack)
-                Column(Modifier.weight(1f).padding(horizontal=8.dp),verticalArrangement=Arrangement.Center) {
-                    Text(title,style=SettingsType.title.copy(fontWeight=FontWeight.Medium),maxLines=1,
-                        overflow=TextOverflow.Ellipsis)
-                    subtitle?.let {Text(it,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines=1,overflow=TextOverflow.Ellipsis)}
+            Layout(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp),
+                content = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ChromeButton(if (nested || route.backDescription != null) ChromeIcon.LEFT else ChromeIcon.CLOSE,
+                            description, enabled = dismissEnabled, onClick = navigateBack)
+                        Column(Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center) {
+                            Text(title, style = SettingsType.title.copy(fontWeight = FontWeight.Medium))
+                            subtitle?.let { Text(it, style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                    Row(content = headerActions)
+                },
+            ) { (heading, actions), constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val buttons = actions.measure(loose)
+                val beside = constraints.maxWidth - buttons.width
+                // Keep complete words beside the action. Give the title a full row if they cannot fit.
+                val stacked = buttons.width > 0 && heading.minIntrinsicWidth(Constraints.Infinity) > beside
+                val titleRow = heading.measure(loose.copy(maxWidth = if (stacked) constraints.maxWidth else beside))
+                val bottomPadding = if (stacked) 4.dp.roundToPx() else 0
+                val height = constraints.constrainHeight(if (stacked) titleRow.height + buttons.height + bottomPadding
+                    else maxOf(titleRow.height, buttons.height))
+                layout(constraints.maxWidth, height) {
+                    titleRow.placeRelative(0, if (stacked) 0 else (height - titleRow.height) / 2)
+                    buttons.placeRelative(constraints.maxWidth - buttons.width,
+                        if (stacked) height - buttons.height - bottomPadding else (height - buttons.height) / 2)
                 }
-                headerActions()
             }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-            Column(Modifier.fillMaxWidth().weight(1f).navigateSurface(route.depth + depth, route.window.motion),content=content)
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val noticeLimit = maxHeight * .4f
+                Column(Modifier.fillMaxSize().navigateSurface(route.depth + depth, route.window.motion), content = content)
+                ContentNoticeHost(Modifier.align(Alignment.BottomCenter).heightIn(max = noticeLimit))
+            }
         }
     }
 }

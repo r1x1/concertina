@@ -1,12 +1,22 @@
 package io.github.r1x1.concertina
 
+import android.content.ClipboardManager
+import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -46,22 +56,101 @@ class ForwardNoticeUiTest {
         }
     }
 
-    @Test fun readyNoticeKeepsActionsCompactAndDismisses() {
+    @Test fun readyNoticeOpensAndCopiesTheLinkAndDismissKeepsTheForwardRunning() {
         val original=PortForwards.linkNotice
+        val forward=PortForward("preview","Shipyard","127.0.0.1",4321,"active",localPort=4321)
+        val url="http://127.0.0.1:4321/status"
+        val launches=mutableListOf<Intent>()
+        val clipboard=InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(ClipboardManager::class.java)
+        var originalClip: android.content.ClipData? = null
+        var copied = false
         try {
-            ui.runOnIdle {PortForwards.linkNotice=ForwardLinkNotice("preview","Shipyard · 4321 → 4321","http://127.0.0.1:4321/")}
-            ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {Surface(Modifier.fillMaxSize()) {Box(Modifier.fillMaxSize()) {ForwardLinkUi(Modifier.align(Alignment.BottomEnd))}}}}
-            ui.onNodeWithContentDescription("Open forwarded link").assertIsDisplayed()
-            ui.onNodeWithContentDescription("Copy forwarded link").assertIsDisplayed()
-            val bounds=ui.onNodeWithContentDescription("Open forwarded link").getUnclippedBoundsInRoot()
-            val open=ui.onNodeWithContentDescription("Copy forwarded link").getUnclippedBoundsInRoot()
-            assertTrue("Notice fits in two compact rows",open.bottom.value-bounds.top.value<72f)
+            ui.runOnIdle {
+                PortForwards.items.add(forward)
+                PortForwards.linkNotice=ForwardLinkNotice(forward.id,"Shipyard · 4321 → 4321",url)
+            }
+            ui.setContent {
+                val parent=LocalContext.current
+                val context=remember(parent) {
+                    object : ContextWrapper(parent) {
+                        override fun startActivity(intent: Intent) { launches+=intent }
+                    }
+                }
+                CompositionLocalProvider(LocalContext provides context) {
+                    ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
+                        Surface(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize()) { ForwardLinkUi(Modifier.align(Alignment.BottomEnd)) }
+                        }
+                    }
+                }
+            }
+            ui.onNodeWithText(forward.target).assertIsDisplayed()
+            val actions=listOf("Open forwarded link","Copy forwarded link","Dismiss forwarding notice")
+                .map { ui.onNodeWithContentDescription(it).assertIsDisplayed().assertHasClickAction() }
+            val bounds=actions.map { it.getUnclippedBoundsInRoot() }
+            assertTrue(bounds.all { it.bottom-it.top >= 47.5.dp })
+            assertTrue(bounds.zipWithNext().all { (left,right) -> left.right<=right.left })
+            actions[0].performClick()
+            ui.runOnIdle {
+                assertEquals(url, launches.single().dataString)
+                originalClip=clipboard.primaryClip
+            }
+            actions[1].performClick()
+            copied=true
+            ui.runOnIdle { assertEquals(url, clipboard.primaryClip?.getItemAt(0)?.text?.toString()) }
             ui.waitForIdle()
             val instrumentation=InstrumentationRegistry.getInstrumentation()
             Thread.sleep(300)
             File(instrumentation.targetContext.cacheDir,"forward-notice.png").outputStream().use {instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG,100,it)}
-            ui.onNodeWithContentDescription("Dismiss forwarding notice").performClick()
-            ui.runOnIdle {assertNull(PortForwards.linkNotice)}
-        } finally {ui.runOnIdle {PortForwards.linkNotice=original}}
+            actions[2].performClick()
+            ui.runOnIdle {
+                assertNull(PortForwards.linkNotice)
+                assertTrue(PortForwards.items.single { it.id==forward.id }.running)
+            }
+        } finally {
+            ui.runOnIdle {
+                PortForwards.linkNotice=original
+                PortForwards.items.removeAll { it.id==forward.id }
+                if (copied) {
+                    val clip=originalClip
+                    if (clip==null) clipboard.clearPrimaryClip() else clipboard.setPrimaryClip(clip)
+                }
+            }
+        }
+    }
+
+    @Test fun failureWrapsAtLargeTextAndKeepsDismissAtTheTrailingEdge() {
+        val original=PortForwards.linkNotice
+        val error="Could not reach the remote service. Check that it is running on the server before opening the forwarded link."
+        val layout=mutableListOf<TextLayoutResult>()
+        try {
+            ui.runOnIdle { PortForwards.linkNotice=ForwardLinkNotice("unreachable","Shipyard",error=error) }
+            ui.setContent {
+                val density=LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, fontScale=2f),
+                    LocalNoticeFillsWidth provides true,
+                ) {
+                    MaterialTheme { Box(Modifier.widthIn(max=326.dp)) { ForwardLinkUi() } }
+                }
+            }
+            val title=ui.onNodeWithText("Forwarding failed").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val message=ui.onNodeWithText(error).assertIsDisplayed()
+            val messageBounds=message.getUnclippedBoundsInRoot()
+            message.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            assertTrue(layout.single().lineCount>1)
+            assertFalse(layout.single().hasVisualOverflow)
+            assertEquals(title.left.value,messageBounds.left.value,.6f)
+            ui.onNodeWithContentDescription("Open forwarded link").assertDoesNotExist()
+            ui.onNodeWithContentDescription("Copy forwarded link").assertDoesNotExist()
+            val card=ui.onNodeWithContentDescription("Port forwarding").getUnclippedBoundsInRoot()
+            val dismiss=ui.onNodeWithText("Dismiss").assertIsDisplayed().assertHasClickAction().getUnclippedBoundsInRoot()
+            assertTrue(dismiss.top>=messageBounds.bottom)
+            assertEquals(2f,(card.right-dismiss.right).value,.6f)
+            assertEquals(0f,(card.bottom-dismiss.bottom).value,.6f)
+            assertTrue(dismiss.bottom-dismiss.top>=47.5.dp)
+        } finally {
+            ui.runOnIdle { PortForwards.linkNotice=original }
+        }
     }
 }
