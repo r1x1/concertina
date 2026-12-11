@@ -13,7 +13,7 @@ tasks:
     cmds: ['{{.GRADLE}} :app:assembleDebug']
   review:ui:
     desc: Serve the portrait UI review dashboard on port 8090
-    cmds: ['{{.PY}} -m http.server 8090 --directory docs/ui-review']
+    cmds: ['{{.PY}} scripts/ui_review.py --bind 0.0.0.0']
   test:
     desc: Run release task, Go, Rust/JNI and Android tests
     cmds:
@@ -21,6 +21,9 @@ tasks:
       - task: test:go
       - task: test:native
       - task: test:android
+  test:review:
+    desc: Check portrait dashboard dates, tab navigation and saved feedback
+    cmds: [mise exec -- uv run scripts/test_ui_review_times.py]
   test:release:
     desc: Check release task behavior without building or uploading an APK
     cmds: ['{{.PY}} scripts/test_release_task.py']
