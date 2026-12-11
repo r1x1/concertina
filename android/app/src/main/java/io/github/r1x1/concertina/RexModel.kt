@@ -127,7 +127,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var keepScreenAwake by mutableStateOf(runCatching {KeepScreenAwake.valueOf(preferences.getString("keep_screen_awake","SYSTEM")!!)}.getOrDefault(KeepScreenAwake.SYSTEM))
         private set
     internal fun changeKeepScreenAwake(value: KeepScreenAwake) {keepScreenAwake=value;preferences.edit {putString("keep_screen_awake",value.name)}}
-    internal var immersiveStatusBar by mutableStateOf(preferences.getBoolean("immersive_status_bar",true))
+    internal var immersiveStatusBar by mutableStateOf(preferences.getBoolean("immersive_status_bar",false))
         private set
     internal fun changeImmersiveStatusBar(value: Boolean) {
         immersiveStatusBar=value
