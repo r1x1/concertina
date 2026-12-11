@@ -1,6 +1,0 @@
-{
-  "source": "https://github.com/r1x1/all-my-circuits/tree/bd74f95e33a29f25d7d015f9444f9af4cc0f0bef/palettes",
-  "themes": 9,
-  "files": "selene-graphite.toml, selene-folio.toml, selene-pumice.toml, selene-sakura.toml, selene-tide.toml, selene-bloom.toml, selene-solstice.toml, selene-harvest.toml, selene-frost.toml",
-  "projection": "All named colors are copied in sRGB. Concertina derives terminal and Material roles from the canonical Selene color names."
-}

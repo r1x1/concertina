@@ -5,7 +5,7 @@ import org.json.JSONArray
 
 internal sealed class AppTheme(val id: String, val name: String, val dark: Boolean)
 
-internal class SeleneTheme(id: String, name: String, val terminal: TerminalPalette,
+internal class PaletteTheme(id: String, name: String, val terminal: TerminalPalette,
     val ui: Map<String, Int>, val colors: Map<String, Int>) : AppTheme(id, name, terminal.dark)
 
 internal class SystemTheme private constructor(id: String, name: String, dark: Boolean) : AppTheme(id, name, dark) {
@@ -24,16 +24,16 @@ internal object ThemeCatalog {
     private val ansiNames=listOf("base","red","green","yellow","blue","magenta","cyan","subtle","comment","red_bright","green_bright",
         "yellow_bright","blue_bright","magenta_bright","cyan_bright","bright")
     val defaults=listOf(
-        SeleneTheme("selene-graphite","Graphite",TerminalPalette.Dark,DefaultUiTokens.dark,DefaultUiTokens.darkColors),
-        SeleneTheme("selene-folio","Folio",TerminalPalette.Light,DefaultUiTokens.light,DefaultUiTokens.lightColors))
+        PaletteTheme("graphite","Graphite",TerminalPalette.Dark,DefaultUiTokens.dark,DefaultUiTokens.darkColors),
+        PaletteTheme("folio","Folio",TerminalPalette.Light,DefaultUiTokens.light,DefaultUiTokens.lightColors))
     @Volatile private var cached: List<AppTheme>?=null
     fun load(context: Context): List<AppTheme> = cached ?: synchronized(this) {
         cached ?: (deviceThemes +
-            parse(context.assets.open("themes/selene-palettes.json").bufferedReader().use {it.readText()})).also {cached=it}
+            parse(context.assets.open("themes/palettes.json").bufferedReader().use {it.readText()})).also {cached=it}
     }
     private val hex=Regex("#[0-9a-fA-F]{6}")
     private fun color(value: String): Int {require(hex.matches(value));return (value.drop(1).toLong(16) or 0xff000000L).toInt()}
-    fun parse(text: String): List<SeleneTheme> {
+    fun parse(text: String): List<PaletteTheme> {
         val rows=JSONArray(text);require(rows.length() in 1..32)
         val themes=(0 until rows.length()).map {index->
             val row=rows.getJSONObject(index);val id=row.getString("id");val name=row.getString("name")
@@ -43,7 +43,7 @@ internal object ThemeCatalog {
             require(colors.keys==colorNames)
             val palette=TerminalPalette(row.getBoolean("dark"),colors.getValue("base"),colors.getValue("text"),colors.getValue("beam"),
                 ansiNames.map(colors::getValue),colors.getValue("base"))
-            SeleneTheme(id,name,palette,seleneUiTokens(colors),colors)
+            PaletteTheme(id,name,palette,paletteUiTokens(colors),colors)
         }
         require(themes.map {it.id}.distinct().size==themes.size)
         require(themes.take(2).map {it.id} == defaults.map {it.id})
@@ -53,10 +53,14 @@ internal object ThemeCatalog {
     }
     fun resolve(themes: List<AppTheme>,dark: Boolean,id: String): AppTheme {
         val currentId = when (id) {
-            "concertina-default-dark" -> "selene-graphite"
-            "concertina-default-light" -> "selene-folio"
+            "concertina-default-dark" -> "graphite"
+            "concertina-default-light" -> "folio"
             else -> id
         }
-        return themes.firstOrNull {it.id==currentId && it.dark==dark} ?: if(dark) SystemTheme.Dim else SystemTheme.Light
+        themes.firstOrNull {it.id==currentId && it.dark==dark}?.let {return it}
+        // Older saved palette IDs included a collection prefix.
+        val paletteId=currentId.substringAfter('-', "")
+        return themes.firstOrNull {it is PaletteTheme && it.id==paletteId && it.dark==dark}
+            ?: if(dark) SystemTheme.Dim else SystemTheme.Light
     }
 }

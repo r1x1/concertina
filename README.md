@@ -54,7 +54,7 @@ components and their own release key. [Build instructions](BUILDING.md)
   or newer.
 - **Task status and alerts** — track working tasks, finished tasks and
   requests for attention directly in the workspace and optional background alerts.
-- **Display options** — follow Android’s colors by default or choose from nine Selene palettes separately for light and dark mode. Set appearance, terminal font size and status bar visibility in Settings.
+- **Display options** — follow Android’s colors by default or choose from nine palettes separately for light and dark mode. Set appearance, terminal font size and status bar visibility in Settings.
 
 
 See the [Android guide](android/README.md) for more details.

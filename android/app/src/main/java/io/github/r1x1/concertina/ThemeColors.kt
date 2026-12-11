@@ -30,7 +30,7 @@ internal fun systemColorScheme(dark: Boolean): ColorScheme {
 
 @Composable
 internal fun AppTheme.resolveColors(dark: Boolean = this.dark): ThemeColors = when (this) {
-    is SeleneTheme -> remember(this, dark) { ThemeColors(rexColorScheme(dark, ui), terminal) }
+    is PaletteTheme -> remember(this, dark) { ThemeColors(rexColorScheme(dark, ui), terminal) }
     is SystemTheme -> {
         val scheme = systemColorScheme(this.dark)
         remember(this, scheme) { systemThemeColors(this, scheme) }
@@ -82,11 +82,11 @@ internal object DefaultUiTokens {
         "yellow" to rgb(0x543d00),"yellow_bright" to rgb(0x372700),"blue" to rgb(0x224075),"blue_bright" to rgb(0x122850),
         "magenta" to rgb(0x5c2f63),"magenta_bright" to rgb(0x3e1c44),"cyan" to rgb(0x004948),"cyan_bright" to rgb(0x012f2e),
         "beam" to rgb(0x3a3a3a),"glow" to rgb(0x222222),"peach" to rgb(0x663302))
-    val dark=seleneUiTokens(darkColors)
-    val light=seleneUiTokens(lightColors)
+    val dark=paletteUiTokens(darkColors)
+    val light=paletteUiTokens(lightColors)
 }
 
-internal fun seleneUiTokens(colors: Map<String,Int>)=mapOf(
+internal fun paletteUiTokens(colors: Map<String,Int>)=mapOf(
     "accentSolid" to colors.getValue("beam"),"accentOnSolid" to colors.getValue("base"),
     "accentContainer" to colors.getValue("selection"),"accentOnContainer" to colors.getValue("text"),
     "canvas" to colors.getValue("base"),"surface" to colors.getValue("base"),"surfaceSubtle" to colors.getValue("mantle"),
@@ -98,7 +98,7 @@ internal fun seleneUiTokens(colors: Map<String,Int>)=mapOf(
     "inverseSurface" to colors.getValue("text"),"inverseOnSurface" to colors.getValue("base"),
     "inversePrimary" to colors.getValue("base"),"scrim" to colors.getValue("night"))
 
-/** Material roles are supplied only by the active Selene palette. */
+/** Material roles are supplied only by the active palette. */
 internal fun rexColorScheme(dark: Boolean,ui: Map<String,Int>): ColorScheme=
     (if(dark) darkColorScheme() else lightColorScheme()).withTokens(ui)
 

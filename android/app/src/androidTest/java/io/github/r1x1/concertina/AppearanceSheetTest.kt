@@ -97,7 +97,7 @@ class AppearanceSheetTest {
         ui.onNodeWithText("Dark palette").assertDoesNotExist()
         ui.onNodeWithContentDescription("Folio, Light palette").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("In use · Folio").assertIsDisplayed()
-        ui.runOnIdle {assertEquals(Appearance.LIGHT,mode);assertEquals("selene-graphite",dark.id)}
+        ui.runOnIdle {assertEquals(Appearance.LIGHT,mode);assertEquals("graphite",dark.id)}
 
         val viewport = ui.onNode(hasScrollAction())
         viewport.performSemanticsAction(SemanticsActions.ScrollBy) {it(0f,10_000f)}
@@ -119,7 +119,7 @@ class AppearanceSheetTest {
         ui.onNodeWithText("In use · Folio").assertIsDisplayed()
         deviceLight.performClick().assertIsSelected()
         ui.onNodeWithText("In use · Device colors").assertIsDisplayed()
-        ui.runOnIdle {assertEquals(Appearance.SYSTEM,mode);assertSame(SystemTheme.Light,light);assertEquals("selene-graphite",dark.id)}
+        ui.runOnIdle {assertEquals(Appearance.SYSTEM,mode);assertSame(SystemTheme.Light,light);assertEquals("graphite",dark.id)}
     }
     @Test fun portraitFontSizeChangesOneSpAtATime() {
         var size by mutableFloatStateOf(10.5f)
@@ -144,7 +144,7 @@ class AppearanceSheetTest {
                 assertEquals(Appearance.SYSTEM,first.appearance)
                 assertSame(SystemTheme.Dim,first.theme(true))
                 assertSame(SystemTheme.Light,first.theme(false))
-                first.chooseTheme("selene-sakura");first.chooseTheme("selene-pumice")
+                first.chooseTheme("sakura");first.chooseTheme("pumice")
                 first.changeFontSize(21f)
                 first.changeAppearance(Appearance.DARK)
                 assertTrue(first.arrowJoystickEnabled)
@@ -154,7 +154,7 @@ class AppearanceSheetTest {
                 first.changeToolbarSystemColors(true)
                 first.changeShortcutGesture(ControlShortcutGesture.DOUBLE_TAP)
                 val second=RexModel(app,name);store.put("theme2",second)
-                assertEquals("selene-sakura",second.theme(true).id);assertEquals("selene-pumice",second.theme(false).id)
+                assertEquals("sakura",second.theme(true).id);assertEquals("pumice",second.theme(false).id)
                 assertEquals(20f,second.fontSize)
                 assertEquals(Appearance.DARK,second.appearance)
                 assertFalse(second.arrowJoystickEnabled)
@@ -163,16 +163,16 @@ class AppearanceSheetTest {
                 second.chooseTheme(SystemTheme.Dim.id)
                 val third=RexModel(app,name);store.put("theme3",third)
                 assertSame(SystemTheme.Dim,third.theme(true))
-                assertEquals("selene-pumice",third.theme(false).id)
+                assertEquals("pumice",third.theme(false).id)
             }
         } finally {main {store.clear()};app.deleteSharedPreferences(name)}
     }
     @Test fun themedSheetsRenderInLightAndDark() {
-        val selected=mutableStateOf(themes.first {it.id=="selene-graphite"})
+        val selected=mutableStateOf(themes.first {it.id=="graphite"})
         ui.setContent {val theme=selected.value;ConcertinaTheme(theme.dark,theme) {
-            Surface(Modifier.fillMaxSize()) {AppearanceSheet(Appearance.SYSTEM,themes,themes.first {it.id=="selene-folio"},themes.first {it.id=="selene-graphite"},{},{},onClose={})}
+            Surface(Modifier.fillMaxSize()) {AppearanceSheet(Appearance.SYSTEM,themes,themes.first {it.id=="folio"},themes.first {it.id=="graphite"},{},{},onClose={})}
         }}
-        for(id in listOf("selene-graphite","selene-folio")) {
+        for(id in listOf("graphite","folio")) {
             ui.runOnIdle {selected.value=themes.first {it.id==id}};ui.waitForIdle()
             ui.onNodeWithText("Appearance").assertIsDisplayed()
             File(app.cacheDir,"theme-$id.png").outputStream().use {InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG,100,it)}

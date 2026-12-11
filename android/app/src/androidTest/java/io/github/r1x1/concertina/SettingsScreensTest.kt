@@ -317,7 +317,7 @@ class SettingsScreensTest {
         ui.onNodeWithText("System · Device colors").assertIsDisplayed()
         ui.runOnIdle { model.changeAppearance(Appearance.DARK) }
         ui.onNodeWithText("Dark · Device dim").assertIsDisplayed()
-        ui.runOnIdle { model.chooseTheme("selene-graphite") }
+        ui.runOnIdle { model.chooseTheme("graphite") }
         ui.onNodeWithText("Dark · Graphite").assertIsDisplayed()
     }
 }

@@ -10,7 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ThemeColorsTest {
-    private val themes=ThemeCatalog.parse(sequenceOf(File("src/main/assets/themes/selene-palettes.json"),File("app/src/main/assets/themes/selene-palettes.json"))
+    private val themes=ThemeCatalog.parse(sequenceOf(File("src/main/assets/themes/palettes.json"),File("app/src/main/assets/themes/palettes.json"))
         .first {it.exists()}.readText())
 
     @Test fun systemTerminalUsesMaterialRolesAndModeSpecificAnsiColors() {
@@ -47,7 +47,7 @@ class ThemeColorsTest {
         assertSame(light, systemThemeColors(SystemTheme.Light, light).scheme)
     }
 
-    @Test fun everyMaterialRoleComesFromTheSelectedSelenePalette() {
+    @Test fun everyMaterialRoleComesFromTheSelectedPalette() {
         themes.forEach {theme->
             val scheme=rexColorScheme(theme.terminal.dark,theme.ui)
             val palette=theme.colors.values.toSet()+Color.Transparent.toArgb()
@@ -111,7 +111,7 @@ class ThemeColorsTest {
         }
     }
 
-    @Test fun missingTokensDoNotInventSeleneValues() {
+    @Test fun missingTokensDoNotInventPaletteValues() {
         val empty=rexColorScheme(true,emptyMap())
         assertEquals(Color.Transparent.toArgb(),empty.surfaceTint.toArgb())
         assertNotEquals(themes[0].colors.getValue("base"),empty.background.toArgb())
