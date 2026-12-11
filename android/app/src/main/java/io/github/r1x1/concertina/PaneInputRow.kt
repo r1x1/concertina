@@ -4,6 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,7 +21,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -30,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 
 private val RepeatToolbarKeys = setOf(
     ToolbarKey.BACKSPACE,
@@ -283,14 +294,23 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
     }
 }
 
-@Composable private fun ExtraKeysButton(
+private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD }
+
+@Composable internal fun ExtraKeysButton(
     controlled: Boolean,
     enterAction: ToolbarEnterAction?,
     target: String,
     onKey: (String) -> Unit,
     onEnter: () -> Unit,
 ) {
-    var expanded by remember(target) { mutableStateOf(false) }
+    var menu by remember(target) { mutableStateOf(ExtraKeysMenu.CLOSED) }
+    var highlighted by remember(target) { mutableStateOf<String?>(null) }
+    val expanded = menu != ExtraKeysMenu.CLOSED
+    var trigger by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val cells = remember { mutableMapOf<String, LayoutCoordinates>() }
+    val haptics = LocalHapticFeedback.current
+    val sendKey by rememberUpdatedState(onKey)
+    val sendEnter by rememberUpdatedState(onEnter)
     val colors = MaterialTheme.colorScheme
     val activePalette = rememberDockKeyPalette(active = expanded, readable = true)
     val keyPalette = if (expanded) activePalette else colors.idleToolbarActionPalette()
@@ -298,7 +318,43 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
         Box(
             Modifier
                 .toolbarActionKey(keyPalette)
-                .clickable(role = Role.Button) { expanded = true }
+                .onGloballyPositioned { trigger = it }
+                .pointerInput(target, controlled, enterAction) {
+                    if (!controlled) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                        hold.consume()
+                        menu = ExtraKeysMenu.HELD
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.singleOrNull() ?: break
+                                if (change.id != down.id || change.isConsumed || menu != ExtraKeysMenu.HELD) break
+                                change.consume()
+                                val position = trigger?.localToScreen(change.position) ?: break
+                                // The menu has its own window. Use its visible cell bounds even
+                                // when it animates, scrolls, or opens on the other side of Fn.
+                                highlighted = cells.entries.firstOrNull { (_, cell) ->
+                                    cell.isAttached && cell.boundsInWindow().contains(
+                                        cell.localToWindow(cell.screenToLocal(position)),
+                                    )
+                                }?.key
+                                if (!change.pressed) {
+                                    highlighted?.let { code ->
+                                        if (code == ToolbarKey.ENTER.terminal) sendEnter() else sendKey(code)
+                                    }
+                                    break
+                                }
+                            }
+                        } finally {
+                            menu = ExtraKeysMenu.CLOSED
+                            highlighted = null
+                        }
+                    }
+                }
+                .clickable(role = Role.Button) { menu = ExtraKeysMenu.TAPPED }
                 .semantics {
                     contentDescription = "More terminal keys"
                     selected = expanded
@@ -309,11 +365,13 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
         }
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { menu = ExtraKeysMenu.CLOSED },
+            properties = PopupProperties(focusable = menu == ExtraKeysMenu.TAPPED),
             shape = RoundedCornerShape(16.dp),
             containerColor = colors.surfaceContainerHigh,
             border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.58f)),
         ) {
+            DisposableEffect(cells) { onDispose { cells.clear() } }
             Column(
                 Modifier
                     .width(276.dp)
@@ -333,7 +391,8 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                                 label = item.keyCap,
                                 description = item.label,
                                 enabled = controlled,
-                                modifier = Modifier.weight(1f),
+                                highlighted = highlighted == item.terminal,
+                                modifier = Modifier.weight(1f).onGloballyPositioned { cells[item.terminal] = it },
                                 onClick = { onKey(item.terminal) },
                             )
                         }
@@ -351,7 +410,8 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                             ExtraKeyCap(
                                 label = label,
                                 enabled = controlled,
-                                modifier = Modifier.weight(1f),
+                                highlighted = highlighted == code,
+                                modifier = Modifier.weight(1f).onGloballyPositioned { cells[code] = it },
                                 onClick = { onKey(code) },
                             )
                         }
@@ -363,9 +423,14 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                     Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     color = colors.outline.copy(alpha = 0.35f),
                 )
-                MenuAction(enterAction.label, enterAction.icon, enabled = controlled) {
-                    expanded = false
-                    onEnter()
+                val current = highlighted == ToolbarKey.ENTER.terminal
+                Box(Modifier.onGloballyPositioned { cells[ToolbarKey.ENTER.terminal] = it }
+                    .background(if (current) colors.primaryContainer else Color.Transparent)
+                    .semantics(mergeDescendants = true) { selected = current }) {
+                    MenuAction(enterAction.label, enterAction.icon, enabled = controlled) {
+                        menu = ExtraKeysMenu.CLOSED
+                        onEnter()
+                    }
                 }
             }
         }
@@ -375,6 +440,7 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
 @Composable private fun ExtraKeyCap(
     label: String,
     enabled: Boolean,
+    highlighted: Boolean,
     modifier: Modifier = Modifier,
     description: String = label,
     onClick: () -> Unit,
@@ -385,10 +451,10 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
         modifier
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(colors.surfaceVariant.copy(alpha = if (enabled) 0.9f else 0.45f))
+            .background(if (highlighted) colors.primary else colors.surfaceVariant.copy(alpha = if (enabled) 0.9f else 0.45f))
             .border(1.dp, colors.outline.copy(alpha = if (enabled) 0.48f else 0.25f), shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description },
+            .semantics { contentDescription = description; selected = highlighted },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -398,7 +464,7 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
             fontSize = 12.sp,
             lineHeight = 15.sp,
             fontWeight = FontWeight.Medium,
-            color = colors.onSurface.copy(alpha = if (enabled) 0.94f else 0.36f),
+            color = if (highlighted) colors.onPrimary else colors.onSurface.copy(alpha = if (enabled) 0.94f else 0.36f),
             maxLines = 1,
         )
     }
