@@ -50,8 +50,10 @@ internal val RepeatToolbarKeys = setOf(
         model.enterSubmits,
         state.programs[state.selectedBlock].takeUnless { state.selectedBlock in state.cachedPrograms },
     )
-    fun activate(item: ToolbarButton) {
-        if (target != client.keyTarget()) return
+    // A local function reference compares equal across different captured targets.
+    // Use a lambda so remembered clicks refresh when the pane or Enter action changes.
+    val activate: (ToolbarButton) -> Unit = activate@{ item ->
+        if (target != client.keyTarget()) return@activate
         when (item) {
             ToolbarKey.CONTROL -> client.toggleControl()
             ToolbarKey.SHIFT -> client.toggleShift()
@@ -94,7 +96,7 @@ internal val RepeatToolbarKeys = setOf(
                                 Row(Modifier.toolbarRow()) {
                                     ShortcutKeyRail(
                                         buttons, model, client, target, controlled, ready, visualControlled, visualReady,
-                                        keyboard, action, ::activate,
+                                        keyboard, action, activate,
                                         Modifier.weight(1f).fillMaxHeight(),
                                     )
                                 }
@@ -113,7 +115,7 @@ internal val RepeatToolbarKeys = setOf(
                         key(lastRow.first) {
                             ShortcutKeyRail(
                                 lastRow.second, model, client, target, controlled, ready, visualControlled, visualReady,
-                                keyboard, action, ::activate,
+                                keyboard, action, activate,
                                 Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
@@ -135,7 +137,7 @@ internal val RepeatToolbarKeys = setOf(
                                 else -> false
                             }
                         },
-                        onActivate = ::activate,
+                        onActivate = activate,
                         onPrompt = client::scrollPrompt.takeIf { client.hasSemanticPrompts },
                     )
                     TerminalKeyboardButton(

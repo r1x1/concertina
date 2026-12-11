@@ -141,6 +141,39 @@ class PaneInputRowTest {
         }
     }
 
+    @Test fun toolbarAndFnButtonsRefreshWhenTheInputTargetChanges() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = "pane-input-target-${System.nanoTime()}"
+        val store = ViewModelStore()
+        val model = ui.runOnUiThread {
+            RexModel(application, preferences).also {
+                store.put("model", it)
+                it.changeToolbar(listOf(ToolbarRow("tools", listOf("paste"))))
+                it.changeFnMenu(listOf(FnMenuSection("tools", "Tools", listOf("copy-viewport"))))
+            }
+        }
+        val calls = mutableListOf<String>()
+        try {
+            ui.setContent {
+                ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+                    PaneInputRow(model, model.activeClient, AppState(), controlled = true, ready = true, keyboard = false,
+                        onKeyboard = {}, paste = { calls.add("paste"); true },
+                        onCopyViewport = { calls.add("copy") }, onKeyboardSettings = {})
+                }
+            }
+            repeat(2) {
+                ui.onNodeWithContentDescription("Paste").performClick()
+                ui.onNodeWithContentDescription("More terminal keys").performClick()
+                ui.onNodeWithContentDescription("Copy viewport").performClick()
+                ui.runOnIdle { model.activeClient.cancelKeyRepeats() }
+            }
+            ui.runOnIdle { assertEquals(listOf("paste", "copy", "paste", "copy"), calls) }
+        } finally {
+            ui.runOnIdle { store.clear() }
+            application.deleteSharedPreferences(preferences)
+        }
+    }
+
     @Test fun toolbarFunctionButtonsDispatchActionsAndRespectControlState() {
         val application = ApplicationProvider.getApplicationContext<Application>()
         val preferences = "pane-input-functions-${System.nanoTime()}"
