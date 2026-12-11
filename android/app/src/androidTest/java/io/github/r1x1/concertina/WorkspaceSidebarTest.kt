@@ -65,7 +65,7 @@ class WorkspaceSidebarTest {
         }
     }
 
-    @Test fun textRowsKeepHierarchyStatusAndExistingActionsWithoutSamplingPreviews() {
+    @Test fun textRowsKeepHierarchyStatusAndActions() {
         val server = ServerProfile.create("Studio", "https://studio.example", "studio")
         val session = SessionItem("work", "Work")
         val firstPane = BlockItem("shell", "Local shell")
@@ -85,21 +85,19 @@ class WorkspaceSidebarTest {
         var picked: String? = null
         var ordered: String? = null
         var closed: TerminalCloseTarget? = null
-        var sampled = false
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
             Column(Modifier.width(300.dp)) {
                 WorkspaceSession(model, SessionTarget(server, session, SessionDetail("", 2, 2)),
-                    current = true, expanded = sessionExpanded, hasBody = sessionExpanded, preview = false,
+                    current = true, expanded = sessionExpanded, preview = false,
                     status = SessionRowStatus(), canCreateTab = true, onNewTab = {}, onReorder = { ordered = "session" },
-                    onToggle = { sessionExpanded = !sessionExpanded }, onSelect = {}, sidebar = true)
+                    onToggle = { sessionExpanded = !sessionExpanded }, onSelect = {})
                 if (sessionExpanded) listOf(tab to window, remote to null).forEach { (group, local) ->
                     WorkspaceTab(group, local, windows, model.activeClient, state, firstPane.id, ready = true, preview = false,
-                        badges = ActivityBadges(), activity = emptyMap(), query = "", sampling = true,
-                        catalogThumbnail = { sampled = true; null }, onVisible = { if (it != null) sampled = true },
+                        badges = ActivityBadges(), activity = emptyMap(),
                         onOpen = { picked = it.pane.block }, onClose = { closed = it },
                         onCreatePane = model.activeClient::createPane,
                         expanded = if (local == null) true else tabExpanded, onToggle = { tabExpanded = !tabExpanded },
-                        onReorderTabs = { ordered = "tab" }, onReorderPanes = { ordered = it }, sidebar = true)
+                        onReorderTabs = { ordered = "tab" }, onReorderPanes = { ordered = it })
                 }
             }
         } }
@@ -141,7 +139,6 @@ class WorkspaceSidebarTest {
         ui.onNodeWithText("Remote shell").assertIsDisplayed()
         ui.onNodeWithText("Work").performClick()
         ui.onNodeWithText("Remote shell").assertDoesNotExist()
-        ui.runOnIdle { assertFalse(sampled) }
     }
 
     @Test fun tabAddButtonsSplitTheirOwnTabWithoutTogglingIt() {
@@ -168,15 +165,14 @@ class WorkspaceSidebarTest {
             Column(Modifier.width(300.dp)) {
                 rows.forEach { (tab, window) ->
                     WorkspaceTab(tab, window, windows, model.activeClient, state, state.selectedBlock, ready, preview,
-                        badges = ActivityBadges(), activity = emptyMap(), query = "", sampling = false,
-                        catalogThumbnail = { null }, onVisible = {}, onOpen = {}, onClose = {},
+                        badges = ActivityBadges(), activity = emptyMap(), onOpen = {}, onClose = {},
                         onCreatePane = { anchors.add(it) },
                         expanded = if (window == first) firstExpanded else window == second && secondExpanded,
                         onToggle = {
                             if (window == first) firstExpanded = !firstExpanded
                             if (window == second) secondExpanded = !secondExpanded
                         },
-                        onReorderTabs = {}, onReorderPanes = {}, sidebar = true)
+                        onReorderTabs = {}, onReorderPanes = {})
                 }
             }
         } }

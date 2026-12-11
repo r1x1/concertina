@@ -26,12 +26,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal fun TextStyle.forWorkspaceSidebar(sidebar: Boolean = true): TextStyle =
-    if (sidebar) copy(fontSize = (fontSize.value - 1).sp, lineHeight = (lineHeight.value - 1).sp) else this
+internal fun TextStyle.forWorkspaceSidebar(): TextStyle =
+    copy(fontSize = (fontSize.value - 1).sp, lineHeight = (lineHeight.value - 1).sp)
 
 internal class WorkspaceMenuPress {
     private var downPosition: Offset? = null
@@ -64,18 +63,6 @@ internal class WorkspaceMenuPress {
 
 internal fun Modifier.observeWorkspaceMenuPress(press: WorkspaceMenuPress?): Modifier =
     if (press == null) this else onGloballyPositioned(press::position).motionEventSpy(press::observe)
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun WorkspaceMetadataRow(
-    sidebar: Boolean,
-    spacing: Dp,
-    content: @Composable RowScope.() -> Unit,
-) {
-    if (sidebar) Row(horizontalArrangement = Arrangement.spacedBy(spacing), content = content)
-    else FlowRow(horizontalArrangement = Arrangement.spacedBy(spacing), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        content()
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun WorkspacePaneRow(

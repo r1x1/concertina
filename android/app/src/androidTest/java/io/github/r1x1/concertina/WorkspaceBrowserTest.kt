@@ -844,46 +844,13 @@ class WorkspaceBrowserTest {
         assertTrue(title("Release log").left > title("Logs").left)
     }
 
-    @Test fun activeSessionBadgeWrapsBeforeItBreaksTheTitle() {
-        val label = "Concertina"
-        var fontScale by mutableFloatStateOf(1f)
-        var created = false
-        ui.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-                ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
-                    WorkspaceSession(model, SessionTarget(mac, session.copy(label = label), SessionDetail("", 2, 6)),
-                        current = true, expanded = false, hasBody = false, preview = false,
-                        status = SessionRowStatus(), canCreateTab = true,
-                        onNewTab = { created = true }, onReorder = null, onToggle = {}, onSelect = {},
-                        modifier = Modifier.width(320.dp))
-                }
-            }
-        }
-        val title = ui.onNodeWithText(label, useUnmergedTree = true)
-        val badge = ui.onNodeWithText("Active", useUnmergedTree = true)
-        assertTrue(badge.getUnclippedBoundsInRoot().top < title.getUnclippedBoundsInRoot().bottom)
-
-        ui.runOnIdle { fontScale = 2f }
-        val layouts = mutableListOf<TextLayoutResult>()
-        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertEquals(1, layouts.single().lineCount)
-        assertTrue(badge.getUnclippedBoundsInRoot().top >= title.getUnclippedBoundsInRoot().bottom)
-        val add = ui.onNodeWithContentDescription("New tab in $label")
-        val menu = ui.onNodeWithContentDescription("Session actions for $label")
-        val addBounds = add.getUnclippedBoundsInRoot()
-        assertTrue(addBounds.right - addBounds.left >= 47.9.dp)
-        assertTrue(menu.getUnclippedBoundsInRoot().left >= addBounds.right)
-        add.performClick()
-        assertTrue(created)
-    }
-
-    @Test fun largeSessionStatusWrapsBelowCountsAndKeepsActionsReachable() {
+    @Test fun largeSessionStatusKeepsTheNewTabActionReachable() {
         var created = false
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.5f)) {
                 ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
                     WorkspaceSession(model, SessionTarget(mac, session, SessionDetail("", 12, 32)),
-                        current = true, expanded = false, hasBody = false, preview = false,
+                        current = true, expanded = false, preview = false,
                         status = SessionRowStatus(label = "5 unread updates", unread = 5), canCreateTab = true,
                         onNewTab = { created = true }, onReorder = null, onToggle = {}, onSelect = {},
                         modifier = Modifier.width(320.dp))
@@ -893,7 +860,7 @@ class WorkspaceBrowserTest {
         val counts = ui.onNodeWithText("12 tabs · 32 panes", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val status = ui.onNodeWithText("5 unread updates", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val add = ui.onNodeWithContentDescription("New tab in Work")
-        assertTrue(status.top >= counts.bottom)
+        assertTrue(counts.right <= status.left)
         assertTrue(status.right <= add.getUnclippedBoundsInRoot().left)
         add.performClick()
         assertTrue(created)

@@ -461,32 +461,15 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     fun jumpLastSession() { if(state.value.sessions.any { it.id==lastSessionId }) selectSession(lastSessionId) }
     fun refreshSessionDetails() { if(state.value.connected) command("sessions_info") }
-    private var thumbnailRequests=emptyList<Pair<String,String>>()
     private var browserCatalogOpen = false
     private var swipeCatalogOpen = false
     internal fun requestPaneCatalog(open: Boolean, refresh: Boolean=false) {
         browserCatalogOpen = open
-        if (!open) requestCatalogThumbnails(emptyList())
         command("pane_catalog", "open" to (open || swipeCatalogOpen), "refresh" to refresh)
     }
     internal fun watchSessionSwipeEdges(open: Boolean) {
         swipeCatalogOpen = open
         if (!browserCatalogOpen) command("pane_catalog", "open" to open)
-    }
-    internal fun requestCatalogThumbnails(targets: List<PaneCatalogTarget>) {
-        val requests=targets.asSequence().map {it.session.id to it.pane.block}.distinct().take(16).toList()
-        if(requests==thumbnailRequests) return
-        val items=org.json.JSONArray()
-        for((session,block) in requests) items.put(JSONObject().put("session",session).put("block",block))
-        if(command("catalog_previews","items" to items)) thumbnailRequests=requests
-    }
-    fun prefetchPanes(session: String,ids: List<String>) {
-        val current=state.value
-        if(!visible || !foreground || !current.connected || current.creating || navigationRequest.pending ||
-            session!=current.selectedSession || ids.isEmpty()) return
-        val panes=current.windows.flatMap {window->window.blocks.map {it.id}}.toSet()
-        val safe=ids.asSequence().filter {it in panes && it!=current.selectedBlock}.distinct().take(8).toList()
-        if(safe.isNotEmpty()) command("peek","session" to session,"ids" to org.json.JSONArray(safe))
     }
     fun renameSession(id: String,label: String): Boolean {
         val current=state.value

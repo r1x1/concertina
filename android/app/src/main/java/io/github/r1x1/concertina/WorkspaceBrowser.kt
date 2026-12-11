@@ -405,7 +405,6 @@ internal fun mergeWorkspaceCatalog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            sidebar = true,
         )
         HorizontalDivider(
             Modifier.alpha(dividerAlpha),
@@ -481,14 +480,12 @@ internal fun mergeWorkspaceCatalog(
                     val expanded = branchOpen(sectionKey)
                     val showNewTab = current && section.tabs.isEmpty() && !search && ready
                     val showRemoteEmpty = !current && section.tabs.isEmpty() && !search
-                    val hasBody = expanded && (section.tabs.isNotEmpty() || showNewTab || showRemoteEmpty)
                     item(key = "session/${target.key}", contentType = "session") {
                         WorkspaceSession(
                             model = model,
                             target = target,
                             current = current,
                             expanded = expanded,
-                            hasBody = hasBody,
                             preview = preview && current,
                             status = sessionStatus[group.server.id to group.server.endpoint]?.get(target.session.id)
                                 ?: SessionRowStatus(),
@@ -503,7 +500,6 @@ internal fun mergeWorkspaceCatalog(
                                     setOpen(sectionKey, true)
                                 }
                             },
-                            sidebar = true,
                             modifier = sessionAppearance.padding(start = 8.dp, end = 8.dp),
                         )
                     }
@@ -530,16 +526,13 @@ internal fun mergeWorkspaceCatalog(
                         item(key = "empty-session/${target.key}") {
                             val source = sources.firstOrNull { it.server == group.server }
                             WorkspaceBranchBody(sessionAppearance) {
-                                if (source == null || source.loading) {
-                                    SkeletonPaneStrip()
-                                } else {
-                                    Text(
-                                        if (source.incomplete) "Panes unavailable" else "No tabs",
-                                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        style = SettingsType.detail.forWorkspaceSidebar(),
-                                        color = colors.onSurfaceVariant,
-                                    )
+                                val message = when {
+                                    source == null || source.loading -> "Loading panes…"
+                                    source.incomplete -> "Panes unavailable"
+                                    else -> "No tabs"
                                 }
+                                Text(message, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    style = SettingsType.detail.forWorkspaceSidebar(), color = colors.onSurfaceVariant)
                             }
                         }
                     }
@@ -559,10 +552,6 @@ internal fun mergeWorkspaceCatalog(
                                     preview = preview && current,
                                     badges = badges,
                                     activity = activity,
-                                    query = query,
-                                    sampling = false,
-                                    catalogThumbnail = { null },
-                                    onVisible = {},
                                     onOpen = { pane -> if (window != null) onPane(pane.pane.block) else missedPane = !onOpenCatalog(pane) },
                                     onClose = onClose,
                                     onCreatePane = client::createPane,
@@ -570,7 +559,6 @@ internal fun mergeWorkspaceCatalog(
                                     onToggle = { setOpen(tabKey, !branchOpen(tabKey)) },
                                     onReorderTabs = { orderParent = WorkspaceOrderParent(tab.id, group.server, target.session.id) },
                                     onReorderPanes = { id -> orderParent = WorkspaceOrderParent(id, group.server, target.session.id, tab.id) },
-                                    sidebar = true,
                                 )
                             }
                         }
@@ -693,7 +681,7 @@ internal fun mergeWorkspaceCatalog(
                 }
                 val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 18.sp).forWorkspaceSidebar()
                 val count = if (sessionCount == 1) "1 session" else "$sessionCount sessions"
-                WorkspaceMetadataRow(sidebar = true, spacing = 10.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (connection.phase != "preview") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         CalmStatusDot(if (connection.connected) workspaceConnectedColor() else colors.onSurfaceVariant, pulsing = false, size = 6.dp)
                         Text(connectionLabel,

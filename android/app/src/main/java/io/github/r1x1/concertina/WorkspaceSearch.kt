@@ -33,11 +33,10 @@ import androidx.compose.ui.unit.sp
     query: String,
     onQuery: (String) -> Unit,
     modifier: Modifier = Modifier,
-    sidebar: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
-    val textStyle = SettingsType.row.copy(fontSize = 15.sp, lineHeight = 20.sp).forWorkspaceSidebar(sidebar)
+    val textStyle = SettingsType.row.copy(fontSize = 15.sp, lineHeight = 20.sp).forWorkspaceSidebar()
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     val containerColor by animateColorAsState(

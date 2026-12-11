@@ -362,27 +362,6 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             client.requestPaneCatalog(true,refresh=true)
         }
     }
-    internal fun catalogThumbnail(target: PaneCatalogTarget): TerminalScreen? {
-        val client=connections[target.server.id] ?: return null
-        if(client.savedEndpoint!=target.server.endpoint) return null
-        val state=client.state.value
-        if(!state.connected) return null
-        val block=target.pane.block
-        if(state.selectedSession==target.session.id) {
-            if(state.selectedBlock==block && state.screen!=null) return state.screen
-            client.paneFrames[block]?.let {return it}
-        }
-        return client.paneFrames[catalogThumbnailKey(target.session.id,block)]
-    }
-
-    internal fun prefetchCatalogThumbnails(visible: List<PaneCatalogTarget>) {
-        val byServer=visible.groupBy {it.server.id}
-        for((id,client) in connections) {
-            val targets=byServer[id].orEmpty().filter {it.server.endpoint==client.savedEndpoint && catalogThumbnail(it)==null}
-            client.requestCatalogThumbnails(targets)
-        }
-    }
-
     internal fun openCatalogPane(target: PaneCatalogTarget): Boolean {
         if(!paneCatalogVisible || !foreground) return false
         val client=connections[target.server.id] ?: return false
