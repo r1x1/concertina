@@ -157,7 +157,23 @@ impl Peer {
                                     if reject {response["error"]=json!({"code":"not_owner","message":"Control changed","status":403});}
                                 } else if method=="data.connect" {response["payload"]=json!({"ticket":if mirror_ticket {"AQAAAAAAAAAAAAAAAAAAAA"} else {"AAAAAAAAAAAAAAAAAAAAAA"}});}
                                 else if method=="com.superlogical.terminal.process" {
-                                    response["payload"]=json!({"foreground":{"cwd":format!("/work/{}",request["payload"]["block_id"].as_str().unwrap())}});
+                                    let block = request["payload"]["block_id"].as_str().unwrap();
+                                    response["payload"] = match block {
+                                        "block:wsl" | "block:wsl-no-pwd" => json!({
+                                            "home": r"C:\Users\Admin",
+                                            "foreground": {"name": "wsl.exe", "cwd": r"C:\Users\Admin"},
+                                        }),
+                                        "block:windows" => json!({
+                                            "home": r"C:\Users\Admin",
+                                            "foreground": {"name": "powershell.exe", "cwd": r"C:\Users\Admin"},
+                                        }),
+                                        "block:child-cwd" => json!({"child": {"cwd": "/tmp"}}),
+                                        "block:private-cwd" => json!({"foreground": {"name": "private"}, "child": {"cwd": "/old"}}),
+                                        _ => json!({"foreground": {"cwd": format!("/work/{block}")}, "child": {"cwd": "/old"}}),
+                                    };
+                                }
+                                else if method=="com.superlogical.terminal.pwd" && request["payload"]["block_id"]=="block:wsl" {
+                                    response["payload"] = json!({"pwd": "file://wsl/home/me/a%20b"});
                                 }
                                 else if matches!(method.as_str(), "session.create" | "session.new_window" | "session.new_split") {
                                     creations.lock().unwrap().push(request);
@@ -254,6 +270,27 @@ impl Peer {
         (actor, shared)
     }
 }
+
+#[tokio::test]
+async fn pane_header_displays_the_wsl_directory_reported_by_rex() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let expected = [
+        ("block:wsl", "/home/me/a b"),
+        ("block:wsl-no-pwd", ""),
+        ("block:windows", "~"),
+        ("block:unix", "/work/block:unix"),
+        ("block:child-cwd", "/tmp"),
+        ("block:private-cwd", ""),
+    ];
+    let ids = expected.iter().map(|(id, _)| (*id).to_owned()).collect();
+    let metadata = program_task(peer.endpoint.clone(), "session:test".into(), ids)
+        .await
+        .unwrap();
+    for (id, directory) in expected {
+        assert_eq!(metadata["directories"][id], directory, "{id}");
+    }
+}
+
 #[tokio::test]
 async fn new_shells_inherit_the_selected_pane_directory_even_when_splitting_another_pane() {
     let peer = Peer::new(Duration::ZERO, false, false).await;

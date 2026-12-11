@@ -2609,29 +2609,6 @@ pub(crate) fn program_title(process: &Value, status: &Value, terminal: &Value) -
             .find_map(|r| r["title"].as_str().filter(|t| !t.trim().is_empty()))).unwrap_or("");
     title.chars().filter(|c| !c.is_control()).take(256).collect()
 }
-fn program_directory(process: &Value) -> String {
-    let source = if process["foreground"].is_object() {
-        &process["foreground"]
-    } else {
-        &process["child"]
-    };
-    let cwd = source["cwd"].as_str().unwrap_or("");
-    let home = process["home"].as_str().unwrap_or("").trim_end_matches('/');
-    let display = if !home.is_empty() && cwd == home {
-        "~".to_owned()
-    } else if !home.is_empty()
-        && let Some(relative) = cwd.strip_prefix(&format!("{home}/"))
-    {
-        format!("~/{relative}")
-    } else {
-        cwd.to_owned()
-    };
-    display
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(1024)
-        .collect()
-}
 fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> ProgramTask {
     Box::pin(async move {
         tokio::time::timeout(Duration::from_secs(8), async {
@@ -2655,7 +2632,9 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> Progra
                     owners.insert(id.clone(),json!({"pid":process["foreground"]["pid"],"name":process["foreground"]["name"]}));
                     if program_working(&process,&status) {working.push(id.clone());}
                     titles.insert(id.clone(),json!(program_title(&process,&status,&terminal)));
-                    directories.insert(id.clone(), json!(program_directory(&process)));
+                    let directory =
+                        crate::shell_directory::display(&mut control, &session, &id, &process).await;
+                    directories.insert(id.clone(), json!(directory));
                     programs.insert(id, program_candidates(&process, &status, &terminal));
                 }
             }
@@ -2813,12 +2792,14 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
                 let result = timeout_at(metadata_deadline, async {
                     let process = control.terminal(session, block, "process", json!({})).await?;
                     let title = control.terminal(session, block, "title", json!({})).await.unwrap_or(Value::Null);
-                    Ok::<_, anyhow::Error>((process, title))
+                    let directory =
+                        crate::shell_directory::display(&mut control, session, block, &process).await;
+                    Ok::<_, anyhow::Error>((process, title, directory))
                 }).await;
                 match result {
-                    Ok(Ok((process, title))) => {
+                    Ok(Ok((process, title, directory))) => {
                         item["programs"] = program_candidates(&process, &Value::Null, &Value::Null);
-                        item["directory"] = json!(program_directory(&process));
+                        item["directory"] = json!(directory);
                         item["title"] = json!(program_title(&process, &Value::Null, &title));
                     }
                     Ok(Err(error)) if missing_terminal(&error) => (),
@@ -3119,28 +3100,6 @@ mod tests {
             assert!(split_anchor(&windows,&invalid).is_err());
         }
         assert!(split_anchor(&json!([]),&command).is_err());
-    }
-    #[test]
-    fn header_directory_abbreviates_only_the_real_home_and_prefers_foreground() {
-        assert_eq!(
-            program_directory(
-                &json!({"home":"/home/al","foreground":{"cwd":"/home/al/code"},"child":{"cwd":"/old"}})
-            ),
-            "~/code"
-        );
-        assert_eq!(
-            program_directory(&json!({"home":"/home/al/","foreground":{"cwd":"/home/al"}})),
-            "~"
-        );
-        assert_eq!(
-            program_directory(&json!({"home":"/home/al","foreground":{"cwd":"/home/alice/code"}})),
-            "/home/alice/code"
-        );
-        assert_eq!(program_directory(&json!({"child":{"cwd":"/tmp"}})), "/tmp");
-        assert_eq!(
-            program_directory(&json!({"foreground":{"name":"private"},"child":{"cwd":"/old"}})),
-            ""
-        );
     }
     #[test]
     fn program_candidates_ignore_stale_status_owners_and_private_process_fields() {

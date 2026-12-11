@@ -1,5 +1,5 @@
-use percent_encoding::percent_decode_str;
 use concertina_core::control::Control;
+use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -49,6 +49,56 @@ async fn reported(
     reported_path(reply["pwd"].as_str()?, windows)
 }
 
+pub(super) async fn display(
+    control: &mut Control,
+    session: &str,
+    pane: &str,
+    process: &Value,
+) -> String {
+    let wsl = ["foreground", "child"].into_iter().any(|source| {
+        process[source]["name"]
+            .as_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
+    });
+    let reported_cwd;
+    let cwd = if wsl {
+        // The launcher exposes a Windows cwd even when the WSL shell is elsewhere.
+        reported_cwd = reported(control, session, pane, true).await;
+        reported_cwd
+            .as_deref()
+            .or_else(|| process_path(process, false))
+    } else {
+        let source = if process["foreground"].is_object() {
+            &process["foreground"]
+        } else {
+            &process["child"]
+        };
+        source["cwd"].as_str()
+    };
+    format_display_path(
+        cwd.unwrap_or_default(),
+        process["home"].as_str().unwrap_or_default(),
+    )
+}
+
+fn format_display_path(cwd: &str, home: &str) -> String {
+    let home = home.trim_end_matches('/');
+    let display = if !home.is_empty() && cwd == home {
+        "~".to_owned()
+    } else if !home.is_empty()
+        && let Some(relative) = cwd.strip_prefix(&format!("{home}/"))
+    {
+        format!("~/{relative}")
+    } else {
+        cwd.to_owned()
+    };
+    display
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(1024)
+        .collect()
+}
+
 pub(super) async fn resolve(
     control: &mut Control,
     session: &str,
@@ -79,6 +129,16 @@ pub(super) async fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_abbreviates_only_the_real_home() {
+        assert_eq!(format_display_path("/home/al/code", "/home/al"), "~/code");
+        assert_eq!(format_display_path("/home/al", "/home/al/"), "~");
+        assert_eq!(
+            format_display_path("/home/alice/code", "/home/al"),
+            "/home/alice/code"
+        );
+    }
 
     #[test]
     fn process_directory_uses_the_full_foreground_path_then_the_child() {
