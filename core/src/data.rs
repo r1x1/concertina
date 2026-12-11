@@ -10,6 +10,23 @@ use tokio_tungstenite::tungstenite::Message;
 
 pub use tokio_tungstenite::tungstenite::Bytes;
 
+/// Some servers require a pending ticket before accepting the data upgrade.
+pub(crate) async fn reserve_with<T, U>(
+    reservation: impl Future<Output = Result<T>>,
+    upgrade: impl Fn() -> U,
+) -> Result<(T, Result<Ws>)>
+where
+    U: Future<Output = Result<Ws>>,
+{
+    let (ticket, socket) = tokio::try_join!(reservation, async { Ok(upgrade().await) })?;
+    let socket = match socket {
+        Err(error) if matches!(error.downcast_ref::<tokio_tungstenite::tungstenite::Error>(),
+            Some(tokio_tungstenite::tungstenite::Error::Http(response)) if matches!(response.status().as_u16(), 409 | 425)) => upgrade().await,
+        other => other,
+    };
+    Ok((ticket, socket))
+}
+
 pub struct Data {
     ws: Ws,
     token: [u8; 16],
@@ -49,7 +66,7 @@ impl Data {
         trace: Trace,
     ) -> Result<Self> {
         let ticket = control.call("data.connect", json!({"session_id":session,"block_id":block,"data_ref_id":"terminal","subprotocol":TERMINAL}));
-        let (ticket,socket)=endpoint.reserve_stream(TERMINAL,false,ticket).await?;
+        let (ticket, socket) = reserve_with(ticket, || endpoint.open("/api/data", TERMINAL)).await?;
         Self::handshake(endpoint,socket?,Self::ticket_hello(ticket)?,0,None,trace).await
     }
     /// Complete the data handshake after the control connection has issued a ticket.

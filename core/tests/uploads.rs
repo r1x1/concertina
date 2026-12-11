@@ -98,6 +98,15 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
                 return;
             }
             // The upload must start the upgrade before the server releases its ticket.
+            if mode == "require_ticket" {
+                let (early, _) = listener.accept().await.unwrap();
+                #[allow(clippy::result_large_err, reason = "Tungstenite handshake callback")]
+                let reject = |_: &Upgrade, _: Response| {
+                    Err(tokio_tungstenite::tungstenite::http::Response::builder()
+                        .status(425).body(Some("Ticket pending".to_owned())).unwrap())
+                };
+                assert!(accept_hdr_async(early, reject).await.is_err());
+            }
             let early=if mode=="overlap" {
                 Some(tokio::time::timeout(Duration::from_secs(1),accept(&listener,BYTES)).await.unwrap())
             } else {None};
@@ -274,4 +283,10 @@ async fn slow_receiver_reports_multiple_confirmed_progress_updates_before_finish
 #[tokio::test]
 async fn upload_opens_data_socket_while_ticket_is_pending() {
     assert_eq!(run("overlap").await.0,Phase::Done);
+}
+
+#[tokio::test]
+async fn premature_upgrade_retries_with_the_issued_upload_ticket() {
+    let (phase, error, _) = run("require_ticket").await;
+    assert_eq!(phase, Phase::Done, "{error}");
 }
