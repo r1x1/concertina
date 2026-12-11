@@ -94,6 +94,7 @@ class WorkspaceSidebarTest {
                 if (sessionExpanded) listOf(tab to window, remote to null).forEach { (group, local) ->
                     WorkspaceTab(group, local, windows, model.activeClient, state, firstPane.id, ready = true, preview = false,
                         badges = ActivityBadges(), activity = emptyMap(),
+                        status = tabRowStatus(group, emptyMap(), emptySet(), state.takeIf { local != null }),
                         onOpen = { picked = it.pane.block }, onClose = { closed = it },
                         onCreatePane = model.activeClient::createPane,
                         expanded = if (local == null) true else tabExpanded, onToggle = { tabExpanded = !tabExpanded },
@@ -107,10 +108,16 @@ class WorkspaceSidebarTest {
         assertTrue(label(firstPane.label).bottom < label("Build logs").top)
         ui.onNode(hasText(firstPane.label) and isSelected()).assertIsDisplayed()
         val shortPaneRow = ui.onNode(hasText(secondPane.label) and hasClickAction()).getUnclippedBoundsInRoot()
-        val shortPaneStatus = label("Working")
+        val shortPaneStatus = ui.onNode(
+            hasText("Working") and hasAnyAncestor(hasContentDescription("Panes in Development")),
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
         assertEquals((shortPaneRow.right - 4.dp).value, shortPaneStatus.right.value, 1f)
         ui.onNodeWithText("Remote shell").assertIsDisplayed()
-        ui.onNodeWithText("· 2").assertDoesNotExist()
+        val tabSummary = ui.onNode(hasText("Development") and hasText("2 panes") and hasText("Working"))
+        tabSummary.assertIsDisplayed()
+        assertEquals(label("Development").left, label("2 panes").left)
+        assertTrue(label("Development").bottom <= label("2 panes").top)
         for (description in listOf("Session actions for Work", "Tab actions for Development", "Pane actions for Build logs")) {
             ui.onNodeWithContentDescription(description).assertDoesNotExist()
         }
@@ -137,7 +144,7 @@ class WorkspaceSidebarTest {
 
         ui.onNodeWithText("Development").performClick()
         ui.onNodeWithText("Build logs").assertDoesNotExist()
-        ui.onNodeWithText("· 2").assertIsDisplayed()
+        tabSummary.assertIsDisplayed()
         ui.onNodeWithText("Remote shell").assertIsDisplayed()
         ui.onNodeWithText("Work").performClick()
         ui.onNodeWithText("Remote shell").assertDoesNotExist()
@@ -167,7 +174,7 @@ class WorkspaceSidebarTest {
             Column(Modifier.width(300.dp)) {
                 rows.forEach { (tab, window) ->
                     WorkspaceTab(tab, window, windows, model.activeClient, state, state.selectedBlock, ready, preview,
-                        badges = ActivityBadges(), activity = emptyMap(), onOpen = {}, onClose = {},
+                        badges = ActivityBadges(), activity = emptyMap(), status = SessionRowStatus(), onOpen = {}, onClose = {},
                         onCreatePane = { anchors.add(it) },
                         expanded = if (window == first) firstExpanded else window == second && secondExpanded,
                         onToggle = {
@@ -193,6 +200,8 @@ class WorkspaceSidebarTest {
         }
         ui.onNodeWithContentDescription("New pane in Empty").assertDoesNotExist()
         ui.onNodeWithContentDescription("New pane in Remote").assertDoesNotExist()
+        ui.onNode(hasText("Build") and hasText("1 pane")).assertIsDisplayed()
+        ui.onNode(hasText("Empty") and hasText("0 panes")).assertIsDisplayed()
 
         ui.runOnIdle { ready = false }
         firstAdd.assertDoesNotExist()
@@ -253,12 +262,17 @@ class WorkspaceSidebarTest {
         val paneTitleBounds = paneTitle.getUnclippedBoundsInRoot()
         val cwd = ui.onNodeWithText(directory, useUnmergedTree = true).getUnclippedBoundsInRoot()
         val paneStatus = "Working · 42%"
-        val status = ui.onNodeWithText(paneStatus, useUnmergedTree = true)
+        val status = ui.onNode(
+            hasText(paneStatus) and hasAnyAncestor(hasContentDescription("Panes in ${window.label}")),
+            useUnmergedTree = true,
+        )
         val statusBounds = status.getUnclippedBoundsInRoot()
         assertEquals(paneTitleBounds.left, cwd.left)
         assertEquals((cwd.top + cwd.bottom).value, (statusBounds.top + statusBounds.bottom).value, 1f)
         assertTrue(cwd.right < statusBounds.left)
-        assertFalse(layout(paneStatus).isLineEllipsized(0))
+        val statusLayouts = mutableListOf<TextLayoutResult>()
+        status.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(statusLayouts)) }
+        assertFalse(statusLayouts.single().isLineEllipsized(0))
         for (sidebarWidth in listOf(260.dp, 266.dp)) {
             ui.runOnIdle { width = sidebarWidth }
             val titleLayout = layout(pane.label)

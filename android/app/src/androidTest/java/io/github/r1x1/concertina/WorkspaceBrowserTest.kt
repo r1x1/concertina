@@ -106,8 +106,10 @@ class WorkspaceBrowserTest {
     }
 
     @Test fun paneRowsStackVerticallyAndSearchFindsPanesInTheirTab() {
-        show(sessions=targets.take(1), catalog=sources.take(1))
-        ui.onNodeWithText("Tab 1").assertIsDisplayed()
+        val workingState = state.copy(workingBlocks = setOf("p1", "p2", "logs"))
+        show(current = { workingState }, sessions=targets.take(1), catalog=sources.take(1))
+        val tabSummary = ui.onNode(hasText("Tab 1") and hasText("10 panes") and hasText("2 working"))
+        tabSummary.assertIsDisplayed()
         ui.onNodeWithText("window-abc123").assertDoesNotExist()
         val first=ui.onNodeWithText("Pane 1").assertIsSelected().getUnclippedBoundsInRoot()
         val second=ui.onNodeWithText("Pane 2").getUnclippedBoundsInRoot()
@@ -115,6 +117,7 @@ class WorkspaceBrowserTest {
         assertTrue(second.top>=first.bottom)
         val search=ui.onNodeWithContentDescription("Search workspace")
         search.performTextReplacement("Pane 10")
+        tabSummary.assertIsDisplayed()
         ui.onNode(hasText("Pane 10") and hasAnyAncestor(hasContentDescription("Panes in Tab 1")))
             .assertIsDisplayed().performClick()
         assertEquals("p10",opened)

@@ -38,6 +38,39 @@ import kotlin.math.roundToInt
 internal fun TextStyle.forWorkspaceSidebar(): TextStyle =
     copy(fontSize = (fontSize.value - 1).sp, lineHeight = (lineHeight.value - 1).sp)
 
+internal fun workspacePaneCountLabel(count: Int): String = if (count == 1) "1 pane" else "$count panes"
+
+@Composable internal fun WorkspaceRowDetails(count: String?, status: SessionRowStatus) {
+    val hasStatus = status.label.isNotBlank() || status.busy
+    if (count == null && !hasStatus) return
+
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 17.sp).forWorkspaceSidebar()
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (count != null) {
+            Text(count, style = detail, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (hasStatus) {
+            val statusColor = workspaceStatusColor(status.state, status.terminalProgress)
+            val highlighted = status.state == ActivityState.BLOCKED || status.state == ActivityState.ERROR || status.unread > 0
+            Row(
+                Modifier.weight(1f, fill = false),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                CalmStatusDot(statusColor, pulsing = status.busy && status.progress == null, size = 6.dp)
+                Text(
+                    status.label.ifBlank { "Working" },
+                    style = detail.copy(fontWeight = if (highlighted) FontWeight.Medium else FontWeight.Normal),
+                    color = if (highlighted || status.state == ActivityState.WORKING) statusColor else muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 internal class WorkspaceMenuPress {
     private var downPosition: Offset? = null
     private var coordinates: LayoutCoordinates? = null

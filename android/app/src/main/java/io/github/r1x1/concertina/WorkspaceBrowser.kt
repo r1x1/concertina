@@ -57,11 +57,10 @@ internal fun workspaceHeaderSummary(
 ): String {
     if (preview) return "Offline preview"
     val sessions = if (sessionCount == 1) "1 session" else "$sessionCount sessions"
-    val panes = if (paneCount == 1) "1 pane" else "$paneCount panes"
     return when {
         serverCount > 1 -> "$serverCount servers · $sessions"
         sessionCount == 0 -> "No sessions yet"
-        paneCount > 0 -> "$sessions · $panes"
+        paneCount > 0 -> "$sessions · ${workspacePaneCountLabel(paneCount)}"
         else -> sessions
     }
 }
@@ -241,15 +240,15 @@ internal fun mergeWorkspaceCatalog(
     val groups = if (activeOrder != null && order != null) {
         activeOrder.reveal(filteredGroups, order.drag.displayOrder(order.keys))
     } else filteredGroups
-    val sessionStatus = remember(model.activitySources) {
-        model.activitySources.filter { it.connected }.associate { source ->
-            (source.server.id to source.server.endpoint) to source.items.distinctBy { it.key }.groupBy { it.session }
-                .mapValues { (_, records) -> sessionRowStatus(records, source.seen) }
-        }
+    val connectedActivity = remember(model.activitySources) {
+        model.activitySources.filter { it.connected }.associateBy { it.server.id to it.server.endpoint }
     }
-    val serverStatus = remember(model.activitySources) {
-        model.activitySources.filter { it.connected }.associate { source ->
-            (source.server.id to source.server.endpoint) to sessionRowStatus(source.items.distinctBy { it.key }, source.seen)
+    val sessionActivity = remember(connectedActivity) {
+        connectedActivity.mapValues { (_, source) -> source.items.distinctBy { it.key }.groupBy { it.session } }
+    }
+    val serverStatus = remember(connectedActivity) {
+        connectedActivity.mapValues { (_, source) ->
+            sessionRowStatus(source.items.distinctBy { it.key }, source.seen)
         }
     }
     val badges = remember(model.activitySources, server, session, windows) {
@@ -509,6 +508,8 @@ internal fun mergeWorkspaceCatalog(
                 }
                 val serverKey = keys.server
                 val fullGroup = byServer.getValue(group.server.id)
+                val serverIdentity = group.server.id to group.server.endpoint
+                val seen = connectedActivity[serverIdentity]?.seen.orEmpty()
                 val open = orderedParent != null || branchOpen(serverKey)
                 item(key = serverKey, contentType = "server") {
                     serverRow(group, open, {
@@ -522,6 +523,7 @@ internal fun mergeWorkspaceCatalog(
                 val sessionAppearance = if (connected || (local && preview)) Modifier else DisconnectedSessionAppearance
                 for (section in group.sessions) {
                     val target = section.target
+                    val records = sessionActivity[serverIdentity]?.get(target.session.id).orEmpty()
                     val current = local && target.session.id == currentId
                     val sectionKey = keys.session(target.session.id)
                     val reorderSessions = orderedParent != null && orderedParent.session == null
@@ -537,8 +539,7 @@ internal fun mergeWorkspaceCatalog(
                                 current = current,
                                 expanded = expanded,
                                 preview = preview && current,
-                                status = sessionStatus[group.server.id to group.server.endpoint]?.get(target.session.id)
-                                    ?: SessionRowStatus(),
+                                status = sessionRowStatus(records, seen),
                                 canCreateTab = current && ready && !preview && !(expanded && showNewTab),
                                 onNewTab = client::createTab,
                                 onReorder = if (activeOrder == null && fullGroup.sessions.size > 1) ({
@@ -591,11 +592,14 @@ internal fun mergeWorkspaceCatalog(
                             }
                         }
                     }
+                    val fullTabs = fullGroup.sessions.first { it.target.session.id == target.session.id }.tabs.associateBy { it.id }
+                    val activityByPane = records.groupBy { it.block }
                     for (tab in section.tabs) {
                         val tabKey = keys.tab(target.session.id, tab.id)
                         val reorderTabs = orderedSection != null && orderedSection.tab == null
                         val reorderPanes = orderedSection?.tab == tab.id
                         val window = if (current) windows.firstOrNull { it.id == tab.id } else null
+                        val fullTab = fullTabs.getValue(tab.id)
                         item(key = tabKey, contentType = "tab") {
                             InlineReorderRow(order, tabKey, tab.label.ifBlank { "Panes" }) {
                                 WorkspaceBranchBody(sessionAppearance) {
@@ -610,6 +614,8 @@ internal fun mergeWorkspaceCatalog(
                                         preview = preview && current,
                                         badges = badges,
                                         activity = activity,
+                                        status = if (connected) tabRowStatus(fullTab, activityByPane, seen, state.takeIf { window != null })
+                                            else SessionRowStatus(),
                                         onOpen = { pane ->
                                             if (window != null) onPane(pane.pane.block)
                                             else missedPane = !onOpenCatalog(pane)
@@ -627,6 +633,7 @@ internal fun mergeWorkspaceCatalog(
                                         onReorderPanes = { id ->
                                             beginReorder(WorkspaceOrderParent(group.server, target.session.id, tab.id), id)
                                         },
+                                        paneCount = fullTab.panes.size,
                                         reordering = reorderTabs,
                                         separatePanes = reorderPanes,
                                     )

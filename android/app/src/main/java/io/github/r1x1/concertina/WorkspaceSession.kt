@@ -40,25 +40,34 @@ internal data class SessionRowStatus(
     val terminalProgress: TerminalProgress? = null,
 )
 
-internal fun sessionRowStatus(records: List<ActivityRecord>, seen: Set<String>): SessionRowStatus {
+internal fun sessionRowStatus(
+    records: List<ActivityRecord>,
+    seen: Set<String>,
+    livePanes: List<PaneTileStatus> = emptyList(),
+): SessionRowStatus {
     val record = records.minByOrNull { it.state.priority }
-    val report = record?.terminalProgress
-    val progress = record?.progress ?: report?.percent
+    val live = livePanes.minByOrNull { it.state?.priority ?: Int.MAX_VALUE }
+        ?.takeIf { (it.state?.priority ?: Int.MAX_VALUE) < (record?.state?.priority ?: Int.MAX_VALUE) }
+    val state = live?.state ?: record?.state
+    val report = if (live != null) live.terminalProgress else record?.terminalProgress
+    val progress = if (live != null) live.progress else record?.progress ?: report?.percent
     val unread = records.count { it.notifiable && it.key !in seen }
-    val working = records.count { it.state == ActivityState.WORKING || it.terminalProgress?.busy == true }
+    val working = records.count { it.state == ActivityState.WORKING || it.terminalProgress?.busy == true } +
+        livePanes.count { it.state == ActivityState.WORKING }
     val label = when {
         unread > 0 -> if (unread == 1) "1 unread update" else "$unread unread updates"
         working > 1 -> "$working working"
+        live != null -> live.label
         record?.state == ActivityState.WORKING -> listOf(record.stateLabel, progress?.let { "$it%" }.orEmpty())
             .filter { it.isNotBlank() }.joinToString(" · ")
         report != null -> report.description
         else -> ""
     }
     return SessionRowStatus(
-        state = record?.state,
+        state = state,
         label = label,
         progress = progress,
-        busy = report?.busy == true || (record?.state == ActivityState.WORKING && progress == null),
+        busy = report?.busy == true || (state == ActivityState.WORKING && progress == null),
         unread = unread,
         terminalProgress = report,
     )
@@ -66,8 +75,7 @@ internal fun sessionRowStatus(records: List<ActivityRecord>, seen: Set<String>):
 
 internal fun sessionCountLabel(detail: SessionDetail): String {
     val tabs = if (detail.tabs == 1) "1 tab" else "${detail.tabs} tabs"
-    val panes = if (detail.panes == 1) "1 pane" else "${detail.panes} panes"
-    return "$tabs · $panes"
+    return "$tabs · ${workspacePaneCountLabel(detail.panes)}"
 }
 
 @Composable internal fun WorkspaceSession(
@@ -95,11 +103,6 @@ internal fun sessionCountLabel(detail: SessionDetail): String {
     val menuPress = remember(canLongPress) { WorkspaceMenuPress() }
     val colors = MaterialTheme.colorScheme
     val headerBg = if (current) colors.surfaceVariant.copy(alpha = 0.4f) else Color.Transparent
-    val countText = target.detail?.let(::sessionCountLabel)
-    val hasStatus = status.label.isNotBlank() || status.busy
-    val statusColor = workspaceStatusColor(status.state, status.terminalProgress)
-    val highlightStatus = status.state == ActivityState.BLOCKED || status.state == ActivityState.ERROR || status.unread > 0
-    val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 17.sp).forWorkspaceSidebar()
     val sessionMenu: @Composable () -> Unit = {
         ContextActionMenu(menu, { menu = false }, menuPress.anchor) {
             if (!current) MenuAction("Switch to session", ChromeIcon.RIGHT) { menu = false; onSelect() }
@@ -155,37 +158,7 @@ internal fun sessionCountLabel(detail: SessionDetail): String {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (countText != null || hasStatus) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (countText != null) {
-                                Text(
-                                    countText,
-                                    style = detail,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (hasStatus) Row(verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f, fill = false),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                CalmStatusDot(
-                                    color = statusColor,
-                                    pulsing = status.busy && status.progress == null,
-                                    size = 6.dp,
-                                )
-                                Text(
-                                    status.label.ifBlank { "Working" },
-                                    style = detail.copy(
-                                        fontWeight = if (highlightStatus) FontWeight.Medium else FontWeight.Normal,
-                                    ),
-                                    color = if (highlightStatus || status.state == ActivityState.WORKING) statusColor else colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+                    WorkspaceRowDetails(target.detail?.let(::sessionCountLabel), status)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

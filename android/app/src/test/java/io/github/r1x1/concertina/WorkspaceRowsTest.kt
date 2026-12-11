@@ -60,4 +60,32 @@ class WorkspaceRowsTest {
         assertEquals(1, unread.unread)
         assertEquals("1 unread update", unread.label)
     }
+
+    @Test fun tabStatusCombinesCatalogRecordsAndLiveActivityForItsOwnPanes() {
+        val server = ServerProfile.create("Studio", "https://studio.example", "studio")
+        val session = SessionItem("s", "Work")
+        fun pane(block: String) = PaneCatalogTarget(server, session,
+            PaneCatalogEntry(session.id, block, block, ProgramIdentity.Terminal, "", "", "new-tab"), null)
+        val tab = BrowserTabGroup("new-tab", "Build", listOf(pane("a"), pane("b")))
+        val working = ActivityRecord.parse(JSONObject("""{"session":"s","window":"old-tab","block":"a","state":"working"}"""))!!
+        val blocked = ActivityRecord.parse(JSONObject("""{"session":"s","window":"new-tab","block":"c","state":"blocked"}"""))!!
+        val records = listOf(working, blocked).groupBy { it.block }
+        val live = AppState(workingBlocks = setOf("a", "b", "c"))
+
+        val running = tabRowStatus(tab, records, emptySet(), live)
+        assertEquals("2 working", running.label)
+        assertTrue(running.busy)
+        assertEquals(0, running.unread)
+        assertEquals("Working", tabRowStatus(tab, records, emptySet(), local = null).label)
+
+        val completion = working.copy(block = "b", state = ActivityState.DONE)
+        val updates = records + ("b" to listOf(completion))
+        assertEquals("1 unread update", tabRowStatus(tab, updates, emptySet(), live).label)
+        assertEquals("2 working", tabRowStatus(tab, updates, setOf(completion.key), live).label)
+
+        val progress = AppState(terminalProgress = mapOf("b" to TerminalProgress("set", 42)))
+        val determinate = tabRowStatus(tab, emptyMap(), emptySet(), progress)
+        assertEquals("Working · 42%", determinate.label)
+        assertEquals(42, determinate.progress)
+    }
 }

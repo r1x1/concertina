@@ -15,7 +15,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 internal data class TerminalCloseTarget(val session: String, val id: String, val label: String, val tab: Boolean, val blocks: List<String>)
 
@@ -48,6 +47,30 @@ internal fun paneTileStatus(app: AppState, record: ActivityRecord?, block: Strin
         else -> ""
     }
     return PaneTileStatus(effective, label, progress, effective == ActivityState.WORKING && progress == null, unread, currentReport)
+}
+
+internal fun tabRowStatus(
+    tab: BrowserTabGroup,
+    activityByPane: Map<String, List<ActivityRecord>>,
+    seen: Set<String>,
+    local: AppState?,
+): SessionRowStatus {
+    val records = mutableListOf<ActivityRecord>()
+    val livePanes = mutableListOf<PaneTileStatus>()
+    for (target in tab.panes) {
+        val block = target.pane.block
+        val paneRecords = activityByPane[block].orEmpty()
+        records += paneRecords
+        if (paneRecords.any { it.state.priority <= ActivityState.WORKING.priority || it.terminalProgress != null }) continue
+
+        if (local != null) {
+            val live = paneTileStatus(local, null, block, unread = 0)
+            if (live.state != null) livePanes += live
+        } else if (target.activity == ActivityState.WORKING) {
+            livePanes += PaneTileStatus(ActivityState.WORKING, "Working", null, true, 0, null)
+        }
+    }
+    return sessionRowStatus(records, seen, livePanes)
 }
 
 internal val RaisedMenuShape = RoundedCornerShape(14.dp)
@@ -108,6 +131,7 @@ private fun workspacePaneInfo(
     preview: Boolean,
     badges: ActivityBadges,
     activity: Map<String, ActivityRecord>,
+    status: SessionRowStatus,
     onOpen: (PaneCatalogTarget) -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
     onCreatePane: (String) -> Unit,
@@ -115,6 +139,7 @@ private fun workspacePaneInfo(
     onToggle: () -> Unit,
     onReorderTabs: () -> Unit,
     onReorderPanes: (String) -> Unit,
+    paneCount: Int = tab.panes.size,
     reordering: Boolean = false,
     separatePanes: Boolean = false,
 ) {
@@ -150,23 +175,21 @@ private fun workspacePaneInfo(
                         stateDescription = if (hasActivePane) "Current tab, ${expansion.lowercase()}" else expansion
                     }
                     .heightIn(min = 48.dp)
-                    .padding(start = 28.dp),
+                    .padding(start = 28.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 WorkspaceDisclosure(expanded, if (hasActivePane) colors.primary else colors.onSurfaceVariant)
-                Text(
-                    title,
-                    Modifier.weight(1f),
-                    style = SettingsType.detail.copy(fontWeight = if (hasActivePane) FontWeight.SemiBold else FontWeight.Medium)
-                        .forWorkspaceSidebar(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (hasActivePane) colors.onSurface else colors.onSurfaceVariant,
-                )
-                if (tab.panes.size > 1 && !expanded) {
-                    Text("· ${tab.panes.size}", style = SettingsType.detail.copy(fontSize = 12.sp).forWorkspaceSidebar(),
-                        color = colors.onSurfaceVariant, maxLines = 1)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        title,
+                        style = SettingsType.detail.copy(fontWeight = if (hasActivePane) FontWeight.SemiBold else FontWeight.Medium)
+                            .forWorkspaceSidebar(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (hasActivePane) colors.onSurface else colors.onSurfaceVariant,
+                    )
+                    WorkspaceRowDetails(workspacePaneCountLabel(paneCount), status)
                 }
             }
             if (newPane != null) {
