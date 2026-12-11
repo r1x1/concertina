@@ -17,6 +17,7 @@ import org.json.JSONObject
 import androidx.core.content.edit
 
 internal class RexConnection(application: Application, private val scope: CoroutineScope, val savedEndpoint: String, private val preferences: SharedPreferences = application.getSharedPreferences("rex",0)) {
+    var windowsShell: WindowsShell = WindowsShell.WSL
     var lastSessionId by mutableStateOf(preferences.getString("last_session:$savedEndpoint","").orEmpty())
         private set
     var paneFrames by mutableStateOf<Map<String,TerminalScreen>>(emptyMap())
@@ -496,11 +497,14 @@ internal class RexConnection(application: Application, private val scope: Corout
         val name=label.trim()
         if(!state.value.connected || state.value.creating || navigationRequest.pending || optionalSessionNameError(name)!=null) return false
         activation.navigate();resizeJob?.cancel();cancelKeyRepeats()
-        return command("new_session","label" to name)
+        return command("new_session", "label" to name, "windowsShell" to windowsShell.key)
     }
     fun createTab() {
         val current = state.value
-        if (current.connected && !current.creating && !navigationRequest.pending && current.selectedSession.isNotBlank()) {activation.navigate();resizeJob?.cancel();cancelKeyRepeats();command("new_tab", "session" to current.selectedSession)}
+        if (current.connected && !current.creating && !navigationRequest.pending && current.selectedSession.isNotBlank()) {
+            activation.navigate();resizeJob?.cancel();cancelKeyRepeats()
+            command("new_tab", "session" to current.selectedSession, "windowsShell" to windowsShell.key)
+        }
     }
     fun createPane(anchor: String, keepTiled: Boolean = false) {
         val current = state.value
@@ -510,7 +514,8 @@ internal class RexConnection(application: Application, private val scope: Corout
         resizeJob?.cancel()
         cancelKeyRepeats()
         command("new_pane", "session" to current.selectedSession, "anchor" to anchor,
-            "direction" to PaneSplit.preferred(preferences).direction, "keepTiled" to keepTiled)
+            "direction" to PaneSplit.preferred(preferences).direction, "keepTiled" to keepTiled,
+            "windowsShell" to windowsShell.key)
     }
     fun closePane(session: String,id: String) {
         val current=state.value

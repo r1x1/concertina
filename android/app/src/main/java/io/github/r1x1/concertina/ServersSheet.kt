@@ -140,7 +140,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     server: ServerProfile?,onClose: ()->Unit,status: ServerStatus=ServerStatus(),
     onDisconnect: (() -> Unit)?=null,onRemove: (() -> Unit)?=null,backDescription: String="Back to servers",
     urlChangeImpact: (String)->ServerUrlChangeImpact={ServerUrlChangeImpact()},
-    onSave: (String,String,ServerIcon)->String?,
+    onSave: (ServerProfile)->String?,
 ) {
     fun tailnetRunning(status: org.json.JSONObject)=status.optJSONObject("tailscale")?.optString("BackendState")=="Running"
     val tailnetConnected by remember {NetworkSettings.status.map {tailnetRunning(it)}}
@@ -150,6 +150,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     var name by rememberSaveable(server?.id) {mutableStateOf(server?.label.orEmpty())}
     var endpoint by rememberSaveable(server?.id) {mutableStateOf(server?.endpoint.orEmpty())}
     var icon by rememberSaveable(server?.id) {mutableStateOf(server?.icon ?: ServerIcon.GLOBE)}
+    var shellChoice by rememberSaveable(server?.id) { mutableStateOf(server?.windowsShell ?: WindowsShell.WSL) }
+    var shellEndpoint by rememberSaveable(server?.id) { mutableStateOf(server?.endpoint) }
     var error by remember {mutableStateOf<String?>(null)}
     var route by rememberSaveable(server?.id) {mutableStateOf(savedRoute)}
     var selectedKey by rememberSaveable(server?.id) {mutableStateOf(savedKey)}
@@ -165,8 +167,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val normalized=remember(endpoint) {runCatching {ServerProfile.normalizeEndpoint(endpoint)}.getOrNull()}
     val ssh=normalized?.startsWith("ssh://")==true
     val changeImpact=server?.takeIf {normalized!=null && normalized!=it.endpoint}?.let {urlChangeImpact(it.id)}
-    val reachable=status.connected && normalized!=null && normalized==server?.endpoint &&
+    val savedConnection=normalized!=null && normalized==server?.endpoint &&
         route==savedRoute && (!ssh || selectedKey==savedKey)
+    val reachable = status.connected && savedConnection
+    val windowsShell = shellChoice.takeIf { shellEndpoint == normalized } ?: WindowsShell.WSL
 
     val checkAllowed=normalized!=null && !busy && !networkOpen
     val checkingKey=selectedKey.takeIf {ssh}
@@ -185,7 +189,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             urlCheck=NetworkSettings.checkServer(normalized,route,checkingKey)
         }
     }
-    val urlState=if(reachable) ServerUrlCheck.Reachable(status.version) else urlCheck
+    val urlState = if (reachable) ServerUrlCheck.Reachable(status.info) else urlCheck
+    val info = (urlState as? ServerUrlCheck.Reachable)?.info ?: status.info.takeIf { savedConnection }
 
     fun save(profile: ServerProfile) {
         if(busy) return
@@ -201,7 +206,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             try {
                 error=NetworkSettings.saveRoute(profile.endpoint,requestedRoute) ?:
                     (if(usesKey) NetworkSettings.assignKey(profile.endpoint,requestedKey) else null) ?:
-                    onSave(profile.label,profile.endpoint,profile.icon)
+                    onSave(profile)
                 committed=error==null
             } catch(cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -220,7 +225,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
     fun requestSave() {
         if(busy) return
-        val profile=runCatching {ServerProfile.create(name,endpoint,icon=icon)}.getOrElse {error=it.message;return}
+        val profile = runCatching {
+            ServerProfile.create(name, endpoint, icon = icon, windowsShell = windowsShell)
+        }.getOrElse { error = it.message; return }
         if(server!=null && profile.endpoint!=server.endpoint && urlChangeImpact(server.id).requiresConfirmation) {
             pendingUrlChange=profile
         } else save(profile)
@@ -258,6 +265,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 }})
             if(route==ServerNetworkRoute.PHONE && urlState is ServerUrlCheck.Error)
                 LocalNetworkPermissionAction(onGranted={checkAttempt++})
+            if (info != null) {
+                ServerDetails(info, status.identity.takeIf { reachable }.orEmpty())
+                if (info.windows) {
+                    WindowsShellField(windowsShell, enabled = !busy) { choice ->
+                        shellChoice = choice
+                        shellEndpoint = normalized
+                        error = null
+                    }
+                }
+            }
             if(normalized!=null) {
                 Column {
                     ExposedDropdownMenuBox(routesOpen,{if(!busy) routesOpen=it}) {
@@ -324,6 +341,62 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
 }
 
+@Composable private fun ServerDetails(info: RexServerInfo, identity: String) {
+    val rows = remember(info, identity) {
+        listOf(
+            "Platform" to info.platformLabel,
+            "API revision" to info.apiRevision?.toString().orEmpty(),
+            "Build" to info.buildLabel,
+            "Connected as" to identity,
+        ).filter { (_, value) -> value.isNotBlank() }
+    }
+    if (rows.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().background(colors.surfaceContainerLow, RoundedCornerShape(10.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        rows.forEach { (label, value) ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(label, Modifier.weight(1f), style = SettingsType.row, color = colors.onSurfaceVariant)
+                Text(value, Modifier.weight(1.4f), style = SettingsType.row, textAlign = TextAlign.End)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun WindowsShellField(shell: WindowsShell, enabled: Boolean, onSelect: (WindowsShell)->Unit) {
+    var open by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    ExposedDropdownMenuBox(open, { if (enabled) open = it }) {
+        OutlinedTextField(
+            shell.label, {}, Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = enabled),
+            readOnly = true, enabled = enabled, singleLine = true, shape = RoundedCornerShape(10.dp),
+            textStyle = SettingsType.body, label = { Text("Default shell") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            supportingText = {
+                Text(
+                    if (shell == WindowsShell.POWERSHELL_7) "Requires PowerShell 7 on the server."
+                    else "Used for new sessions, tabs, and panes.",
+                    style = SettingsType.detail,
+                )
+            },
+        )
+        ExposedDropdownMenu(open, { open = false }, shape = RaisedMenuShape,
+            containerColor = colors.surfaceContainerHigh, border = colors.raisedMenuBorder()) {
+            WindowsShell.entries.forEach { choice ->
+                DropdownMenuItem(
+                    text = { Text(choice.label, style = SettingsType.row) },
+                    modifier = Modifier.semantics { selected = shell == choice },
+                    trailingIcon = { if (shell == choice) ChromeSymbol(ChromeIcon.CHECK, Modifier.size(16.dp), colors.primary) },
+                    onClick = { open = false; onSelect(choice) },
+                )
+            }
+        }
+    }
+}
+
 @Composable private fun ServerUrlStatus(status: ServerUrlCheck) {
     val colors=MaterialTheme.colorScheme
     val success=colors.primary
@@ -339,8 +412,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     ChromeSymbol(ChromeIcon.CHECK,Modifier.size(14.dp),success)
                     Text(buildAnnotatedString {
                         withStyle(SpanStyle(color=success)) {append("Reachable")}
-                        if(status.version.isNotBlank()) withStyle(SpanStyle(color=colors.onSurfaceVariant)) {
-                            append(" · Rex ${status.version}")
+                        if(status.info.version.isNotBlank()) withStyle(SpanStyle(color=colors.onSurfaceVariant)) {
+                            append(" · Rex ${status.info.version}")
                         }
                     },style=SettingsType.detail)
                 }

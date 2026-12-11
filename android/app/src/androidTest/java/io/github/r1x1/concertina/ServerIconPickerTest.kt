@@ -39,7 +39,7 @@ class ServerIconPickerTest {
         val server=ServerProfile.create("Work Mac","https://work.example","work",ServerIcon.MAC_MINI)
         var saved: Triple<String,String,ServerIcon>?=null;var closed=0
         ui.setContent {ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
-            ServerEditor(server,{closed++}) {name,url,icon->saved=Triple(name,url,icon);null}
+            ServerEditor(server,{closed++}) {saved=Triple(it.label,it.endpoint,it.icon);null}
         }}
         ui.onNodeWithContentDescription("Choose server icon").performClick()
         ui.onNode(hasText("MacBook") and hasAnyAncestor(isPopup())).performClick()
@@ -53,7 +53,7 @@ class ServerIconPickerTest {
             ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
                 SettingsWindow {
                     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,fontScale=2f)) {
-                        ServerEditor(server,{}) {_,_,_->null}
+                        ServerEditor(server,{}) {null}
                     }
                 }
             }
@@ -75,7 +75,7 @@ class ServerIconPickerTest {
         val open=mutableStateOf(true)
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
             if(open.value) ServerEditor(server,{open.value=false},
-                status=ServerStatus("connected",version="0.1.0-preview.25"),onRemove={removes++}) {_,_,_->null}
+                status=ServerStatus("connected",info=RexServerInfo(version="0.1.0-preview.25")),onRemove={removes++}) {null}
         }}
         ui.onNodeWithText("Reachable · Rex 0.1.0-preview.25").assertIsDisplayed()
         ui.onNodeWithText(server.endpoint).performTextReplacement("https://other.example")

@@ -501,7 +501,9 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                             ?.let { profile -> { model.disconnectServer(profile.id) } },
                         onRemove = server?.let { profile -> { model.forgetServer(profile.id) } },
                         urlChangeImpact = model::serverUrlChangeImpact,
-                        onSave = { label, url, icon -> model.saveServer(server?.id, label, url, icon) })
+                        onSave = { profile ->
+                            model.saveServer(server?.id, profile.label, profile.endpoint, profile.icon, profile.windowsShell)
+                        })
                 }
             }
             Page.FORWARDS -> PortForwardSheet(model.forwardServers(),model.activeServerId,onClose=::back,onStart={id->

@@ -35,19 +35,23 @@ class ServerUrlCheckTest {
             }))
             rex.start(InetAddress.getByName("127.0.0.1"),0)
             var saves=0
-            ui.setContent {MaterialTheme {ServerEditor(null,{}) {_,_,_->saves++;null}}}
+            ui.setContent {MaterialTheme {ServerEditor(null,{}) {saves++;null}}}
             ui.onNodeWithText("HTTPS address or ssh://user@host").assertIsDisplayed()
             val url="http://127.0.0.1:${rex.port}"
             ui.onNodeWithText("Server URL").performTextInput(url)
             ui.waitUntil(8_000) {requestedVersion.get()!=null}
             ui.onNodeWithText("Checking…").assertIsDisplayed()
             val (ws,id)=requestedVersion.get()
-            ws.send("""{"type":"response","id":"$id","payload":{"rex_version":"0.1.0-preview.25"}}""")
+            ws.send("""{"type":"response","id":"$id","payload":{"rex_version":"0.1.0-preview.25","platform":"windows_arm64","api_revision":37}}""")
             val reachable="Reachable · Rex 0.1.0-preview.25"
             ui.waitUntil(8_000) {ui.onAllNodesWithText(reachable).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithText(reachable).assertIsDisplayed()
+            ui.onNodeWithText("Windows · ARM64").assertIsDisplayed()
+            ui.onNodeWithText("Default shell").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText(url).performScrollTo()
             ui.onNodeWithText(url).performTextReplacement("http://127.0.0.1:1")
             ui.onNodeWithText(reachable).assertDoesNotExist()
+            ui.onNodeWithText("Default shell").assertDoesNotExist()
             ui.waitUntil(8_000) {ui.onAllNodesWithText("Can't reach server",substring=true).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithText("Can't reach server",substring=true).assertIsDisplayed()
             ui.runOnIdle {assertEquals(0,saves)}

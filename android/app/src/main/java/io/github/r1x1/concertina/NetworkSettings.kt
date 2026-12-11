@@ -76,8 +76,7 @@ internal object NetworkSettings {
                 return@withContext ServerUrlCheck.Error("Connection check failed")
             }
             val failure=response.optString("error")
-            if(failure.isBlank()) ServerUrlCheck.Reachable(response.optString("version","")
-                .takeUnless {response.isNull("version")}.orEmpty().filterNot {it.isISOControl()}.take(100))
+            if(failure.isBlank()) ServerUrlCheck.Reachable(RexServerInfo.parse(response))
             else ServerUrlCheck.Error(serverCheckFailure(failure))
         }
 

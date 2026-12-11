@@ -265,15 +265,18 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
 
     private fun connection(profile: ServerProfile): RexConnection = connections.getOrPut(profile.id) {
         RexConnection(getApplication(),viewModelScope,profile.endpoint,preferences).also {client->
+            client.windowsShell = profile.windowsShell
             client.visible=profile.id==activeServerId || (profile==ServerProfile.Empty && activeServerId.isBlank())
             palette?.let(client::updateTerminalTheme)
             if(!foreground) client.pause()
             observers[profile.id]=viewModelScope.launch {
                 var lastEpoch: Long?=null
                 client.chromeState.collect {state->
-                    val wasConnected=serverStatuses[profile.id]?.connected==true
-                    val next=ServerStatus(state.phase,state.error,state.serverVersion)
-                    if(serverStatuses[profile.id]!=next) serverStatuses=serverStatuses+(profile.id to next)
+                    val previous = serverStatuses[profile.id]
+                    val wasConnected = previous?.connected == true
+                    val info = if (state.serverInfo != RexServerInfo()) state.serverInfo else previous?.info ?: state.serverInfo
+                    val next = ServerStatus(state.phase, state.error, info, state.identity.takeIf { state.connected }.orEmpty())
+                    if (previous != next) serverStatuses = serverStatuses + (profile.id to next)
                     if(!state.connected || lastEpoch!=null && lastEpoch!=state.connectionEpoch)
                         dropPaneCatalog(profile.id)
 
@@ -512,11 +515,17 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             cancelsDownload=downloads.active?.server?.id==id || downloads.pendingSave?.server?.id==id,
         )
     }
-    fun saveServer(id: String?,label: String,endpoint: String,icon: ServerIcon?=null): String? = runCatching {
+    fun saveServer(
+        id: String?, label: String, endpoint: String,
+        icon: ServerIcon? = null, windowsShell: WindowsShell? = null,
+    ): String? = runCatching {
         val old = id?.let { serverId ->
             requireNotNull(servers.firstOrNull { it.id == serverId }) { "That server is no longer saved" }
         }
-        val profile=ServerProfile.create(label,endpoint,id ?: java.util.UUID.randomUUID().toString(),icon ?: old?.icon ?: ServerIcon.GLOBE)
+        val profile = ServerProfile.create(
+            label, endpoint, id ?: java.util.UUID.randomUUID().toString(),
+            icon ?: old?.icon ?: ServerIcon.GLOBE, windowsShell ?: old?.windowsShell ?: WindowsShell.WSL,
+        )
         require(servers.none {it.id!=profile.id && it.endpoint==profile.endpoint}) {"That server is already saved"}
         if(old!=null && old.endpoint!=profile.endpoint) {
             workspaceOutline.forget(old)
@@ -527,6 +536,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             removeConnection(old.id)
         }
         servers=if(old==null) servers+profile else servers.map {if(it.id==profile.id) profile else it}
+        connections[profile.id]?.windowsShell = profile.windowsShell
         if(activeServerId==profile.id) activeClient=connection(profile)
         when {
             old==null -> connectServer(profile.id)

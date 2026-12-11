@@ -60,7 +60,7 @@ data class AppState(
     internal val paneCatalog: PaneCatalogSnapshot? = null, internal val paneCatalogLoading: Boolean = false,
     val revision: Long = 0, val phase: String = "disconnected", val endpoint: String = "",
     internal val clipboardWrite: TerminalClipboardWrite?=null,
-    val identity: String = "", val serverVersion: String = "", val error: String = "", val notice: String = "",
+    val identity: String = "", val serverInfo: RexServerInfo = RexServerInfo(), val error: String = "", val notice: String = "",
     val supportsProgramResume: Boolean=false,val programResume: ProgramResumeStatus?=null,
     val recentClose: UndoTerminalClose?=null,val supportsUndoClose: Boolean=false,val undoClose: UndoTerminalClose?=null,
     val sessions: List<SessionItem> = emptyList(), val windows: List<WindowItem> = emptyList(),
@@ -97,7 +97,8 @@ data class AppState(
                 revision = root.optLong("revision"), navigationId = root.optLong("navigationId"),tabMoveId=root.optLong("tabMoveId"),paneMoveId=root.optLong("paneMoveId"),connectionEpoch=root.optLong("connectionEpoch"),otherOwner=root.optBoolean("otherOwner"),attentionCount=root.optInt("attentionCount").coerceIn(0,1024), phase = root.optString("phase", "disconnected"),
                 clipboardWrite=root.optJSONObject("clipboard")?.let {TerminalClipboardWrite(it.optLong("serial"),it.optString("text"),it.optString("block"),it.optLong("connection"),it.optLong("navigation"),it.optBoolean("local"))},
                 endpoint = root.optString("endpoint"), identity = root.optString("identity"),
-                serverVersion=root.optString("serverVersion"),
+                serverInfo=root.optJSONObject("serverInfo")?.let(RexServerInfo::parse)
+                    ?: RexServerInfo(version = root.optString("serverVersion")),
                 error = root.optString("error"), notice = root.optString("notice"),
                 supportsProgramResume=root.optBoolean("supportsProgramResume"),
                 programResume=root.optJSONObject("programResume")?.let {

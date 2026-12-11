@@ -16,7 +16,7 @@ class ServerEditorCompactTest {
     @get:Rule val ui=createComposeRule()
     @Test fun interruptedServerEntryRestoresTheDraft() {
         val restoration=StateRestorationTester(ui)
-        restoration.setContent {ServerEditor(null,{}) {_,_,_->null}}
+        restoration.setContent {ServerEditor(null,{}) {null}}
         ui.onNodeWithText("Name (optional)").performTextInput("Work")
         ui.onNodeWithText("Server URL").performTextInput("ssh://user@")
         restoration.emulateSavedInstanceStateRestore()
@@ -26,7 +26,7 @@ class ServerEditorCompactTest {
 
     @Test fun addingAServerUsesTheHostWhenTheNameIsBlank() {
         var saved by mutableStateOf<Pair<String,String>?>(null)
-        ui.setContent {ServerEditor(null,{}) {name,endpoint,_->saved=name to endpoint;null}}
+        ui.setContent {ServerEditor(null,{}) {saved=it.label to it.endpoint;null}}
         ui.onNodeWithText("Name (optional)").assertIsDisplayed()
         ui.onNodeWithText("Server URL").performTextInput("https://studio.example")
         ui.onNodeWithText("Save & connect").performClick()
@@ -39,7 +39,7 @@ class ServerEditorCompactTest {
         ui.setContent {
             ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
                 ServerEditor(server,{},status=if(connected) ServerStatus("connected") else ServerStatus(),
-                    onDisconnect=if(connected) ({connected=false}) else null,onRemove={}) {_,_,_->null}
+                    onDisconnect=if(connected) ({connected=false}) else null,onRemove={}) {null}
             }
         }
         ui.onNodeWithText("Name").performTextReplacement("Unsaved")
@@ -61,7 +61,7 @@ class ServerEditorCompactTest {
         var impact by mutableStateOf(ServerUrlChangeImpact(removesForwards=true))
         var savedEndpoint by mutableStateOf("")
         ui.setContent {
-            ServerEditor(server,{},urlChangeImpact={impact}) {_,endpoint,_->savedEndpoint=endpoint;null}
+            ServerEditor(server,{},urlChangeImpact={impact}) {savedEndpoint=it.endpoint;null}
         }
         val url=ui.onNodeWithText("Server URL")
         val save=ui.onNodeWithText("Save")
@@ -84,7 +84,7 @@ class ServerEditorCompactTest {
         var impact=ServerUrlChangeImpact()
         var saved by mutableStateOf<Pair<String,String>?>(null)
         ui.setContent {
-            ServerEditor(server,{},urlChangeImpact={impact}) {label,endpoint,_->saved=label to endpoint;null}
+            ServerEditor(server,{},urlChangeImpact={impact}) {saved=it.label to it.endpoint;null}
         }
         ui.onNodeWithText("Name").performTextReplacement("Draft name")
         ui.onNodeWithText("Server URL").performTextReplacement(newEndpoint)
@@ -109,6 +109,27 @@ class ServerEditorCompactTest {
         ui.onNodeWithText("Change server URL?").assertDoesNotExist()
     }
 
+    @Test fun connectedWindowsDetailsAndShellChoiceAreShownAndSaved() {
+        val server = ServerProfile.create("Workstation", "https://workstation.example")
+        var saved by mutableStateOf<ServerProfile?>(null)
+        ui.setContent {
+            ServerEditor(server, {}, status = ServerStatus(
+                phase = "connected",
+                info = RexServerInfo("1.0.2", "windows_amd64", 37, "08104eed97bd", "2026-12-07T23:10:15Z"),
+                identity = "Rex user",
+            )) { saved = it; null }
+        }
+        ui.onNodeWithText("Windows · x86-64").assertIsDisplayed()
+        ui.onNodeWithText("37").assertIsDisplayed()
+        ui.onNodeWithText("08104eed97 · 2026-12-07").assertIsDisplayed()
+        ui.onNodeWithText("Rex user").assertIsDisplayed()
+        ui.onNodeWithText("Default shell").performScrollTo().performClick()
+        ui.onNode(hasText("Windows PowerShell") and hasAnyAncestor(isPopup())).performClick()
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntil(5_000) { saved?.windowsShell == WindowsShell.WINDOWS_POWERSHELL }
+        assertEquals(server.endpoint, saved?.endpoint)
+    }
+
     @Test fun savedKeyActionsStayOnOneRowAndTheEditorFitsBothThemes() {
         val endpoint="ssh://compact-ui@127.0.0.1:2222"
         val pair=java.security.KeyPairGenerator.getInstance("RSA").apply {initialize(2048)}.generateKeyPair()
@@ -117,7 +138,7 @@ class ServerEditorCompactTest {
         var dark by mutableStateOf(false)
         try {
             ui.setContent {ConcertinaTheme(dark,ThemeCatalog.defaults[if(dark) 0 else 1]) {
-                ServerEditor(ServerProfile.create("Shipyard 2",endpoint),{},onRemove={}) {_,_,_->null}
+                ServerEditor(ServerProfile.create("Shipyard 2",endpoint),{},onRemove={}) {null}
             }}
             for(value in listOf(false,true)) {
                 ui.runOnIdle {dark=value}

@@ -100,7 +100,7 @@ class NetworkUiTest {
         var editor by mutableStateOf(false)
         compose.setContent {ConcertinaTheme(dark,ThemeCatalog.defaults[if(dark) 0 else 1]) {
             EmptyServerContent {editor=true}
-            if(editor) ServerEditor(null,{editor=false}) {_,_,_->null}
+            if(editor) ServerEditor(null,{editor=false}) {null}
         }}
         compose.onNodeWithText("Add server").performClick()
         compose.onNodeWithText("Connection network").assertDoesNotExist()
@@ -129,7 +129,7 @@ class NetworkUiTest {
     @Test fun existingServerEditorHasABackButton() {
         var closed=0
         val server=ServerProfile.create("Shipyard","https://shipyard")
-        compose.setContent {MaterialTheme {ServerEditor(server,{closed++}) {_,_,_->null}}}
+        compose.setContent {MaterialTheme {ServerEditor(server,{closed++}) {null}}}
         compose.onNodeWithText("Edit server").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to servers").assertIsDisplayed().performClick()
         compose.runOnIdle {assertEquals(1,closed)}
@@ -207,7 +207,7 @@ class NetworkUiTest {
         compose.runOnIdle {assertEquals(1,continued)}
     }
     @Test fun sshEditorOffersKeyImportAndKeylessConnection() {
-        compose.setContent {MaterialTheme {ServerEditor(ServerProfile.create("Test SSH","ssh://tester@example.com"),{}) {_,_,_->null}}}
+        compose.setContent {MaterialTheme {ServerEditor(ServerProfile.create("Test SSH","ssh://tester@example.com"),{}) {null}}}
         compose.onNodeWithText("Import new key").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("No key").assertIsDisplayed()
         compose.waitForIdle()

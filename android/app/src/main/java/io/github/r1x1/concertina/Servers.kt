@@ -3,6 +3,7 @@ package io.github.r1x1.concertina
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+import java.time.OffsetDateTime
 import java.util.Locale
 import java.util.UUID
 
@@ -17,15 +18,36 @@ internal enum class ServerNetworkRoute(val key: String,val label: String) {
     companion object {fun decode(value: String?)=entries.firstOrNull {it.key==value} ?: PHONE}
 }
 
-data class ServerProfile(val id: String,val label: String,val endpoint: String,val icon: ServerIcon=ServerIcon.GLOBE) {
+enum class WindowsShell(val key: String, val label: String) {
+    WSL("wsl", "WSL"),
+    WINDOWS_POWERSHELL("powershell", "Windows PowerShell"),
+    POWERSHELL_7("pwsh", "PowerShell 7"),
+    COMMAND_PROMPT("cmd", "Command Prompt"),
+    SERVER_DEFAULT("server", "Server default");
+
+    companion object {
+        fun decode(value: String?) = entries.firstOrNull { it.key == value } ?: WSL
+    }
+}
+
+data class ServerProfile(
+    val id: String,
+    val label: String,
+    val endpoint: String,
+    val icon: ServerIcon = ServerIcon.GLOBE,
+    val windowsShell: WindowsShell = WindowsShell.WSL,
+) {
     companion object {
         val Empty=ServerProfile("__empty__","No server","")
-        fun create(label: String,endpoint: String,id: String=UUID.randomUUID().toString(),icon: ServerIcon=ServerIcon.GLOBE): ServerProfile {
+        fun create(
+            label: String, endpoint: String, id: String = UUID.randomUUID().toString(),
+            icon: ServerIcon = ServerIcon.GLOBE, windowsShell: WindowsShell = WindowsShell.WSL,
+        ): ServerProfile {
             val normalized=normalizeEndpoint(endpoint)
             val name=label.trim().ifEmpty {URI(normalized).host.substringBefore('.')}
             require(name.length<=64) {"Use a server name of at most 64 characters"}
             require(name.none {it.isISOControl()}) {"Use a single-line server name"}
-            return ServerProfile(id,name,normalized,icon)
+            return ServerProfile(id, name, normalized, icon, windowsShell)
         }
         fun normalizeEndpoint(value: String): String {
             val uri=runCatching {URI(value.trim())}.getOrElse {throw IllegalArgumentException("Enter a complete server URL")}
@@ -51,11 +73,62 @@ object SavedServers {
             val array=JSONArray(text)
             (0 until array.length()).mapNotNull { index -> runCatching {
                 val item=array.getJSONObject(index)
-                ServerProfile.create(item.optString("label"),item.getString("endpoint"),item.getString("id"),ServerIcon.decode(item.optString("icon")))
+                ServerProfile.create(
+                    item.optString("label"), item.getString("endpoint"), item.getString("id"),
+                    ServerIcon.decode(item.optString("icon")), WindowsShell.decode(item.optString("windowsShell")),
+                )
             }.getOrNull() }.distinctBy {it.id}.distinctBy {it.endpoint}
         }.getOrElse {legacy()}
     }
-    fun encode(servers: List<ServerProfile>): String = JSONArray(servers.map {JSONObject().put("id",it.id).put("label",it.label).put("endpoint",it.endpoint).put("icon",it.icon.key)}).toString()
+    fun encode(servers: List<ServerProfile>): String = JSONArray(servers.map {
+        JSONObject().put("id", it.id).put("label", it.label).put("endpoint", it.endpoint)
+            .put("icon", it.icon.key).put("windowsShell", it.windowsShell.key)
+    }).toString()
+}
+
+data class RexServerInfo(
+    val version: String = "",
+    val platform: String = "",
+    val apiRevision: Long? = null,
+    val commit: String = "",
+    val builtAt: String = "",
+) {
+    val windows: Boolean get() = platform.substringBefore('_') == "windows"
+
+    val platformLabel: String get() {
+        val system = when (val name = platform.substringBefore('_')) {
+            "windows" -> "Windows"
+            "darwin" -> "macOS"
+            "linux" -> "Linux"
+            "freebsd" -> "FreeBSD"
+            else -> name
+        }
+        val architecture = when (val name = platform.substringAfter('_', "")) {
+            "amd64" -> "x86-64"
+            "arm64" -> "ARM64"
+            "386" -> "x86"
+            else -> name
+        }
+        return listOf(system, architecture).filter(String::isNotBlank).joinToString(" · ")
+    }
+
+    val buildLabel: String get() {
+        val date = runCatching { OffsetDateTime.parse(builtAt).toLocalDate().toString() }.getOrNull()
+        return listOfNotNull(commit.take(10).takeIf(String::isNotBlank), date).joinToString(" · ")
+    }
+
+    companion object {
+        fun parse(value: JSONObject): RexServerInfo {
+            fun text(key: String) = if (value.isNull(key)) "" else value.optString(key)
+            return RexServerInfo(
+                version = text("version"),
+                platform = text("platform"),
+                apiRevision = value.optLong("apiRevision", -1).takeIf { it >= 0 },
+                commit = text("commit"),
+                builtAt = text("builtAt"),
+            )
+        }
+    }
 }
 
 internal data class ServerUrlChangeImpact(
@@ -82,7 +155,7 @@ internal data class ServerUrlChangeImpact(
 internal sealed interface ServerUrlCheck {
     data object Editing: ServerUrlCheck
     data object Checking: ServerUrlCheck
-    data class Reachable(val version: String): ServerUrlCheck
+    data class Reachable(val info: RexServerInfo): ServerUrlCheck
     data class Error(val reason: String): ServerUrlCheck
 }
 
@@ -102,7 +175,13 @@ internal fun serverCheckFailure(error: String): String {
     }
 }
 
-data class ServerStatus(val phase: String="disconnected",val error: String="",val version: String="") {
+data class ServerStatus(
+    val phase: String = "disconnected",
+    val error: String = "",
+    val info: RexServerInfo = RexServerInfo(),
+    val identity: String = "",
+) {
+    val version: String get() = info.version
     val connected: Boolean get()=phase=="connected"
     val label: String get() = when (phase) {
         "connected" -> "Connected"

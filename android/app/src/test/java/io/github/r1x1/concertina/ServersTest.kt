@@ -2,6 +2,7 @@ package io.github.r1x1.concertina
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 
 class ServersTest {
     @Test fun sshURLsKeepUserAndOptionalSocketWithoutAllowingPasswords() {
@@ -52,4 +53,30 @@ class ServersTest {
         assertTrue(decoded.all {it.icon==ServerIcon.GLOBE})
     }
 
+    @Test fun preferredShellsAreSavedPerServerAndOldProfilesKeepWsl() {
+        val profiles = WindowsShell.entries.mapIndexed { index, shell ->
+            ServerProfile.create("Windows $index", "https://win$index", windowsShell = shell)
+        }
+        assertEquals(profiles, SavedServers.decode(SavedServers.encode(profiles), ""))
+        val json = """[
+            {"id":"old","label":"Old","endpoint":"https://old"},
+            {"id":"new","label":"New","endpoint":"https://new","windowsShell":"future-shell"}
+        ]"""
+        assertEquals(listOf(WindowsShell.WSL, WindowsShell.WSL), SavedServers.decode(json, "").map { it.windowsShell })
+    }
+
+    @Test fun serverMetadataIsParsedFromLiveStateAndAbsentFieldsStayOptional() {
+        val metadata = """{"version":"1.0.2","platform":"windows_amd64","apiRevision":37,"commit":"08104eed97bd","builtAt":"2026-12-07T23:10:15Z"}"""
+        val info = AppState.parse("""{"serverInfo":$metadata}""").serverInfo
+        assertEquals(RexServerInfo.parse(JSONObject(metadata)), info)
+        assertTrue(info.windows)
+        assertEquals("Windows · x86-64", info.platformLabel)
+        assertEquals(37L, info.apiRevision)
+        assertEquals("08104eed97 · 2026-12-07", info.buildLabel)
+        val old = AppState.parse("""{"serverVersion":"0.1.0"}""").serverInfo
+        assertEquals("0.1.0", old.version)
+        assertNull(old.apiRevision)
+        assertFalse(old.windows)
+        assertFalse(RexServerInfo(platform = "darwin_arm64").windows)
+    }
 }
