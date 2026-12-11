@@ -16,10 +16,11 @@ class ControlShortcutConfigTest {
         val items=ControlShortcutConfig.parse("L\nWorkspace = Space + L\nSpace + Ctrl + L")
         assertEquals(listOf("^L","Workspace","^Space ^L"),items.map {it.label})
         assertEquals(items,ControlShortcutConfig.parse(ControlShortcutConfig.editorText(items)))
+        assertEquals(items,ControlShortcutConfig.restore(ControlShortcutConfig.editorText(items)))
         assertEquals(ControlShortcutConfig.defaults,ControlShortcutConfig.restore(null))
         assertEquals(ControlShortcutConfig.defaults,ControlShortcutConfig.restore("Ctrl +"))
-        assertEquals(listOf(3,4,26,18,12,1,5,23,10,29),ControlShortcutConfig.defaults.map {ControlShortcutConfig.decode(it.keys).single().code})
-        assertEquals("Control C",ControlShortcutConfig.defaults.first().description)
+        assertEquals(listOf(26,4,3,18,12,23,1,5,10,29),ControlShortcutConfig.defaults.map {ControlShortcutConfig.decode(it.keys).single().code})
+        assertEquals("Control Z",ControlShortcutConfig.defaults.first().description)
     }
     @Test fun invalidSequencesAndDuplicateLabelsAreRejected() {
         for(text in listOf("","Ctrl","Space +", "Space ++ L","NotAKey","C\nC","Name = C\nName = D","Name = \u001b","😀")) {

@@ -79,16 +79,25 @@ class ControlShortcutsTest {
         ui.onNodeWithContentDescription("Control shortcuts").assertDoesNotExist()
         ui.runOnIdle {assertEquals(listOf("w"),sent);assertEquals(0,toggles)}
     }
-    @Test fun holdSlideAndReleaseCanReachTheNewControlJCell() {
+    @Test fun holdStacksDefaultsUpwardFromZDCAndReleasesOnZ() {
         fixture();val start=bounds("Control");val down=SystemClock.uptimeMillis();ui.mainClock.autoAdvance=false
         touch(MotionEvent.ACTION_DOWN,start.exactCenterX(),start.exactCenterY(),down)
         ui.mainClock.advanceTimeBy(650);repeat(3){ui.mainClock.advanceTimeByFrame()};ui.waitForIdle()
-        val target=bounds("Control J")
-        touch(MotionEvent.ACTION_MOVE,target.exactCenterX(),target.exactCenterY(),down);ui.mainClock.advanceTimeByFrame()
-        ui.onNodeWithContentDescription("Control J").assertIsSelected()
-        touch(MotionEvent.ACTION_UP,target.exactCenterX(),target.exactCenterY(),down);ui.mainClock.advanceTimeByFrame()
+        val z = bounds("Control Z")
+        val d = bounds("Control D")
+        val c = bounds("Control C")
+        assertTrue(z.right <= d.left && d.right <= c.left)
+        assertEquals(z.bottom, d.bottom)
+        assertEquals(z.bottom, c.bottom)
+        assertTrue(z.bottom < start.top)
+        val r = bounds("Control R")
+        val a = bounds("Control A")
+        assertTrue(r.bottom <= z.top && a.bottom <= r.top && bounds("Control ]").bottom <= a.top)
+        touch(MotionEvent.ACTION_MOVE,z.exactCenterX(),z.exactCenterY(),down);ui.mainClock.advanceTimeByFrame()
+        ui.onNodeWithContentDescription("Control Z").assertIsSelected()
+        touch(MotionEvent.ACTION_UP,z.exactCenterX(),z.exactCenterY(),down);ui.mainClock.advanceTimeByFrame()
         ui.onNodeWithContentDescription("Control shortcuts").assertDoesNotExist()
-        ui.runOnIdle {assertEquals(listOf("j"),sent);assertEquals(0,toggles)}
+        ui.runOnIdle {assertEquals(listOf("z"),sent);assertEquals(0,toggles)}
     }
     @Test fun popupBelowAnEdgeTriggerStillSelectsTheCorrectRow() {
         fixture(alignment=Alignment.TopStart)
@@ -96,6 +105,7 @@ class ControlShortcutsTest {
         touch(MotionEvent.ACTION_DOWN,start.exactCenterX(),start.exactCenterY(),down)
         ui.mainClock.advanceTimeBy(650);repeat(3){ui.mainClock.advanceTimeByFrame()};ui.waitForIdle()
         assertTrue(bounds("Control shortcuts").top>start.bottom)
+        assertTrue(bounds("Control Z").bottom <= bounds("Control R").top)
         capture("below-edge")
         val target=bounds("Control W")
         touch(MotionEvent.ACTION_MOVE,target.exactCenterX(),target.exactCenterY(),down);ui.mainClock.advanceTimeByFrame()

@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.*
@@ -46,18 +47,21 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
     val pages=((shortcuts.size+CONTROL_SHORTCUT_PAGE_SIZE-1)/CONTROL_SHORTCUT_PAGE_SIZE).coerceAtLeast(1)
     val pager=rememberPagerState(pageCount={pages})
     val rows=((shortcuts.size.coerceAtMost(CONTROL_SHORTCUT_PAGE_SIZE)+CONTROL_SHORTCUT_COLUMNS-1)/CONTROL_SHORTCUT_COLUMNS).coerceAtLeast(1)
-    val footer=if(pages>1) 32.dp else 0.dp
+    val gridHeight=(rows*44+(rows-1)*4).dp
+    val pageControlsHeight=if(pages>1) 32.dp else 0.dp
     var visible by remember {mutableStateOf(false)}
     var pressed by remember {mutableStateOf(false)}
     var highlighted by remember {mutableIntStateOf(-1)}
     var anchor by remember {mutableStateOf(Rect.Zero)}
     var screenAnchor by remember {mutableStateOf(Rect.Zero)}
     var popup by remember {mutableStateOf(IntRect.Zero)}
+    val provider=rememberSpeechBubblePositioner {popup=it}
     val scope=rememberCoroutineScope()
     val toggle by rememberUpdatedState(onToggle)
     val send by rememberUpdatedState(onShortcut)
     val latched by rememberUpdatedState(active)
     val density=LocalDensity.current
+    val layoutDirection=LocalLayoutDirection.current
     val padding=with(density) {8.dp.toPx()}
     val gap=with(density) {4.dp.toPx()}
     val configuration=LocalViewConfiguration.current
@@ -66,17 +70,23 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
     fun closeFromTrigger() {dismiss();if(latched) toggle()}
     LaunchedEffect(enabled,gesture,shortcuts,inputKey) {dismiss();pressed=false;pager.scrollToPage(0)}
     fun choose(index: Int) {if(enabled) shortcuts.getOrNull(index)?.let {send(it.keys)};dismiss()}
+    fun shortcutIndex(page: Int, row: Int, column: Int): Int {
+        val rowFromCtrl = if (provider.above) rows - 1 - row else row
+        return page * CONTROL_SHORTCUT_PAGE_SIZE + rowFromCtrl * CONTROL_SHORTCUT_COLUMNS + column
+    }
     fun hit(x: Float,y: Float): Int {
-        val px=x-popup.left-padding;val py=y-popup.top-padding
+        val controls=with(density) {pageControlsHeight.toPx()}
+        val px=x-popup.left-padding
+        val py=y-popup.top-padding-(if(provider.above) controls else 0f)
         val w=(popup.width-2*padding-(CONTROL_SHORTCUT_COLUMNS-1)*gap)/CONTROL_SHORTCUT_COLUMNS
-        val h=(popup.height-with(density) {footer.toPx()}-2*padding-(rows-1)*gap)/rows
+        val h=(popup.height-controls-2*padding-(rows-1)*gap)/rows
         if(w<=0 || h<=0 || px<0 || py<0) return -1
         val col=(px/(w+gap)).toInt();val row=(py/(h+gap)).toInt()
-        val index=pager.currentPage*CONTROL_SHORTCUT_PAGE_SIZE+row*CONTROL_SHORTCUT_COLUMNS+col
+        val column=if(layoutDirection==LayoutDirection.Rtl) CONTROL_SHORTCUT_COLUMNS-1-col else col
+        val index=shortcutIndex(pager.currentPage,row,column)
         return if(col in 0 until CONTROL_SHORTCUT_COLUMNS && row in 0 until rows && index in shortcuts.indices && px-col*(w+gap)<w && py-row*(h+gap)<h) index else -1
     }
     BackHandler(visible) {dismiss()}
-    val provider=rememberSpeechBubblePositioner {popup=it}
     val selected=active || pressed || visible
     val keyPalette=rememberDockKeyPalette(active=selected,readable=readable)
     Box(modifier.fillMaxHeight().onGloballyPositioned {
@@ -87,7 +97,7 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
         .semantics {
             contentDescription="Control";this.selected=active;role=Role.Button
             if(enabled) {onClick {if(visible) closeFromTrigger() else toggle();true};onLongClick(label="Control shortcuts") {visible=true;true}} else disabled()
-        }.pointerInput(enabled,gesture,shortcuts,inputKey) {
+        }.pointerInput(enabled,gesture,shortcuts,inputKey,layoutDirection) {
             if(!enabled) return@pointerInput
             var lastTap: Long?=null
             awaitEachGesture {
@@ -134,13 +144,15 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
             KeepPopupOpenOnTriggerPress(screenAnchor)
             SpeechBubble(provider,Modifier.width(244.dp).semantics {contentDescription="Control shortcuts"},shadowElevation=4.dp) {
             val colors=MaterialTheme.colorScheme
-            Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                VerticalPager(pager,Modifier.height((rows*44+(rows-1)*4).dp).fillMaxWidth(),userScrollEnabled=pages>1) {page->
+            val gridAlignment=if(provider.above) Alignment.BottomCenter else Alignment.TopCenter
+            val controlsAlignment=if(provider.above) Alignment.TopCenter else Alignment.BottomCenter
+            Box(Modifier.padding(8.dp).height(gridHeight+pageControlsHeight)) {
+                VerticalPager(pager,Modifier.align(gridAlignment).height(gridHeight).fillMaxWidth(),userScrollEnabled=pages>1) {page->
                     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         repeat(rows) {row->
                             Row(Modifier.fillMaxWidth().height(44.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                                 repeat(CONTROL_SHORTCUT_COLUMNS) {col->
-                                    val index=page*CONTROL_SHORTCUT_PAGE_SIZE+row*CONTROL_SHORTCUT_COLUMNS+col
+                                    val index=shortcutIndex(page,row,col)
                                     val item=shortcuts.getOrNull(index);val current=highlighted==index
                                     if(item==null) Spacer(Modifier.weight(1f).fillMaxHeight())
                                     else {
@@ -160,7 +172,7 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                         }
                     }
                 }
-                if(pages>1) Row(Modifier.fillMaxWidth().height(28.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                if(pages>1) Row(Modifier.align(controlsAlignment).fillMaxWidth().height(28.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     TextButton(onClick={highlighted=-1;scope.launch {pager.animateScrollToPage(pager.currentPage-1)}},enabled=pager.currentPage>0,contentPadding=PaddingValues(0.dp),modifier=Modifier.height(28.dp).semantics {contentDescription="Previous Ctrl shortcuts page"}) {
                         ChromeSymbol(ChromeIcon.UP,Modifier.size(15.dp),colors.onSurface.copy(alpha=if(pager.currentPage>0) .85f else .32f))
                     }

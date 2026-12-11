@@ -112,7 +112,7 @@ import kotlinx.coroutines.delay
                 }
             }
             error?.let {Text(it,Modifier.padding(horizontal=24.dp,vertical=8.dp),style=SettingsType.detail,color=MaterialTheme.colorScheme.error)}
-            Text("Drag a handle to change the order. Tap a shortcut to edit it.",Modifier.padding(horizontal=24.dp,vertical=10.dp),
+            Text("The first shortcuts sit closest to Ctrl. Drag to reorder or tap to edit.",Modifier.padding(horizontal=24.dp,vertical=10.dp),
                 style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick={confirmation=ShortcutConfirmation.Reset},enabled=items!=ControlShortcutConfig.defaults,
                 modifier=Modifier.padding(horizontal=12.dp,vertical=4.dp)) {

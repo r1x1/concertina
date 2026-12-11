@@ -35,8 +35,13 @@ class CustomControlShortcutsTest {
         ui.setContent {MaterialTheme {Box(Modifier.size(340.dp,400.dp)) {
             ControlDockKey(true,false,true,Modifier.align(Alignment.BottomCenter).size(36.dp),{}, {sent+=it},shortcuts=items)
         }}}
-        open();ui.onNodeWithContentDescription("Next Ctrl shortcuts page").performClick()
+        open()
+        val firstRow = ui.onNodeWithContentDescription("Control shortcut Key 0").getUnclippedBoundsInRoot()
+        val secondRow = ui.onNodeWithContentDescription("Control shortcut Key 3").getUnclippedBoundsInRoot()
+        assertTrue(firstRow.top >= secondRow.bottom)
+        ui.onNodeWithContentDescription("Next Ctrl shortcuts page").performClick()
         ui.onNodeWithText("2/2").assertIsDisplayed()
+        assertEquals(firstRow.bottom, ui.onNodeWithContentDescription("Control shortcut Key 12").getUnclippedBoundsInRoot().bottom)
         ui.onNodeWithContentDescription("Control shortcut Key 13").performClick()
         ui.runOnIdle {assertEquals(listOf("n"),sent)}
     }
@@ -78,7 +83,7 @@ class CustomControlShortcutsTest {
         ui.onNodeWithContentDescription("Edit Ctrl shortcut Workspace").assertIsDisplayed()
     }
     @Test fun recorderUndoClearCancelAndDragReorderKeepTheRightEntries() {
-        val original=ControlShortcutConfig.defaults.take(3)
+        val original=ControlShortcutConfig.parse("c\nd\nz")
         var items by mutableStateOf(original)
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
             SettingsWindow {
