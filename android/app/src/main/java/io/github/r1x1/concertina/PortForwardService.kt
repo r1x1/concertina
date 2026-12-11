@@ -3,11 +3,9 @@ package io.github.r1x1.concertina
 import android.app.*
 import android.content.*
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateListOf
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.util.UUID
@@ -18,14 +16,30 @@ class PortForwardService: Service() {
     private data class Worker(val handle: Long,val job: Job,val generation: Long)
     private val workers=mutableMapOf<String,Worker>()
     private val notifications by lazy {getSystemService(NotificationManager::class.java)}
+    private var lastSpec: PortForwardNotificationSpec?=null
     override fun onCreate() {
         super.onCreate()
+        notifications.createNotificationChannelGroup(NotificationChannelGroup(BackgroundAlerts.GROUP_SERVICES,"Background services"))
         notifications.createNotificationChannel(NotificationChannel(CHANNEL,"Port forwarding",NotificationManager.IMPORTANCE_LOW).apply {
+            group=BackgroundAlerts.GROUP_SERVICES
+            description="Active local phone ports forwarded to remote Rex servers"
             setShowBadge(false);setSound(null,null)
         })
     }
     override fun onStartCommand(intent: Intent?,flags: Int,startId: Int): Int {
         if(intent?.action==STOP) {PortForwards.items.toList().filter {it.running}.forEach {PortForwards.markStopped(it.id)};stopSelf();return START_NOT_STICKY}
+        if(intent?.action==COPY_URL) {
+            val id=intent.getStringExtra("id")
+            val url=PortForwards.items.firstOrNull {it.id==id && it.phase=="active" && it.address.isNotBlank()}?.url
+            if(url!=null && TerminalLinks.webUrl(url)!=null) {
+                runCatching {
+                    getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Forwarded URL",url))
+                }
+            }
+            if(workers.isEmpty() && PortForwards.items.none {it.phase=="connecting"}) stopSelf()
+            return START_NOT_STICKY
+        }
         if(intent?.action==CLOSE) {
             val id=intent.getStringExtra("id")
             val generation=intent.getLongExtra("generation",Long.MAX_VALUE)
@@ -36,10 +50,13 @@ class PortForwardService: Service() {
         }
         if(intent?.action!=ADD) {stopSelf();return START_NOT_STICKY}
         try {
-            val notification=notification()
+            val pendingId=intent.getStringExtra("id")
+            val initialSpec=currentSpec(pendingId)
+            lastSpec=initialSpec
+            val notification=notification(initialSpec)
             if(Build.VERSION.SDK_INT>=34) startForeground(NOTIFICATION,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             else startForeground(NOTIFICATION,notification)
-            val id=requireNotNull(intent.getStringExtra("id"))
+            val id=requireNotNull(pendingId)
             val item=PortForwards.items.firstOrNull {it.id==id}
             if(item==null || item.phase!="connecting") {if(workers.isEmpty()) stopSelf();return START_NOT_STICKY}
             workers[id]?.let {
@@ -84,14 +101,59 @@ class PortForwardService: Service() {
         }
         return START_NOT_STICKY
     }
-    private fun notification(): Notification {
-        val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val stop=PendingIntent.getService(this,1,Intent(this,PortForwardService::class.java).setAction(STOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("Concertina port forwarding")
-            .setContentText("${workers.size} forwards · tap Concertina to manage").setContentIntent(open).setOngoing(true)
-            .addAction(Notification.Action.Builder(null,"Stop all",stop).build()).build()
+    private fun currentSpec(pendingId: String?=null): PortForwardNotificationSpec {
+        val ids=workers.keys.toMutableSet().apply {if(pendingId!=null) add(pendingId)}
+        val running=PortForwards.items.filter {it.running && (it.id in ids || it.phase=="connecting")}
+        return PortForwardNotificationSpec.from(running)
     }
-    private fun ongoing() {notifications.notify(NOTIFICATION,notification())}
+    private fun notification(spec: PortForwardNotificationSpec): Notification {
+        val manage=PendingIntent.getActivity(this,0,
+            Intent(this,MainActivity::class.java).setAction(BackgroundAlerts.ACTION_OPEN_FORWARDS)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stop=PendingIntent.getService(this,1,Intent(this,PortForwardService::class.java).setAction(STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder=Notification.Builder(this,CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(spec.accentColor)
+            .setSubText(spec.subText)
+            .setContentTitle(spec.title)
+            .setContentText(spec.collapsedText)
+            .setContentIntent(manage)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+        if(Build.VERSION.SDK_INT>=36 && spec.shortChip!=null) {
+            builder.setShortCriticalText(spec.shortChip)
+        }
+        if(spec.lines.isNotEmpty()) {
+            val style=Notification.InboxStyle().setBigContentTitle(spec.title).setSummaryText(spec.summaryText)
+            spec.lines.forEach {style.addLine(it)}
+            builder.setStyle(style)
+        }
+        val active=spec.singleActive
+        if(active!=null && TerminalLinks.webUrl(active.url)!=null) {
+            val openBrowser=PendingIntent.getActivity(this,2,
+                Intent(Intent.ACTION_VIEW,Uri.parse(active.url))
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val copyUrl=PendingIntent.getService(this,3,
+                Intent(this,PortForwardService::class.java).setAction(COPY_URL).putExtra("id",active.id),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(Notification.Action.Builder(null,"Open",openBrowser).build())
+            builder.addAction(Notification.Action.Builder(null,"Copy URL",copyUrl).build())
+        } else {
+            builder.addAction(Notification.Action.Builder(null,"Manage",manage).build())
+        }
+        builder.addAction(Notification.Action.Builder(null,spec.stopLabel,stop).build())
+        return builder.build()
+    }
+    private fun ongoing() {
+        val spec=currentSpec()
+        if(spec!=lastSpec) {lastSpec=spec;notifications.notify(NOTIFICATION,notification(spec))}
+    }
     override fun onTaskRemoved(rootIntent: Intent?) {PortForwards.items.toList().filter {it.running}.forEach {PortForwards.markStopped(it.id)};stopSelf()}
     override fun onDestroy() {
         val owned=workers.toMap()
@@ -107,6 +169,7 @@ class PortForwardService: Service() {
         const val ADD="io.github.r1x1.concertina.forward.ADD"
         const val CLOSE="io.github.r1x1.concertina.forward.CLOSE"
         const val STOP="io.github.r1x1.concertina.forward.STOP"
+        const val COPY_URL="io.github.r1x1.concertina.forward.COPY_URL"
         private const val CHANNEL="port_forwards"
         private const val NOTIFICATION=4401
     }

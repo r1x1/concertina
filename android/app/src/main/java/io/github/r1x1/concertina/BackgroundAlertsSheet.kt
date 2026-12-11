@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
         }
     }
     fun openAndroidSettings() {
+        BackgroundAlerts.ensureChannels(context)
         settings.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))
     }

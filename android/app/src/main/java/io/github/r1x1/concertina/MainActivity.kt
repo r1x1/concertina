@@ -58,7 +58,28 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun consumeAlert(intent: Intent?) {
-        AlertDestinations(BackgroundAlerts.preferences(this)).consume(intent?.data)?.let(model::openAlert)
+        val data=intent?.data
+        val action=intent?.action
+        val alert=AlertDestinations(BackgroundAlerts.preferences(this)).consume(data)
+        if(alert!=null) {
+            model.openAlert(alert)
+            intent?.data=null
+            return
+        }
+        when(action) {
+            BackgroundAlerts.ACTION_OPEN_MONITOR -> {
+                model.pendingNotificationRoute=RexModel.NotificationRoute.WORKSPACE
+                intent.action=null
+            }
+            BackgroundAlerts.ACTION_OPEN_ALERT_SETTINGS -> {
+                model.pendingNotificationRoute=RexModel.NotificationRoute.ALERTS
+                intent.action=null
+            }
+            BackgroundAlerts.ACTION_OPEN_FORWARDS -> {
+                model.pendingNotificationRoute=RexModel.NotificationRoute.FORWARDS
+                intent.action=null
+            }
+        }
         intent?.data=null
     }
     override fun onNewIntent(intent: Intent) {super.onNewIntent(intent);consumeAlert(intent)}
@@ -283,6 +304,23 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             dismissInput()
             showPane()
             model.openFocusedPane=false
+        }
+    }
+    LaunchedEffect(model.pendingNotificationRoute) {
+        when(model.pendingNotificationRoute) {
+            RexModel.NotificationRoute.WORKSPACE -> {
+                model.pendingNotificationRoute=null
+                showBrowser(paneTarget.takeIf { block != null && (ready || preview) })
+            }
+            RexModel.NotificationRoute.ALERTS -> {
+                model.pendingNotificationRoute=null
+                go(Page.ALERTS)
+            }
+            RexModel.NotificationRoute.FORWARDS -> {
+                model.pendingNotificationRoute=null
+                go(Page.FORWARDS)
+            }
+            null -> Unit
         }
     }
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}

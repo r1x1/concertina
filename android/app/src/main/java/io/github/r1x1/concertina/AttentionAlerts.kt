@@ -1,10 +1,12 @@
 package io.github.r1x1.concertina
 
+import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
-import android.app.NotificationManager
 import org.json.JSONObject
 import java.util.UUID
 
@@ -66,15 +68,61 @@ internal class AlertDestinations(private val preferences: SharedPreferences) {
 
 internal object BackgroundAlerts {
     const val ENABLED="background_alerts"
+    const val GROUP_TASK_ALERTS="task_alerts"
+    const val GROUP_SERVICES="background_services"
     const val MONITOR_CHANNEL="background_monitor"
     const val ATTENTION_CHANNEL="attention"
+    const val COMPLETION_CHANNEL="attention_done"
+    const val TASK_NOTIFICATION_GROUP="concertina.tasks"
+    const val ACTION_OPEN_MONITOR="io.github.r1x1.concertina.OPEN_MONITOR"
+    const val ACTION_OPEN_ALERT_SETTINGS="io.github.r1x1.concertina.OPEN_ALERT_SETTINGS"
+    const val ACTION_OPEN_FORWARDS="io.github.r1x1.concertina.OPEN_FORWARDS"
     data class Feed(val endpoint: String,val records: List<ActivityRecord>,val complete: Boolean)
     val workspaceFeeds=kotlinx.coroutines.flow.MutableStateFlow<Map<String,Feed>>(emptyMap())
     val foreground=kotlinx.coroutines.flow.MutableStateFlow(false)
     fun preferences(context: Context)=context.getSharedPreferences("rex",0)
+    fun ensureChannels(context: Context) {
+        val manager=context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannelGroups(listOf(
+            NotificationChannelGroup(GROUP_TASK_ALERTS,"Task alerts"),
+            NotificationChannelGroup(GROUP_SERVICES,"Background services"),
+        ))
+        manager.createNotificationChannel(NotificationChannel(MONITOR_CHANNEL,"Background monitoring",NotificationManager.IMPORTANCE_LOW).apply {
+            group=GROUP_SERVICES
+            description="Live server and task status while background alerts are on"
+            setShowBadge(false);setSound(null,null)
+        })
+        manager.createNotificationChannel(NotificationChannel(ATTENTION_CHANNEL,"Needs attention & failures",NotificationManager.IMPORTANCE_HIGH).apply {
+            group=GROUP_TASK_ALERTS
+            description="Approvals, questions, sign-in prompts, and failed tasks"
+        })
+        manager.createNotificationChannel(NotificationChannel(COMPLETION_CHANNEL,"Task completions",NotificationManager.IMPORTANCE_DEFAULT).apply {
+            group=GROUP_TASK_ALERTS
+            description="Finished tasks and completed background runs"
+        })
+    }
+    fun channelAllowed(context: Context,channelId: String): Boolean {
+        val manager=context.getSystemService(NotificationManager::class.java)
+        return manager.areNotificationsEnabled() && (manager.getNotificationChannel(channelId)?.importance ?: 1)!=NotificationManager.IMPORTANCE_NONE
+    }
     fun allowed(context: Context): Boolean {
         val manager=context.getSystemService(NotificationManager::class.java)
-        return manager.areNotificationsEnabled() && (manager.getNotificationChannel(ATTENTION_CHANNEL)?.importance ?: 1)!=NotificationManager.IMPORTANCE_NONE
+        if(!manager.areNotificationsEnabled()) return false
+        val urgent=(manager.getNotificationChannel(ATTENTION_CHANNEL)?.importance ?: 1)!=NotificationManager.IMPORTANCE_NONE
+        val done=(manager.getNotificationChannel(COMPLETION_CHANNEL)?.importance ?: 1)!=NotificationManager.IMPORTANCE_NONE
+        return urgent || done
+    }
+    fun markSeen(preferences: SharedPreferences,endpoint: String,attentionKey: String,attentionVersion: String) {
+        if(endpoint.isBlank() || attentionKey.isBlank() || attentionVersion.isBlank()) return
+        val prefKey="activity_seen:$endpoint"
+        val current=runCatching {JSONObject(preferences.getString(prefKey,"{}").orEmpty())}.getOrDefault(JSONObject())
+        if(current.optString(attentionKey)==attentionVersion) return
+        current.put(attentionKey,attentionVersion)
+        if(current.length()>2048) {
+            val keys=current.keys().asSequence().toList()
+            keys.take(current.length()-2048).forEach {current.remove(it)}
+        }
+        preferences.edit().putString(prefKey,current.toString()).apply()
     }
     fun servers(preferences: SharedPreferences): List<ServerProfile> {
         val desired=preferences.getStringSet("connected_servers",emptySet()).orEmpty()

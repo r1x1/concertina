@@ -204,6 +204,13 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     private var seen=runCatching {JSONObject(preferences.getString("activity_seen:$savedEndpoint","{}").orEmpty())}.getOrDefault(JSONObject())
     fun isActivitySeen(record: ActivityRecord)=record.attentionKey.isNotBlank() && seen.optString(record.attentionKey)==record.attentionVersion
+    fun syncAttentionSeen() {
+        val disk=runCatching {JSONObject(preferences.getString("activity_seen:$savedEndpoint","{}").orEmpty())}.getOrDefault(JSONObject())
+        if(disk.toString()!=seen.toString()) {
+            seen=disk
+            command("activity_seen","items" to seen)
+        }
+    }
     fun markAttentionSeen(key: String,version: String) {
         if(key.isBlank() || version.isBlank()) return
         seen.put(key,version);saveAttentionSeen()

@@ -90,7 +90,7 @@ class BackgroundAlertsTest {
             scenario.moveToState(Lifecycle.State.CREATED)
             Thread.sleep(1500);assertTrue("Same report must not alert again",alerts().isEmpty())
             val ongoing=manager.activeNotifications.single {it.id==BackgroundMonitorService.ONGOING_ID}
-            ongoing.notification.actions.single().actionIntent.send()
+            ongoing.notification.actions.single {it.title=="Stop"}.actionIntent.send()
             until("Stop did not disable monitoring") {!prefs.getBoolean(BackgroundAlerts.ENABLED,true) && manager.activeNotifications.none {it.id==BackgroundMonitorService.ONGOING_ID}}
         } finally {
             instrumentation.uiAutomation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close()

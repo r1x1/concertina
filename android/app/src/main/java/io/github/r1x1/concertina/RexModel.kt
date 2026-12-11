@@ -94,11 +94,17 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     internal var backgroundAlerts by mutableStateOf(preferences.getBoolean(BackgroundAlerts.ENABLED,false))
         private set
+    internal enum class NotificationRoute { WORKSPACE, ALERTS, FORWARDS }
+    internal var pendingNotificationRoute by mutableStateOf<NotificationRoute?>(null)
     internal var notificationNotice by mutableStateOf("")
     private var pendingAlert: AlertDestination?=null
-    private val alertsListener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->if(key==BackgroundAlerts.ENABLED) {
-        viewModelScope.launch {backgroundAlerts=preferences.getBoolean(BackgroundAlerts.ENABLED,false);updateActivity()}
-    }}
+    private val alertsListener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->
+        if(key==BackgroundAlerts.ENABLED) {
+            viewModelScope.launch {backgroundAlerts=preferences.getBoolean(BackgroundAlerts.ENABLED,false);updateActivity()}
+        } else if(key?.startsWith("activity_seen:")==true) {
+            viewModelScope.launch {connections.values.forEach {it.syncAttentionSeen()};updateActivity()}
+        }
+    }
     internal fun setBackgroundAlerts(enabled: Boolean) {
         backgroundAlerts=enabled;updateActivity();preferences.edit {putBoolean(BackgroundAlerts.ENABLED,enabled)}
         BackgroundAlerts.reconcile(getApplication())
@@ -589,6 +595,6 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     fun updateTerminalTheme(value: TerminalPalette) {palette=value;connections.values.forEach {it.updateTerminalTheme(value)}}
     fun changeAppearance(value: Appearance) {appearance=value;preferences.edit {putString("appearance",value.name)}}
     fun pause() {foreground=false;updateActivity();networkJob?.cancel();networkMonitor.stop();connections.values.forEach {it.pause()}}
-    fun resume() {foreground=true;networkMonitor.start();connections.values.forEach {it.resume()};tryOpenAlert();BackgroundAlerts.reconcile(getApplication())}
+    fun resume() {foreground=true;networkMonitor.start();connections.values.forEach {it.syncAttentionSeen();it.resume()};tryOpenAlert();updateActivity();BackgroundAlerts.reconcile(getApplication())}
     override fun onCleared() {if(publishesAlerts) BackgroundAlerts.workspaceFeeds.value=emptyMap();images.close();preferences.unregisterOnSharedPreferenceChangeListener(alertsListener);networkJob?.cancel();networkMonitor.stop();observers.values.forEach {it.cancel()};connections.values.forEach {it.close()}}
 }

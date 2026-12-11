@@ -107,8 +107,10 @@ class CompletionAlertsTest {
                 peer.report("done","background result");until("Finished notification missing") {alerts().size==1}
                 val first=alerts().single()
                 assertTrue(first.notification.extras.getString(Notification.EXTRA_TITLE)!!.startsWith("Finished"))
+                assertEquals(BackgroundAlerts.COMPLETION_CHANNEL,first.notification.channelId)
+                assertEquals("background result",first.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
                 assertEquals(Notification.VISIBILITY_PRIVATE,first.notification.visibility)
-                assertEquals("Concertina task finished",first.notification.publicVersion.extras.getString(Notification.EXTRA_TITLE))
+                assertEquals("Task finished",first.notification.publicVersion.extras.getString(Notification.EXTRA_TITLE))
                 peer.report("idle","report cleared");until("Idle report missing") {ledger().contains("state:idle")}
                 assertEquals("Completion must remain readable after its report clears",first.postTime,alerts().single().postTime)
                 scenario!!.moveToState(Lifecycle.State.RESUMED)
