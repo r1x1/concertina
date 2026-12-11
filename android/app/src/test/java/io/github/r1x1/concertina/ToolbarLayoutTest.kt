@@ -94,4 +94,11 @@ class ToolbarLayoutTest {
         assertEquals("^C", ToolbarKey.CTRL_C.keyCap)
     }
 
+    @Test fun aLongLabelDoesNotForceTheWholeRowToScrollWhenTheButtonsFit() {
+        val macro = ToolbarButton.Macro(FnMacro("status", "Check status", "git status<Enter>"))
+        val buttons = listOf(ToolbarKey.TAB, macro, ToolbarKey.F1, ToolbarKey.F2, ToolbarKey.F3)
+        assertFalse(ToolbarRailLayout.plan(buttons, availableWidthDp = 300f).scrollable)
+        assertTrue(ToolbarRailLayout.plan(buttons, availableWidthDp = 220f).scrollable)
+    }
+
 }

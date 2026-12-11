@@ -98,7 +98,7 @@ class PaneInputRowTest {
             initial.saveControlShortcuts(ControlShortcutConfig.editorText(listOf(shortcut.shortcut)))
             initial.saveFnMacros(listOf(macro.macro))
             initial.changeToolbar(listOf(
-                ToolbarRow("mixed", listOf(ToolbarKey.TAB.id, shortcut.id, macro.id)),
+                ToolbarRow("mixed", listOf(ToolbarKey.TAB.id, shortcut.id, macro.id, ToolbarKey.F1.id, ToolbarKey.F2.id)),
                 ToolbarRow("empty"),
                 ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id)),
             ))
@@ -114,15 +114,19 @@ class PaneInputRowTest {
             }
             fun bounds(description: String) = ui.onNodeWithContentDescription(description)
                 .assertIsDisplayed().getUnclippedBoundsInRoot()
-            val tab = bounds("Tab")
-            val shortcutBounds = bounds("Switch pane")
-            val macroBounds = bounds("Status")
+            val buttons = listOf("Tab", "Switch pane", "Status", "F1", "F2").map(::bounds)
+            val first = buttons.first()
             val escape = bounds("Escape")
-            assertEquals(tab.top, shortcutBounds.top)
-            assertEquals(tab.top, macroBounds.top)
-            assertTrue(macroBounds.bottom < escape.top)
+            val keyboard = bounds("Show keyboard")
+            for (button in buttons) {
+                assertEquals(first.top, button.top)
+                assertEquals((first.right - first.left).value, (button.right - button.left).value, .6f)
+            }
+            assertTrue(first.bottom < escape.top)
+            assertEquals(escape.left, first.left)
+            assertEquals(keyboard.right, buttons.last().right)
             assertEquals(escape.top, bounds("More terminal keys").top)
-            assertEquals(escape.top, bounds("Show keyboard").top)
+            assertEquals(escape.top, keyboard.top)
         } finally {
             ui.runOnIdle { store.clear() }
             application.deleteSharedPreferences(preferences)

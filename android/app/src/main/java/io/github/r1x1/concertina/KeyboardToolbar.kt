@@ -115,12 +115,7 @@ internal object ToolbarRailLayout {
     /** Fill all available rail width evenly when every key fits; scroll only on overflow. */
     fun plan(keys: List<ToolbarButton>, availableWidthDp: Float, fontScale: Float = 1f): ToolbarRailPlan {
         if (keys.isEmpty()) return ToolbarRailPlan(scrollable = false, gapDp = FIT_GAP_DP)
-        val minTotal = if (keys.all { it is ToolbarKey }) {
-            keys.sumOf { minKeyWidthDp(it, fontScale).toDouble() }.toFloat()
-        } else {
-            keys.maxOf { minKeyWidthDp(it, fontScale) } * keys.size
-        }
-        val fitWidth = minTotal +
+        val fitWidth = keys.sumOf { minKeyWidthDp(it, fontScale).toDouble() }.toFloat() +
             FIT_GAP_DP * (keys.size - 1)
         return if (fitWidth <= availableWidthDp) {
             ToolbarRailPlan(scrollable = false, gapDp = FIT_GAP_DP)
