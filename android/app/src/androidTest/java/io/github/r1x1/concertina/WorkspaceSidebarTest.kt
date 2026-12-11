@@ -204,8 +204,15 @@ class WorkspaceSidebarTest {
         val dotY = (((activity.top + activity.bottom) / 2 - serverBounds.top) / (serverBounds.bottom - serverBounds.top) * pixels.height).toInt()
         assertTrue(pixels[dotX, dotY].luminance() > pixels[0, 0].luminance() + 0.05f)
 
-        ui.onNodeWithContentDescription("Workspace menu").assertDoesNotExist()
         longPressMenu(ui.onNodeWithText("Workspace"), nearTopEdge = true)
+        androidx.test.espresso.Espresso.pressBack()
+
+        val refresh = ui.onNodeWithContentDescription("Refresh workspace").getUnclippedBoundsInRoot()
+        val workspaceMenu = ui.onNodeWithContentDescription("Workspace menu").assertIsDisplayed()
+        assertTrue(workspaceMenu.getUnclippedBoundsInRoot().left >= refresh.right)
+        workspaceMenu.performClick()
+        ui.onNodeWithText("Servers").assertIsDisplayed()
+        ui.onNodeWithText("Port forwarding").assertIsDisplayed()
         ui.onNodeWithText("Settings").performClick()
         ui.runOnIdle { assertTrue(openedSettings) }
     }

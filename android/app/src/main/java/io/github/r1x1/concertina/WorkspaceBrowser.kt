@@ -360,13 +360,6 @@ internal fun mergeWorkspaceCatalog(
 
     val haptics = LocalHapticFeedback.current
     val menuPress = remember(sidebar) { WorkspaceMenuPress() }
-    val workspaceMenu: @Composable () -> Unit = {
-        RaisedDropdownMenu(menu, { menu = false }, menuPress.anchor) {
-            MenuAction("Servers", ChromeIcon.SERVER) { menu = false; onServers() }
-            MenuAction("Port forwarding", ChromeIcon.FORWARD) { menu = false; onForwards() }
-            MenuAction(PreferencesPage.INDEX.title, ChromeIcon.SETTINGS) { menu = false; onPreferences() }
-        }
-    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -415,7 +408,6 @@ internal fun mergeWorkspaceCatalog(
                     maxLines = if (sidebar) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (sidebar) workspaceMenu()
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -435,9 +427,16 @@ internal fun mergeWorkspaceCatalog(
                         )
                     }
                 }
-                if (!sidebar) Box {
-                    ChromeButton(ChromeIcon.MORE, "Workspace menu") { menu = true }
-                    workspaceMenu()
+                Box {
+                    ChromeButton(ChromeIcon.MORE, "Workspace menu") {
+                        menuPress.clearAnchor()
+                        menu = true
+                    }
+                    RaisedDropdownMenu(menu, { menu = false }, menuPress.anchor) {
+                        MenuAction("Servers", ChromeIcon.SERVER) { menu = false; onServers() }
+                        MenuAction("Port forwarding", ChromeIcon.FORWARD) { menu = false; onForwards() }
+                        MenuAction(PreferencesPage.INDEX.title, ChromeIcon.SETTINGS) { menu = false; onPreferences() }
+                    }
                 }
             }
         }

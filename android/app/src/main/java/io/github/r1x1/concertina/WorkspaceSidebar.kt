@@ -41,6 +41,10 @@ internal class WorkspaceMenuPress {
         downPosition = null
     }
 
+    fun clearAnchor() {
+        anchor = null
+    }
+
     fun observe(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> downPosition = Offset(event.rawX, event.rawY)
