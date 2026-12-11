@@ -640,6 +640,7 @@ internal fun mergeWorkspaceCatalog(
                                     onVisible = { strip -> if (strip == null) visibleStrips.remove(tabKey) else visibleStrips[tabKey] = strip },
                                     onOpen = { pane -> if (window != null) onPane(pane.pane.block) else missedPane = !onOpenCatalog(pane) },
                                     onClose = onClose,
+                                    onCreatePane = client::createPane,
                                     expanded = branchOpen(tabKey),
                                     onToggle = { setOpen(tabKey, !branchOpen(tabKey)) },
                                     onReorderTabs = { orderParent = WorkspaceOrderParent(tab.id, group.server, target.session.id) },

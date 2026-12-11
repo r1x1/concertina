@@ -279,6 +279,7 @@ private fun workspacePaneInfo(
     onVisible: (WorkspaceStrip?) -> Unit,
     onOpen: (PaneCatalogTarget) -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
+    onCreatePane: (String) -> Unit,
     modifier: Modifier = Modifier,
     expanded: Boolean,
     onToggle: () -> Unit,
@@ -311,6 +312,11 @@ private fun workspacePaneInfo(
     val hasActivePane = window != null && tab.panes.any { it.pane.block == selected }
     val colors = MaterialTheme.colorScheme
     val canLongPress = longPressMenus && window != null && !preview && ready
+    val paneAnchor = window?.takeIf { canLongPress }?.let {
+        val visiblePanes = it.visiblePanes()
+        visiblePanes.firstOrNull { pane -> pane.id == selected } ?: visiblePanes.firstOrNull() ?: it.blocks.firstOrNull()
+    }
+    val newPane = paneAnchor?.let { anchor -> { onCreatePane(anchor.id) } }
     var tabMenuOpen by remember(canLongPress, window?.id) { mutableStateOf(false) }
     val tabMenuPress = remember(canLongPress, window?.id) { WorkspaceMenuPress() }
     var rename by remember { mutableStateOf<TerminalRenameTarget?>(null) }
@@ -325,52 +331,54 @@ private fun workspacePaneInfo(
                     color = colors.outline.copy(alpha = 0.35f),
                 )
             }
-            Row(
-                Modifier.fillMaxWidth()
-                    .observeWorkspaceMenuPress(tabMenuPress.takeIf { canLongPress })
-                    .combinedClickable(
-                        role = Role.Button,
-                        onClickLabel = if (expanded) "Collapse tab" else "Expand tab",
-                        onLongClickLabel = "Tab actions for $title".takeIf { canLongPress },
-                        onLongClick = if (canLongPress) ({ tabMenuPress.capture(); tabMenuOpen = true }) else null,
-                        onClick = onToggle,
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f)
+                        .observeWorkspaceMenuPress(tabMenuPress.takeIf { canLongPress })
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClickLabel = if (expanded) "Collapse tab" else "Expand tab",
+                            onLongClickLabel = "Tab actions for $title".takeIf { canLongPress },
+                            onLongClick = if (canLongPress) ({ tabMenuPress.capture(); tabMenuOpen = true }) else null,
+                            onClick = onToggle,
+                        )
+                        .semantics {
+                            val expansion = if (expanded) "Expanded" else "Collapsed"
+                            stateDescription = if (sidebar && hasActivePane) "Current tab, ${expansion.lowercase()}" else expansion
+                        }
+                        .heightIn(min = 48.dp)
+                        .padding(start = if (sidebar) 28.dp else 24.dp, end = if (sidebar) 0.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    WorkspaceDisclosure(expanded, if (hasActivePane) colors.primary else colors.onSurfaceVariant)
+                    Text(
+                        title,
+                        Modifier.weight(1f, fill = sidebar),
+                        style = SettingsType.detail.copy(fontWeight = if (hasActivePane) FontWeight.SemiBold else FontWeight.Medium)
+                            .forWorkspaceSidebar(sidebar),
+                        maxLines = if (sidebar) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (hasActivePane) colors.onSurface else colors.onSurfaceVariant,
                     )
-                    .semantics {
-                        val expansion = if (expanded) "Expanded" else "Collapsed"
-                        stateDescription = if (sidebar && hasActivePane) "Current tab, ${expansion.lowercase()}" else expansion
+                    if (tab.panes.size > 1 && (!sidebar || !expanded)) {
+                        Text("· ${tab.panes.size}", style = SettingsType.detail.copy(fontSize = 12.sp).forWorkspaceSidebar(sidebar),
+                            color = colors.onSurfaceVariant, maxLines = 1)
                     }
-                    .heightIn(min = 48.dp)
-                    .padding(start = if (sidebar) 28.dp else 24.dp, end = if (sidebar) 0.dp else 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                WorkspaceDisclosure(expanded, if (hasActivePane) colors.primary else colors.onSurfaceVariant)
-                Text(
-                    title,
-                    Modifier.weight(1f, fill = sidebar),
-                    style = SettingsType.detail.copy(fontWeight = if (hasActivePane) FontWeight.SemiBold else FontWeight.Medium)
-                        .forWorkspaceSidebar(sidebar),
-                    maxLines = if (sidebar) 1 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (hasActivePane) colors.onSurface else colors.onSurfaceVariant,
-                )
-                if (tab.panes.size > 1 && (!sidebar || !expanded)) {
-                    Text("· ${tab.panes.size}", style = SettingsType.detail.copy(fontSize = 12.sp).forWorkspaceSidebar(sidebar),
-                        color = colors.onSurfaceVariant, maxLines = 1)
+                    if (window != null && !preview && !longPressMenus) {
+                        WorkspaceTabActions(window, state.selectedSession, title, ready,
+                            onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose)
+                    }
                 }
-                if (window != null && !preview && !longPressMenus) {
-                    WorkspaceTabActions(window, state.selectedSession, title, ready,
-                        onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose)
+                if (sidebar && newPane != null) {
+                    ChromeButton(ChromeIcon.ADD, "New pane in $title", onClick = newPane)
                 }
             }
             if (window != null && canLongPress) {
-                val paneAnchor = window.visiblePanes().let { panes ->
-                    panes.firstOrNull { it.id == selected } ?: panes.firstOrNull() ?: window.blocks.firstOrNull()
-                }
                 WorkspaceTabMenu(
                     window, state.selectedSession, title, tabMenuOpen, { tabMenuOpen = false },
                     onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose,
-                    onNewPane = paneAnchor?.let { anchor -> { client.createPane(anchor.id) } },
+                    onNewPane = newPane,
                     anchor = tabMenuPress.anchor,
                 )
             }

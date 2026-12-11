@@ -96,6 +96,7 @@ class WorkspaceSidebarTest {
                         badges = ActivityBadges(), activity = emptyMap(), query = "", sampling = true,
                         catalogThumbnail = { sampled = true; null }, onVisible = { if (it != null) sampled = true },
                         onOpen = { picked = it.pane.block }, onClose = { closed = it },
+                        onCreatePane = model.activeClient::createPane,
                         expanded = if (local == null) true else tabExpanded, onToggle = { tabExpanded = !tabExpanded },
                         onReorderTabs = { ordered = "tab" }, onReorderPanes = { ordered = it }, sidebar = true)
                 }
@@ -142,6 +143,64 @@ class WorkspaceSidebarTest {
         ui.runOnIdle { assertFalse(sampled) }
     }
 
+    @Test fun tabAddButtonsSplitTheirOwnTabWithoutTogglingIt() {
+        val server = ServerProfile.create("Studio", "https://studio.example", "studio")
+        val session = SessionItem("work", "Work")
+        val first = WindowItem("dev", "Development", listOf(BlockItem("shell", "Shell"), BlockItem("editor", "Editor")))
+        val second = WindowItem("build", "Build", listOf(BlockItem("logs", "Build logs")))
+        val empty = WindowItem("empty", "Empty", emptyList())
+        val windows = listOf(first, second, empty)
+        val state = AppState(phase = "connected", selectedSession = session.id, selectedBlock = "editor", windows = windows)
+        val anchors = mutableListOf<String>()
+        var ready by mutableStateOf(true)
+        var preview by mutableStateOf(false)
+        var firstExpanded by mutableStateOf(true)
+        var secondExpanded by mutableStateOf(false)
+        val rows = windows.map { window ->
+            val panes = window.blocks.map { block ->
+                PaneCatalogTarget(server, session,
+                    PaneCatalogEntry(session.id, block.id, block.label, ProgramIdentity.Terminal, "", "", window.id), null)
+            }
+            BrowserTabGroup(window.id, window.label, panes) to window
+        } + (BrowserTabGroup("remote", "Remote", emptyList()) to null)
+        ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+            Column(Modifier.width(300.dp)) {
+                rows.forEach { (tab, window) ->
+                    WorkspaceTab(tab, window, windows, model.activeClient, state, state.selectedBlock, ready, preview,
+                        badges = ActivityBadges(), activity = emptyMap(), query = "", sampling = false,
+                        catalogThumbnail = { null }, onVisible = {}, onOpen = {}, onClose = {},
+                        onCreatePane = { anchors.add(it) },
+                        expanded = if (window == first) firstExpanded else window == second && secondExpanded,
+                        onToggle = {
+                            if (window == first) firstExpanded = !firstExpanded
+                            if (window == second) secondExpanded = !secondExpanded
+                        },
+                        onReorderTabs = {}, onReorderPanes = {}, sidebar = true)
+                }
+            }
+        } }
+
+        val firstAdd = ui.onNodeWithContentDescription("New pane in Development").assertIsDisplayed().assertIsEnabled()
+        val secondAdd = ui.onNodeWithContentDescription("New pane in Build").assertIsDisplayed().assertIsEnabled()
+        val addBounds = firstAdd.getUnclippedBoundsInRoot()
+        assertTrue(addBounds.right - addBounds.left >= 47.9.dp)
+        assertTrue(addBounds.left >= ui.onNodeWithText("Development").getUnclippedBoundsInRoot().right)
+        firstAdd.performTouchInput { click() }
+        secondAdd.performTouchInput { click() }
+        ui.runOnIdle {
+            assertEquals(listOf("editor", "logs"), anchors)
+            assertTrue(firstExpanded)
+            assertFalse(secondExpanded)
+        }
+        ui.onNodeWithContentDescription("New pane in Empty").assertDoesNotExist()
+        ui.onNodeWithContentDescription("New pane in Remote").assertDoesNotExist()
+
+        ui.runOnIdle { ready = false }
+        firstAdd.assertDoesNotExist()
+        ui.runOnIdle { ready = true; preview = true }
+        firstAdd.assertDoesNotExist()
+    }
+
     @Test fun longSidebarLabelsEllipsizeAndServerActivityShowsItsDot() {
         val server = ServerProfile.create("Studio development server for shared infrastructure builds", "https://studio.example", "studio")
         val session = SessionItem("work", "Development session for the long running infrastructure build")
@@ -184,6 +243,7 @@ class WorkspaceSidebarTest {
         }
         assertEquals(21.sp, layout("Workspace").layoutInput.style.fontSize)
         assertEquals(14.sp, layout("Search workspace").layoutInput.style.fontSize)
+        ui.onNodeWithContentDescription("New pane in ${window.label}").assertIsDisplayed()
 
         val paneRow = ui.onNode(hasText(pane.label) and hasClickAction()).getUnclippedBoundsInRoot()
         val paneTitle = ui.onNodeWithText(pane.label, useUnmergedTree = true).getUnclippedBoundsInRoot()
