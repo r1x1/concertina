@@ -44,7 +44,8 @@ private class NoticeBoard {
 private val LocalNoticeBoard = staticCompositionLocalOf<NoticeBoard?> { null }
 
 private class NoticeHost(val board: NoticeBoard) {
-    var hasContentHost by mutableStateOf(false)
+    // Drawer transitions can keep two content hosts composed in the same window.
+    val contentHosts = mutableStateListOf<Any>()
     val active get() = board.windows.lastOrNull() === this && board.entries.isNotEmpty()
 }
 private val LocalNoticeHost = staticCompositionLocalOf<NoticeHost?> { null }
@@ -66,7 +67,7 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
     CompositionLocalProvider(LocalNoticeBoard provides board, LocalNoticeHost provides host) {
         Box(Modifier.fillMaxSize()) {
             content()
-            if (host.active && !host.hasContentHost) {
+            if (host.active && host.contentHosts.isEmpty()) {
                 NoticeStack(board, Modifier.align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)))
             }
@@ -76,11 +77,12 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
 
 @Composable internal fun ContentNoticeHost(modifier: Modifier = Modifier, fullWidth: Boolean = false) {
     val host = LocalNoticeHost.current ?: return
-    DisposableEffect(host) {
-        host.hasContentHost = true
-        onDispose { host.hasContentHost = false }
+    val anchor = remember { Any() }
+    DisposableEffect(host, anchor) {
+        host.contentHosts.add(anchor)
+        onDispose { host.contentHosts.remove(anchor) }
     }
-    if (host.active) {
+    if (host.active && host.contentHosts.lastOrNull() === anchor) {
         CompositionLocalProvider(LocalNoticeFillsWidth provides fullWidth) {
             NoticeStack(host.board, modifier)
         }

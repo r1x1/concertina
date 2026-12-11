@@ -204,6 +204,41 @@ class FloatingNoticeTest {
         ui.runOnIdle { assertEquals(2L, undone) }
     }
 
+    @Test fun closingWorkspaceDrawerKeepsOnePaneCloseNotice() {
+        var workspaceOpen by mutableStateOf(true)
+        var recentClose by mutableStateOf<UndoTerminalClose?>(null)
+        var undone = 0L
+        ui.setContent {
+            MaterialTheme {
+                FloatingNoticeLayer {
+                    CloseNotice(AppState(phase = "connected", recentClose = recentClose, supportsUndoClose = true, undoClose = recentClose),
+                        ready = true, onUndo = { undone = it })
+                    WorkspaceDrawer(workspaceOpen, gesturesEnabled = false, onOpen = {}, pane = {
+                        if (!workspaceOpen) ContentNoticeHost()
+                    }) {
+                        ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
+                        Text("Workspace")
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("Workspace").assertIsDisplayed()
+        ui.mainClock.autoAdvance = false
+        ui.runOnIdle {
+            recentClose = UndoTerminalClose(1L, tab = false)
+            workspaceOpen = false
+        }
+        ui.mainClock.advanceTimeBy(NavigationMillis / 2L)
+        ui.onNodeWithText("Workspace").assertExists()
+        ui.onAllNodesWithText("Pane closed").assertCountEquals(1)
+
+        ui.mainClock.advanceTimeBy(NavigationMillis.toLong() + 32)
+        ui.onNodeWithText("Workspace").assertDoesNotExist()
+        ui.onAllNodesWithText("Pane closed").assertCountEquals(1)
+        ui.onNodeWithText("Undo").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(1L, undone) }
+    }
+
     @Test fun repeatedClosesFloatAboveTheSameWorkspaceAndDismissIndependently() {
         val serial = mutableIntStateOf(0)
         ui.setContent {
