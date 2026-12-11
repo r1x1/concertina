@@ -64,6 +64,7 @@ pub async fn run(
     let label = format!("Concertina forward {}", request.id);
     let mut delay = 1;
     let mut created = false;
+    let mut taken_over = false;
     loop {
         status(json!({"phase":if created {"reconnecting"} else {"connecting"},"address":address}));
         let operation =
@@ -130,6 +131,7 @@ pub async fn run(
                 || error.to_string().contains("requires Rex API 14")
                 || error.to_string().contains("Tunnel ownership changed")
             {
+                taken_over = error.to_string().contains("Tunnel ownership changed");
                 status(json!({"phase":"failed","error":error.to_string(),"address":address}));
                 break;
             }
@@ -142,6 +144,7 @@ pub async fn run(
     }
     // Release the phone port before remote cleanup, which may require a retry.
     drop(listener);
+    if taken_over {return Ok(());}
     // This connection only closes the detached tunnel that this worker created.
     let cleanup = async {
         let mut control =
@@ -284,6 +287,41 @@ async fn pipe(ws: &mut Ws, socket: TcpStream) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn forwards_request_independent_tickets_and_stop_on_remote_takeover() {
+        use tokio_tungstenite::{accept_hdr_async,tungstenite::handshake::server::{Request as Upgrade,Response}};
+        let server=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint=Endpoint::new(&format!("http://{}",server.local_addr().unwrap()),Duration::from_secs(2)).unwrap();
+        let peer=tokio::spawn(async move {
+            let (tcp,_)=server.accept().await.unwrap();
+            #[allow(clippy::result_large_err)]
+            let mut ws=accept_hdr_async(tcp,|r:&Upgrade,mut reply:Response| {
+                reply.headers_mut().insert("Sec-WebSocket-Protocol",r.headers()["Sec-WebSocket-Protocol"].clone());Ok(reply)
+            }).await.unwrap();
+            ws.next().await.unwrap().unwrap();
+            ws.send(Message::text(json!({"type":"welcome","protocol":"rex.control.v1","api_revision":14,
+                "client":{"id":"phone"},"limits":{"max_message_bytes":65536}}).to_string())).await.unwrap();
+            let mut references=std::collections::BTreeSet::new();
+            for _ in 0..6 {
+                let r:Value=serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+                assert_eq!(r["method"],"data.connect");
+                assert!(references.insert(r["payload"]["data_ref_id"].as_str().unwrap().to_owned()));
+            }
+            ws.send(Message::text(json!({"type":"event","seq":1,"payload":{"type":"session_event","payload":{
+                "session_id":"session:test","event":{"type":"block_owner_changed"}}}}).to_string())).await.unwrap();
+            let check:Value=serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(check["method"],"com.superlogical.tunnel.info");
+            ws.send(Message::text(json!({"type":"response","id":check["id"],"payload":{"last_owner":"desktop"}}).to_string())).await.unwrap();
+        });
+        let mut control=Control::connect_forward(endpoint.clone(),None).await.unwrap();
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut sockets=Vec::new();
+        for _ in 0..6 {sockets.push(TcpStream::connect(listener.local_addr().unwrap()).await.unwrap());}
+        let request=Request {endpoint,session:"session:test".into(),host:"localhost".into(),port:3000,local_port:0,id:"test".into()};
+        let result=tokio::time::timeout(Duration::from_secs(3),serve(&request,&listener,&mut control,"tunnel")).await.unwrap();
+        assert_eq!(result.unwrap_err().to_string(),"Tunnel ownership changed");
+        peer.await.unwrap();
+    }
     #[tokio::test]
     async fn occupied_phone_port_reports_the_conflict_before_contacting_rex() {
         let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
