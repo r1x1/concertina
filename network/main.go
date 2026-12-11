@@ -83,6 +83,11 @@ type interfaceInfo struct {
 	Flags     int      `json:"flags"`
 	Addresses []string `json:"addresses"`
 }
+type androidRoute struct {
+	name    string
+	gateway string
+}
+
 type hostPrompt struct {
 	ID          uint64 `json:"id"`
 	Host        string `json:"host"`
@@ -125,14 +130,15 @@ var needSSHKey = errors.New("SSH authentication key lookup required")
 
 var state = struct {
 	sync.Mutex
-	config     configuration
-	interfaces []interfaceInfo
-	prompts    map[string]hostPrompt
-	banners    map[string]string
-	bulk       map[string]*cachedSSH
-	logins     map[sshRoute]*sshLogin
-	clients    map[string]*cachedSSH
-	notify     C.prompt_callback
+	config       configuration
+	interfaces   []interfaceInfo
+	defaultRoute androidRoute
+	prompts      map[string]hostPrompt
+	banners      map[string]string
+	bulk         map[string]*cachedSSH
+	logins       map[sshRoute]*sshLogin
+	clients      map[string]*cachedSSH
+	notify       C.prompt_callback
 
 	tailGeneration uint64
 	promptID       uint64
@@ -292,7 +298,7 @@ func configure(next configuration) error {
 			old.Close()
 		}
 	}
-	if next.tailscaleEnabled() {
+	if next.tailscaleEnabled() && tail.server == nil {
 		go func() { _, _ = tailServer() }()
 	}
 	return nil
@@ -936,13 +942,22 @@ func rexnet_command(raw *C.char) *C.char {
 		case "interfaces":
 			state.Lock()
 			state.interfaces = request.Interfaces
-			updateDefaultRoute(request.DefaultInterface, request.Gateway)
+			route := androidRoute{request.DefaultInterface, request.Gateway}
+			changed := state.defaultRoute != route
+			state.defaultRoute = route
+			updateDefaultRoute(route.name, route.gateway)
 			state.Unlock()
 			// Android's fallback poll interval is ten minutes. Recheck the
 			// snapshot now in case startup saw no usable network.
 			tail.Lock()
 			if tail.server != nil {
-				tail.server.Sys().NetMon.Get().Poll()
+				monitor := tail.server.Sys().NetMon.Get()
+				if changed {
+					// A gateway-only handoff can leave the interface snapshots identical.
+					monitor.InjectEvent()
+				} else {
+					monitor.Poll()
+				}
 			}
 			tail.Unlock()
 		case "status", "tail_state", "prompts":
@@ -1005,7 +1020,10 @@ type dialRequest struct {
 
 //export rexnet_begin_dial
 func rexnet_begin_dial(milliseconds C.int) C.ulonglong {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(milliseconds)*time.Millisecond)
+	state.Lock()
+	snapshot := state.config
+	state.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), dialConfigKey{}, snapshot), time.Duration(milliseconds)*time.Millisecond)
 	dialRequests.Lock()
 	defer dialRequests.Unlock()
 	dialRequests.next++

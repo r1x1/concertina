@@ -24,8 +24,11 @@ type trackedStream struct {
 }
 
 func (s *trackedStream) Close() error {
-	err := s.Conn.Close()
-	s.once.Do(s.release)
+	var err error
+	s.once.Do(func() {
+		err = s.Conn.Close()
+		s.release()
+	})
 	return err
 }
 
@@ -49,12 +52,20 @@ type sshLogin struct {
 	err     error
 }
 
+// Saved dials can cross an asynchronous Android Keystore lookup. Check the
+// original binding and route under the same lock that starts or joins a login.
+type dialConfigKey struct{}
+
 func getSSH(ctx context.Context, u *url.URL, key *string, bulk bool) (*cachedSSH, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	route := sshRoute{u.String(), bulk}
 	state.Lock()
+	if original, ok := ctx.Value(dialConfigKey{}).(configuration); ok && original.changesEndpoint(state.config, route.endpoint) {
+		state.Unlock()
+		return nil, errors.New("SSH settings changed")
+	}
 	if cached := route.cache()[route.endpoint]; cached != nil {
 		state.Unlock()
 		return cached, nil

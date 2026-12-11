@@ -513,3 +513,15 @@ func TestCancellingLastSSHWaiterStopsHandshake(t *testing.T) {
 		t.Fatalf("unwanted login still active: %v", err)
 	}
 }
+
+func TestSSHKeyLookupDiscardsAChangedBinding(t *testing.T) {
+	url, _ := url.Parse("ssh://tester@fixture.test")
+	original := configuration{Bindings: map[string]string{url.String(): "previous"}}
+	ctx := context.WithValue(t.Context(), dialConfigKey{}, original)
+	reset(t, configuration{Bindings: map[string]string{url.String(): "replacement"}})
+	defer reset(t, configuration{})
+	key := ""
+	if _, err := getSSH(ctx, url, &key, false); err == nil || err.Error() != "SSH settings changed" {
+		t.Fatalf("resumed an obsolete key lookup: %v", err)
+	}
+}
