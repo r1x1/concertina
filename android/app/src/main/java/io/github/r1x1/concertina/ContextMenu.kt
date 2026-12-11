@@ -1,0 +1,121 @@
+package io.github.r1x1.concertina
+
+import android.view.MotionEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+
+@Composable internal fun ContextMenuPopup(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    positioner: SpeechBubblePositioner = rememberSpeechBubblePositioner(),
+    focusable: Boolean = false,
+    triggerBounds: Rect? = null,
+    fitAvailableHeight: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    BackHandler(enabled = !focusable, onBack = onDismissRequest)
+    Popup(
+        popupPositionProvider = positioner,
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = focusable),
+    ) {
+        if (triggerBounds != null) KeepPopupOpenOnTriggerPress(triggerBounds)
+        val maxHeight = if (fitAvailableHeight) {
+            with(LocalDensity.current) { positioner.availableHeight?.toDp() } ?: Dp.Infinity
+        } else Dp.Infinity
+        SpeechBubble(positioner, modifier.heightIn(max = maxHeight), content)
+    }
+}
+
+// ACTION_OUTSIDE arrives before the trigger receives DOWN. Let the trigger own its close gesture.
+@Composable private fun KeepPopupOpenOnTriggerPress(screenBounds: Rect) {
+    val popupView = LocalView.current.rootView
+    val bounds by rememberUpdatedState(screenBounds)
+    DisposableEffect(popupView) {
+        popupView.setOnTouchListener { _, event ->
+            event.actionMasked == MotionEvent.ACTION_OUTSIDE && bounds.contains(Offset(event.rawX, event.rawY))
+        }
+        onDispose { popupView.setOnTouchListener(null) }
+    }
+}
+
+@Composable internal fun ContextActionMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    anchor: Offset? = null,
+    focusable: Boolean = true,
+    triggerBounds: Rect? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (!expanded) return
+    val popup: @Composable () -> Unit = {
+        ContextMenuPopup(
+            onDismissRequest,
+            Modifier.width(256.dp),
+            focusable = focusable,
+            triggerBounds = triggerBounds,
+            fitAvailableHeight = true,
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp), content = content)
+        }
+    }
+    if (anchor == null) {
+        popup()
+    } else {
+        var offset by remember(anchor) { mutableStateOf<IntOffset?>(null) }
+        // A zero-size layout anchors the bubble at the press instead of at the row's center.
+        Box(Modifier.onGloballyPositioned { offset = it.screenToLocal(anchor).round() }) {
+            offset?.let { point -> Box(Modifier.absoluteOffset { point }) { popup() } }
+        }
+    }
+}
+
+@Composable internal fun MenuAction(
+    label: String,
+    icon: ChromeIcon,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val accent = destructive && enabled
+    DropdownMenuItem(
+        text = { Text(label, style = SettingsType.row, color = if (accent) colors.error else Color.Unspecified) },
+        leadingIcon = {
+            ChromeSymbol(icon, color = if (accent) colors.error else colors.onSurface.copy(alpha = if (enabled) 0.85f else 0.38f))
+        },
+        enabled = enabled,
+        onClick = onClick,
+    )
+}

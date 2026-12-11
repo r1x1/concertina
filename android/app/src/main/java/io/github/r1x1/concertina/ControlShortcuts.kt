@@ -1,6 +1,5 @@
 package io.github.r1x1.concertina
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,8 +29,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -86,7 +83,6 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
         val index=shortcutIndex(pager.currentPage,row,column)
         return if(col in 0 until CONTROL_SHORTCUT_COLUMNS && row in 0 until rows && index in shortcuts.indices && px-col*(w+gap)<w && py-row*(h+gap)<h) index else -1
     }
-    BackHandler(visible) {dismiss()}
     val selected=active || pressed || visible
     val keyPalette=rememberDockKeyPalette(active=selected,readable=readable)
     Box(modifier.fillMaxHeight().onGloballyPositioned {
@@ -139,10 +135,12 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
         },contentAlignment=Alignment.Center) {
         DockKeyLabel("Ctrl",keyPalette.content,emphasized=selected)
         DockKeyHintDot(selected,keyPalette.content)
-        if(visible) Popup(popupPositionProvider=provider,onDismissRequest={dismiss()},
-            properties=PopupProperties(focusable=false,dismissOnClickOutside=true)) {
-            KeepPopupOpenOnTriggerPress(screenAnchor)
-            SpeechBubble(provider,Modifier.width(244.dp).semantics {contentDescription="Control shortcuts"},shadowElevation=4.dp) {
+        if(visible) ContextMenuPopup(
+            onDismissRequest = ::dismiss,
+            modifier = Modifier.width(244.dp).semantics { contentDescription = "Control shortcuts" },
+            positioner = provider,
+            triggerBounds = screenAnchor,
+        ) {
             val colors=MaterialTheme.colorScheme
             val gridAlignment=if(provider.above) Alignment.BottomCenter else Alignment.TopCenter
             val controlsAlignment=if(provider.above) Alignment.TopCenter else Alignment.BottomCenter
@@ -181,7 +179,6 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                         ChromeSymbol(ChromeIcon.DOWN,Modifier.size(15.dp),colors.onSurface.copy(alpha=if(pager.currentPage<pages-1) .85f else .32f))
                     }
                 }
-            }
             }
         }
     }

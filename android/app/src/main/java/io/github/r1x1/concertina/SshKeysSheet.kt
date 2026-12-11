@@ -78,9 +78,9 @@ private enum class KeySource { PASTE,FILE }
                     TextButton(onClick={adding=true},contentPadding=PaddingValues(horizontal=8.dp,vertical=6.dp)) {
                         ChromeSymbol(ChromeIcon.ADD,Modifier.size(16.dp),color=LocalContentColor.current);Spacer(Modifier.width(4.dp));Text("Add key",style=SettingsType.row)
                     }
-                    RaisedDropdownMenu(adding,{adding=false}) {
-                        DropdownMenuItem(text={Text("Paste key",style=SettingsType.row)},onClick={adding=false;source=KeySource.PASTE})
-                        DropdownMenuItem(text={Text("Import file",style=SettingsType.row)},onClick={adding=false;source=KeySource.FILE})
+                    ContextActionMenu(adding,{adding=false}) {
+                        MenuAction("Paste key",ChromeIcon.PASTE) {adding=false;source=KeySource.PASTE}
+                        MenuAction("Import file",ChromeIcon.FILE) {adding=false;source=KeySource.FILE}
                     }
                 }
             }

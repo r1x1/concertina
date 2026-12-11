@@ -18,6 +18,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.motionEventSpy
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -33,11 +35,14 @@ internal fun TextStyle.forWorkspaceSidebar(sidebar: Boolean = true): TextStyle =
 
 internal class WorkspaceMenuPress {
     private var downPosition: Offset? = null
+    private var coordinates: LayoutCoordinates? = null
     var anchor by mutableStateOf<Offset?>(null)
         private set
 
     fun capture() {
-        anchor = downPosition
+        anchor = downPosition ?: coordinates?.takeIf { it.isAttached }?.let {
+            it.localToScreen(Offset(it.size.width / 2f, it.size.height / 2f))
+        }
         downPosition = null
     }
 
@@ -51,10 +56,14 @@ internal class WorkspaceMenuPress {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> downPosition = null
         }
     }
+
+    fun position(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+    }
 }
 
 internal fun Modifier.observeWorkspaceMenuPress(press: WorkspaceMenuPress?): Modifier =
-    if (press == null) this else motionEventSpy(press::observe)
+    if (press == null) this else onGloballyPositioned(press::position).motionEventSpy(press::observe)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun WorkspaceMetadataRow(

@@ -1,7 +1,5 @@
 package io.github.r1x1.concertina
 
-import android.graphics.Rect as AndroidRect
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -34,7 +32,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -43,13 +40,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 
 private val RepeatToolbarKeys = setOf(
     ToolbarKey.BACKSPACE,
@@ -318,11 +312,6 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
     val expanded = menu != ExtraKeysMenu.CLOSED
     var trigger by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var screenAnchor by remember { mutableStateOf(Rect.Zero) }
-    val positioner = rememberSpeechBubblePositioner()
-    BackHandler(expanded) { menu = ExtraKeysMenu.CLOSED }
-    val density = LocalDensity.current
-    val view = LocalView.current
-    var availableHeight by remember { mutableStateOf(Dp.Infinity) }
     val cells = remember { mutableMapOf<String, LayoutCoordinates>() }
     val haptics = LocalHapticFeedback.current
     val sendKey by rememberUpdatedState(onKey)
@@ -337,10 +326,6 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
                 .onGloballyPositioned {
                     trigger = it
                     screenAnchor = Rect(it.localToScreen(Offset.Zero), it.size.toSize())
-                    val visible = AndroidRect()
-                    view.getWindowVisibleDisplayFrame(visible)
-                    val space = maxOf(screenAnchor.top - visible.top, visible.bottom - screenAnchor.bottom)
-                    availableHeight = with(density) { (space.toDp() - SpeechBubbleGap * 2).coerceAtLeast(0.dp) }
                 }
                 .pointerInput(target, controlled, enterAction) {
                     if (!controlled) return@pointerInput
@@ -387,77 +372,71 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
         ) {
             DockKeyLabel("Fn", keyPalette.content, emphasized = expanded)
         }
-        if (expanded) Popup(
-            popupPositionProvider = positioner,
+        if (expanded) ContextMenuPopup(
             onDismissRequest = { menu = ExtraKeysMenu.CLOSED },
-            properties = PopupProperties(focusable = false),
+            modifier = Modifier.width(276.dp).semantics { contentDescription = "Fn menu" },
+            triggerBounds = screenAnchor,
+            fitAvailableHeight = true,
         ) {
-            KeepPopupOpenOnTriggerPress(screenAnchor)
             DisposableEffect(cells) { onDispose { cells.clear() } }
             val editing = menu == ExtraKeysMenu.EDITING
             val sections = if (editing) FnSections else FnSections.map { section ->
                 section.copy(keys = section.keys.filter { it.id !in hiddenKeys })
             }.filter { it.keys.isNotEmpty() }
-            SpeechBubble(
-                positioner,
-                Modifier.width(276.dp).heightIn(max = availableHeight).semantics { contentDescription = "Fn menu" },
-                shadowElevation = 4.dp,
-            ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        val title = if (editing) "Choose visible keys" else sections.firstOrNull()?.title ?: "Fn menu"
-                        Text(title, Modifier.weight(1f).semantics { heading() },
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val title = if (editing) "Choose visible keys" else sections.firstOrNull()?.title ?: "Fn menu"
+                    Text(title, Modifier.weight(1f).semantics { heading() },
+                        style = SettingsType.section, color = colors.onSurfaceVariant)
+                    Box(
+                        Modifier.size(width = 44.dp, height = 32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button) {
+                                menu = if (editing) ExtraKeysMenu.TAPPED else ExtraKeysMenu.EDITING
+                            }
+                            .semantics { contentDescription = if (editing) "Done editing Fn menu" else "Edit Fn menu" }
+                            .padding(end = 8.dp),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        ChromeSymbol(
+                            if (editing) ChromeIcon.CHECK else ChromeIcon.EDIT,
+                            Modifier.size(16.dp),
+                            if (editing) colors.primary else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                for ((index, section) in sections.withIndex()) {
+                    if (editing || index > 0) {
+                        Text(section.title, Modifier.semantics { heading() },
                             style = SettingsType.section, color = colors.onSurfaceVariant)
-                        Box(
-                            Modifier.size(width = 44.dp, height = 32.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(role = Role.Button) {
-                                    menu = if (editing) ExtraKeysMenu.TAPPED else ExtraKeysMenu.EDITING
-                                }
-                                .semantics { contentDescription = if (editing) "Done editing Fn menu" else "Edit Fn menu" }
-                                .padding(end = 8.dp),
-                            contentAlignment = Alignment.CenterEnd,
-                        ) {
-                            ChromeSymbol(
-                                if (editing) ChromeIcon.CHECK else ChromeIcon.EDIT,
-                                Modifier.size(16.dp),
-                                if (editing) colors.primary else colors.onSurfaceVariant,
-                            )
+                    }
+                    for (row in section.keys.chunked(section.columns)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            for (item in row) {
+                                ExtraKeyCap(
+                                    label = item.keyCap,
+                                    description = item.label,
+                                    enabled = controlled || editing,
+                                    highlighted = highlighted == item.terminal,
+                                    visibleInMenu = if (editing) item.id !in hiddenKeys else null,
+                                    modifier = Modifier.weight(1f).onGloballyPositioned { cells[item.terminal] = it },
+                                    onClick = { if (editing) onToggleKey(item) else onKey(item.terminal) },
+                                )
+                            }
+                            repeat(section.columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
-                    for ((index, section) in sections.withIndex()) {
-                        if (editing || index > 0) {
-                            Text(section.title, Modifier.semantics { heading() },
-                                style = SettingsType.section, color = colors.onSurfaceVariant)
-                        }
-                        for (row in section.keys.chunked(section.columns)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                for (item in row) {
-                                    ExtraKeyCap(
-                                        label = item.keyCap,
-                                        description = item.label,
-                                        enabled = controlled || editing,
-                                        highlighted = highlighted == item.terminal,
-                                        visibleInMenu = if (editing) item.id !in hiddenKeys else null,
-                                        modifier = Modifier.weight(1f).onGloballyPositioned { cells[item.terminal] = it },
-                                        onClick = { if (editing) onToggleKey(item) else onKey(item.terminal) },
-                                    )
-                                }
-                                repeat(section.columns - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                    }
-                    if (enterAction != null && !editing) {
-                        HorizontalDivider(color = colors.outline.copy(alpha = 0.35f))
-                        val current = highlighted == ToolbarKey.ENTER.terminal
-                        Box(Modifier.onGloballyPositioned { cells[ToolbarKey.ENTER.terminal] = it }
-                            .background(if (current) colors.primaryContainer else Color.Transparent)
-                            .semantics(mergeDescendants = true) { selected = current }) {
-                            MenuAction(enterAction.label, enterAction.icon, enabled = controlled) {
-                                menu = ExtraKeysMenu.CLOSED
-                                onEnter()
-                            }
+                }
+                if (enterAction != null && !editing) {
+                    HorizontalDivider(color = colors.outline.copy(alpha = 0.35f))
+                    val current = highlighted == ToolbarKey.ENTER.terminal
+                    Box(Modifier.onGloballyPositioned { cells[ToolbarKey.ENTER.terminal] = it }
+                        .background(if (current) colors.primaryContainer else Color.Transparent)
+                        .semantics(mergeDescendants = true) { selected = current }) {
+                        MenuAction(enterAction.label, enterAction.icon, enabled = controlled) {
+                            menu = ExtraKeysMenu.CLOSED
+                            onEnter()
                         }
                     }
                 }

@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, NETWORK, SSH }
+private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, NETWORK, SSH }
 
 @Composable internal fun ConcertinaApp(model: RexModel) {
     FloatingNoticeLayer { ConcertinaContent(model) }
@@ -362,6 +362,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                             } else emptyMap()
                         }
                         var pickerSelection by remember(client) { mutableStateOf<SwipePickerSelection?>(null) }
+                        var actionsOpen by remember(paneTarget, showingPane, block != null) { mutableStateOf(false) }
                         val canNavigatePanes = (state.connected && !state.creating) || preview
                         val steadyControlled = rememberSteadyFlag(controlled, state.connected || preview)
                         val activityByBlock = remember(state.activity, session) {
@@ -398,7 +399,41 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                                     }
                                 }
                             },
-                            onMenu = { go(Page.ACTIONS) },
+                            onMenu = if (showingPane && block != null) ({ actionsOpen = !actionsOpen }) else null,
+                            menu = { trigger ->
+                                if (actionsOpen && block != null) {
+                                    val resume = ready && state.supportsProgramResume
+                                    if (resume) DisposableEffect(client, session, selected, state.connectionEpoch, state.navigationId) {
+                                        client.watchProgramResume(state, true)
+                                        onDispose { client.watchProgramResume(state, false) }
+                                    }
+                                    TerminalActions(
+                                        title = title,
+                                        server = if (preview) "Preview" else model.activeServer.label,
+                                        controlled = controlled,
+                                        ready = ready,
+                                        dimensions = client.screenDimensions,
+                                        onControl = { if (controlled) client.releaseControl() else client.takeControl(false) },
+                                        onPaste = ::pasteClipboard,
+                                        onImage = { dismissInput(); chooseImage() },
+                                        onFile = { dismissInput(); chooseFile() },
+                                        onCopy = {
+                                            client.terminal.value?.let { screen ->
+                                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(
+                                                    ClipData.newPlainText("Terminal", screen.visibleText()),
+                                                )
+                                            }
+                                        },
+                                        onDismiss = { actionsOpen = false },
+                                        onClosePane = {
+                                            dismissInput()
+                                            closeTarget = TerminalCloseTarget(session, block.id, title, false, listOf(block.id))
+                                        },
+                                        programResume = if (resume) state.programResume else null,
+                                        triggerBounds = trigger,
+                                    )
+                                }
+                            },
                         )
                         var noticeHeight by remember { mutableIntStateOf(0) }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -453,23 +488,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
             }
         }
     }
-    if (page == Page.ACTIONS && (browsing || block == null)) {
-        LaunchedEffect(Unit) { back() }
-    } else if (page == Page.ACTIONS && block != null) {
-        val resume = ready && state.supportsProgramResume
-        if(resume) DisposableEffect(client,session,selected,state.connectionEpoch,state.navigationId) {
-            client.watchProgramResume(state,true);onDispose {client.watchProgramResume(state,false)}
-        }
-        TerminalActions(title,if(preview) "Preview" else model.activeServer.label,
-            controlled=controlled, ready=ready, dimensions=client.screenDimensions,
-            onControl={if(controlled) client.releaseControl() else client.takeControl(false)},onPaste=::pasteClipboard,
-            onImage=chooseImage,onFile=chooseFile,onCopy={client.terminal.value?.let { screen->
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Terminal",screen.visibleText()))
-            }},onDismiss=::back,
-            onClosePane={closeTarget=TerminalCloseTarget(session,block.id,title,false,listOf(block.id))},
-            programResume=if(resume) state.programResume else null)
-    }
-    if (page != Page.WORKSPACE && page != Page.ACTIONS) SettingsWindow(
+    if (page != Page.WORKSPACE) SettingsWindow(
         depth=parents.size + if (Page.PREFERENCES in parents) preferencePage.depth else 0,
         backDescription=when (parents.lastOrNull()) {
             Page.PREFERENCES -> "Back to ${preferencePage.title.lowercase()}"

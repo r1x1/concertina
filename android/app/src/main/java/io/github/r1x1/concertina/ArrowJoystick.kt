@@ -1,7 +1,5 @@
 package io.github.r1x1.concertina
 
-import androidx.activity.compose.BackHandler
-
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,12 +17,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -48,7 +48,6 @@ private val arrowIcons=mapOf("left" to ChromeIcon.LEFT,"down" to ChromeIcon.DOWN
     var active by remember(inputKey) {mutableStateOf(false)}
     var popupOpen by remember(inputKey) {mutableStateOf(false)}
     val available=enabled || onPrompt!=null
-    BackHandler(popupOpen) {popupOpen=false}
     LaunchedEffect(available,useJoystick) {popupOpen=false}
     var direction by remember(inputKey) {mutableStateOf<String?>(null)}
     var displacement by remember(inputKey) {mutableStateOf(Offset.Zero)}
@@ -56,14 +55,16 @@ private val arrowIcons=mapOf("left" to ChromeIcon.LEFT,"down" to ChromeIcon.DOWN
     val haptics=LocalHapticFeedback.current
     val configuration=LocalViewConfiguration.current
     val deadZone=maxOf(with(LocalDensity.current) {(if(keyboardVisible) 14.dp else 10.dp).toPx()},configuration.touchSlop)
-    val popupProvider=rememberSpeechBubblePositioner()
+    var screenAnchor by remember { mutableStateOf(Rect.Zero) }
     val provider=remember {object: PopupPositionProvider {
         override fun calculatePosition(anchorBounds: IntRect,windowSize: IntSize,layoutDirection: LayoutDirection,popupContentSize: IntSize)=
             IntOffset(anchorBounds.center.x-popupContentSize.width/2,anchorBounds.center.y-popupContentSize.height/2)
     }}
     val isSelected = active || popupOpen
     val keyPalette = rememberDockKeyPalette(active = isSelected, readable = readable)
-    Box(modifier.fillMaxHeight().systemGestureExclusion().clip(DockKeyShape)
+    Box(modifier.fillMaxHeight().systemGestureExclusion().onGloballyPositioned {
+        screenAnchor = Rect(it.localToScreen(Offset.Zero), it.size.toSize())
+    }.clip(DockKeyShape)
         .background(keyPalette.container).border(1.dp, keyPalette.border, DockKeyShape)
         .semantics {
             contentDescription="Arrow keys";role=Role.Button;selected=isSelected
@@ -132,23 +133,24 @@ private val arrowIcons=mapOf("left" to ChromeIcon.LEFT,"down" to ChromeIcon.DOWN
         if(active && enabled && useJoystick && !popupOpen) Popup(popupPositionProvider=provider,properties=PopupProperties(focusable=false,dismissOnClickOutside=false,dismissOnBackPress=false,clippingEnabled=false)) {
             ArrowJoystickFace(direction,displacement,if(keyboardVisible) 128.dp else 112.dp,if(keyboardVisible) 14.dp else 12.dp)
         }
-        if(popupOpen && available) Popup(popupPositionProvider=popupProvider,onDismissRequest={popupOpen=false},
-            properties=PopupProperties(focusable=false,dismissOnClickOutside=false,dismissOnBackPress=false)) {
-            val colors=MaterialTheme.colorScheme
-            SpeechBubble(popupProvider,Modifier.width(212.dp).semantics {contentDescription="Arrow key popup"},shadowElevation=4.dp) {
-                Column(Modifier.padding(8.dp)) {
-                    ArrowKeyPad(enabled,Modifier.fillMaxWidth().height(98.dp),latest,readable,inputKey)
-                    if(onPrompt!=null) {
-                        HorizontalDivider(Modifier.padding(vertical=6.dp),color=colors.outline.copy(alpha=.35f))
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                            val chipShape=RoundedCornerShape(9.dp)
-                            listOf(-1 to "Prev command",1 to "Next command").forEach {(step,label)->
-                                Box(Modifier.weight(1f).height(32.dp).clip(chipShape)
-                                    .background(colors.surfaceVariant.copy(alpha=.82f))
-                                    .border(1.dp,colors.outline.copy(alpha=.45f),chipShape)
-                                    .clickable(role=Role.Button) {onPrompt(step)},contentAlignment=Alignment.Center) {
-                                    Text(label,fontSize=11.sp,fontWeight=FontWeight.Medium,color=colors.onSurface)
-                                }
+        if(popupOpen && available) ContextMenuPopup(
+            onDismissRequest = { popupOpen = false },
+            modifier = Modifier.width(212.dp).semantics { contentDescription = "Arrow key popup" },
+            triggerBounds = screenAnchor,
+        ) {
+            val colors = MaterialTheme.colorScheme
+            Column(Modifier.padding(8.dp)) {
+                ArrowKeyPad(enabled,Modifier.fillMaxWidth().height(98.dp),latest,readable,inputKey)
+                if(onPrompt!=null) {
+                    HorizontalDivider(Modifier.padding(vertical=6.dp),color=colors.outline.copy(alpha=.35f))
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                        val chipShape=RoundedCornerShape(9.dp)
+                        listOf(-1 to "Prev command",1 to "Next command").forEach {(step,label)->
+                            Box(Modifier.weight(1f).height(32.dp).clip(chipShape)
+                                .background(colors.surfaceVariant.copy(alpha=.82f))
+                                .border(1.dp,colors.outline.copy(alpha=.45f),chipShape)
+                                .clickable(role=Role.Button) {onPrompt(step)},contentAlignment=Alignment.Center) {
+                                Text(label,fontSize=11.sp,fontWeight=FontWeight.Medium,color=colors.onSurface)
                             }
                         }
                     }

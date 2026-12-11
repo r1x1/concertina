@@ -1,21 +1,15 @@
 package io.github.r1x1.concertina
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun TerminalActions(
     title: String,
     server: String,
@@ -30,119 +24,70 @@ import androidx.compose.ui.unit.sp
     onDismiss: () -> Unit,
     onClosePane: (() -> Unit)?,
     programResume: ProgramResumeStatus?,
+    triggerBounds: Rect,
 ) {
     val colors = MaterialTheme.colorScheme
-    ModalBottomSheet(
+    ContextActionMenu(
+        expanded = true,
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainer,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.outline) },
+        focusable = false,
+        triggerBounds = triggerBounds,
     ) {
-        ApplySheetStatusBar()
-        SheetNoticeHost()
         Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 20.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Column(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    title,
-                    Modifier.semantics { heading() },
-                    style = SettingsType.title.copy(fontSize = 18.sp, lineHeight = 24.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val context = listOfNotNull(
-                    server.takeIf { it.isNotBlank() },
-                    dimensions?.let { (cols, rows) -> "$cols × $rows" },
-                ).joinToString(" · ")
-                if (context.isNotBlank()) {
-                    Text(
-                        context,
-                        style = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                programResume?.let { status ->
-                    Text(
-                        status.summary(),
-                        Modifier.padding(top = 2.dp),
-                        style = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-            SheetActionRow("Copy viewport", ChromeIcon.COPY) {
-                onCopy()
-                onDismiss()
-            }
-            SheetActionRow("Paste", ChromeIcon.PASTE, enabled = controlled) {
-                onDismiss()
-                onPaste()
-            }
-            SheetActionRow("Attach file", ChromeIcon.FILE, enabled = controlled) {
-                onDismiss()
-                onFile()
-            }
-            SheetActionRow("Attach image", ChromeIcon.IMAGE, enabled = controlled) {
-                onDismiss()
-                onImage()
-            }
-            HorizontalDivider(
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                color = colors.outline.copy(alpha = 0.4f),
+            Text(
+                title,
+                Modifier.semantics { heading() },
+                style = SettingsType.paneTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            SheetActionRow(
-                label = if (controlled) "Release control" else "Take control",
-                icon = ChromeIcon.POINTER,
-                enabled = ready,
-            ) {
-                onDismiss(); onControl()
-            }
-            if (onClosePane != null) {
-                HorizontalDivider(
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    color = colors.outline.copy(alpha = 0.4f),
-                )
-                SheetActionRow("Close pane", ChromeIcon.CLOSE, enabled = ready, destructive = true) {
-                    onDismiss(); onClosePane()
-                }
+            val context = listOfNotNull(
+                server.takeIf { it.isNotBlank() },
+                dimensions?.let { (cols, rows) -> "$cols × $rows" },
+            ).joinToString(" · ")
+            if (context.isNotBlank()) Text(
+                context,
+                style = SettingsType.detail,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            programResume?.let { status ->
+                Text(status.summary(), style = SettingsType.detail, color = colors.onSurfaceVariant)
             }
         }
-    }
-}
-
-@Composable private fun SheetActionRow(
-    label: String,
-    icon: ChromeIcon,
-    enabled: Boolean = true,
-    destructive: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val tint = when {
-        !enabled -> colors.onSurface.copy(alpha = 0.38f)
-        destructive -> colors.error
-        else -> colors.onSurface
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        ChromeSymbol(icon, Modifier.size(20.dp), if (destructive) tint else tint.copy(alpha = if (enabled) 0.8f else 0.38f))
-        Text(label, Modifier.weight(1f), style = SettingsType.row, color = tint)
+        MenuAction("Copy viewport", ChromeIcon.COPY) {
+            onCopy()
+            onDismiss()
+        }
+        MenuAction("Paste", ChromeIcon.PASTE, enabled = controlled) {
+            onDismiss()
+            onPaste()
+        }
+        MenuAction("Attach file", ChromeIcon.FILE, enabled = controlled) {
+            onDismiss()
+            onFile()
+        }
+        MenuAction("Attach image", ChromeIcon.IMAGE, enabled = controlled) {
+            onDismiss()
+            onImage()
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = colors.outline.copy(alpha = 0.4f))
+        MenuAction(
+            label = if (controlled) "Release control" else "Take control",
+            icon = ChromeIcon.POINTER,
+            enabled = ready,
+        ) {
+            onDismiss()
+            onControl()
+        }
+        if (onClosePane != null) MenuAction("Close pane", ChromeIcon.CLOSE, enabled = ready, destructive = true) {
+            onDismiss()
+            onClosePane()
+        }
     }
 }
 

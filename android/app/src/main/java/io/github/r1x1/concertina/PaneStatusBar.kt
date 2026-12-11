@@ -1,12 +1,10 @@
 package io.github.r1x1.concertina
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -15,10 +13,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -26,6 +28,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 
 internal data class PaneSibling(
     val id: String,
@@ -198,8 +201,9 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     onBrowser: () -> Unit,
     onNewPane: () -> Unit,
     onSelectPane: (String) -> Unit = {},
-    onMenu: () -> Unit,
+    onMenu: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    menu: @Composable (Rect) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val displayTitle = title.ifBlank { program.title }
@@ -276,11 +280,16 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                         onSelect = onSelectPane,
                     )
                 }
-                StatusBarIconButton(
-                    icon = ChromeIcon.MORE,
-                    description = "Terminal actions",
-                    onClick = onMenu,
-                )
+                var menuAnchor by remember { mutableStateOf(Rect.Zero) }
+                Box(Modifier.onGloballyPositioned { menuAnchor = Rect(it.localToScreen(Offset.Zero), it.size.toSize()) }) {
+                    StatusBarIconButton(
+                        icon = ChromeIcon.MORE,
+                        description = "Terminal actions",
+                        enabled = onMenu != null,
+                        onClick = { onMenu?.invoke() },
+                    )
+                    menu(menuAnchor)
+                }
             }
             if (stackedIdentity) {
                 PaneHeaderIdentity(
@@ -407,17 +416,18 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
-    var expanded by remember(siblings, selectedIndex) { mutableStateOf(false) }
+    var expanded by remember(siblings.map { it.id }, selectedIndex, enabled) { mutableStateOf(false) }
+    var anchor by remember { mutableStateOf(Rect.Zero) }
     val colors = MaterialTheme.colorScheme
     val pillShape = RoundedCornerShape(8.dp)
-    Box {
+    Box(Modifier.onGloballyPositioned { anchor = Rect(it.localToScreen(Offset.Zero), it.size.toSize()) }) {
         Row(
             Modifier
                 .height(28.dp)
                 .clip(pillShape)
                 .background(colors.surfaceVariant.copy(alpha = 0.78f))
                 .border(0.8.dp, colors.outline.copy(alpha = 0.52f), pillShape)
-                .clickable(enabled = enabled, role = Role.Button) { expanded = true }
+                .clickable(enabled = enabled, role = Role.Button) { expanded = !expanded }
                 .padding(start = 8.dp, end = 5.dp)
                 .semantics(mergeDescendants = true) {
                     contentDescription = "Pane ${selectedIndex + 1} of ${siblings.size}, switch pane"
@@ -432,18 +442,18 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
             )
             ChromeSymbol(ChromeIcon.CHEVRON, Modifier.size(12.dp), colors.onSurfaceVariant.copy(alpha = 0.8f))
         }
-        DropdownMenu(
+        ContextActionMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(14.dp),
-            containerColor = colors.surfaceContainerHigh,
-            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.55f)),
+            focusable = false,
+            triggerBounds = anchor,
         ) {
             siblings.forEachIndexed { index, sibling ->
                 val current = index == selectedIndex
                 val statusState = sibling.status?.state
                 val hasIndicator = (statusState != null && statusState != ActivityState.IDLE) || sibling.status?.busy == true
                 DropdownMenuItem(
+                    modifier = Modifier.semantics { selected = current },
                     text = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

@@ -21,7 +21,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
@@ -31,9 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -119,44 +116,16 @@ internal fun ColorScheme.raisedMenuBorder() = BorderStroke(1.dp, onSurfaceVarian
 @Composable internal fun RaisedDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
-    anchor: Offset? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val menu: @Composable () -> Unit = {
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = onDismissRequest,
-            shape = RaisedMenuShape,
-            containerColor = colors.surfaceContainerHigh,
-            border = colors.raisedMenuBorder(),
-            content = content,
-        )
-    }
-    if (anchor == null) {
-        menu()
-    } else {
-        var offset by remember(anchor) { mutableStateOf<IntOffset?>(null) }
-        // A point-sized anchor lets DropdownMenu position itself within the window.
-        Box(Modifier.onGloballyPositioned { offset = it.screenToLocal(anchor).round() }) {
-            offset?.let { position -> Box(Modifier.absoluteOffset { position }) { menu() } }
-        }
-    }
-}
-
-@Composable internal fun MenuAction(
-    label: String,
-    icon: ChromeIcon,
-    enabled: Boolean = true,
-    destructive: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val tint = if (destructive) MaterialTheme.colorScheme.error else LocalContentColor.current
-    DropdownMenuItem(
-        text = { Text(label, color = if (destructive && enabled) tint else Color.Unspecified) },
-        leadingIcon = { ChromeSymbol(icon, color = if (destructive && enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.85f else 0.38f)) },
-        enabled = enabled,
-        onClick = onClick,
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        shape = RaisedMenuShape,
+        containerColor = colors.surfaceContainerHigh,
+        border = colors.raisedMenuBorder(),
+        content = content,
     )
 }
 
@@ -395,7 +364,7 @@ private fun workspacePaneInfo(
                         val info = workspacePaneInfo(target, window, state, selected, badges, activity)
                         val hasActions = window != null && !preview
                         var menuOpen by remember(ready) { mutableStateOf(false) }
-                        val menuPress = remember(ready) { WorkspaceMenuPress() }.takeIf { longPressMenus && hasActions && ready }
+                        val menuPress = remember(ready) { WorkspaceMenuPress() }.takeIf { hasActions && ready }
                         WorkspacePaneRow(
                             title = info.title,
                             program = info.program,
@@ -410,7 +379,7 @@ private fun workspacePaneInfo(
                             actions = if (window != null && !preview) ({
                                 PaneActions(client, state, window, target, info.title, info.placement, ready,
                                     menuOpen, { menuOpen = it }, { onReorderPanes(target.pane.block) },
-                                    { rename = it }, { dock = target.pane.block }, onClose, longPressMenus, menuPress?.anchor)
+                                    { rename = it }, { dock = target.pane.block }, onClose, longPressMenus, menuPress)
                             }) else null,
                         )
                     }
@@ -535,7 +504,7 @@ private fun workspacePaneInfo(
     onNewPane: (() -> Unit)? = null,
     anchor: Offset? = null,
 ) {
-    RaisedDropdownMenu(expanded, onDismiss, anchor) {
+    ContextActionMenu(expanded, onDismiss, anchor) {
         if (onNewPane != null) MenuAction("New pane", ChromeIcon.ADD) {
             onDismiss()
             onNewPane()
@@ -583,6 +552,7 @@ private fun workspacePaneInfo(
     val (program, paneTitle, current, placement, status) = workspacePaneInfo(target, window, state, selected, badges, activity)
     val hasActions = window != null && !preview
     var menuOpen by remember(ready, id) { mutableStateOf(false) }
+    val menuPress = remember(id) { WorkspaceMenuPress() }.takeIf { hasActions && ready }
     val shape = RoundedCornerShape(14.dp)
     val statusColor = workspaceStatusColor(status.state, status.terminalProgress)
     val alertBorder = status.state == ActivityState.BLOCKED || status.state == ActivityState.ERROR
@@ -606,12 +576,13 @@ private fun workspacePaneInfo(
             .clip(shape)
             .background(colors.surface)
             .border(if (current) 1.5.dp else 1.dp, borderColor, shape)
+            .observeWorkspaceMenuPress(menuPress)
             .combinedClickable(
                 enabled = !local || ready || preview,
                 role = Role.Button,
                 onClickLabel = "Open $paneTitle",
                 onLongClickLabel = if (hasActions && ready) "Pane actions" else null,
-                onLongClick = if (hasActions && ready) { { menuOpen = true } } else null,
+                onLongClick = menuPress?.let { press -> { press.capture(); menuOpen = true } },
                 onClick = { onOpen(target) },
             )
             .semantics { this.selected = current },
@@ -676,6 +647,7 @@ private fun workspacePaneInfo(
                     onRename = onRename,
                     onDock = onDock,
                     onClose = onClose,
+                    menuPress = menuPress,
                 )
             }
         }
@@ -798,13 +770,16 @@ private fun workspacePaneInfo(
     onDock: () -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
     longPressMenu: Boolean = false,
-    anchor: Offset? = null,
+    menuPress: WorkspaceMenuPress? = null,
 ) {
     val id = target.pane.block
     val session = target.session.id
     Box {
-        if (!longPressMenu) ChromeButton(ChromeIcon.MORE, "Pane actions for $title", enabled = ready) { onExpandedChange(true) }
-        RaisedDropdownMenu(expanded, { onExpandedChange(false) }, anchor) {
+        if (!longPressMenu) ChromeButton(ChromeIcon.MORE, "Pane actions for $title", enabled = ready) {
+            menuPress?.clearAnchor()
+            onExpandedChange(true)
+        }
+        ContextActionMenu(expanded, { onExpandedChange(false) }, menuPress?.anchor) {
             if (!longPressMenu) MenuAction("New pane", ChromeIcon.ADD) {
                 onExpandedChange(false)
                 client.createPane(id)

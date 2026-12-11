@@ -54,13 +54,14 @@ class WorkspaceSidebarTest {
         val popup = ui.onNode(isPopup()).screenBounds()
         val pressX = rowBounds.left + rowBounds.width() * horizontalFraction
         val pressY = rowBounds.exactCenterY()
-        assertTrue("Menu should align with press at x=$pressX, bounds=$popup",
-            abs(popup.left - pressX) <= 2f || abs(popup.right - pressX) <= 2f)
+        val gap = with(row.fetchSemanticsNode().layoutInfo.density) { 8.dp.toPx() }
+        assertTrue("Menu should cover the anchor at x=$pressX, bounds=$popup",
+            pressX in (popup.left - gap)..(popup.right + gap))
         if (nearTopEdge) {
-            assertTrue("Menu should be below the press near the top edge, bounds=$popup", popup.top >= pressY - 2f)
+            assertTrue("Menu should be below the press near the top edge, bounds=$popup", abs(popup.top - pressY - gap) <= 2f)
         } else {
-            assertTrue("Menu should align with press at y=$pressY, bounds=$popup",
-                abs(popup.top - pressY) <= 2f || abs(popup.bottom - pressY) <= 2f)
+            assertTrue("Menu should point to y=$pressY, bounds=$popup",
+                abs(popup.top - pressY - gap) <= 2f || abs(pressY - popup.bottom - gap) <= 2f)
         }
     }
 

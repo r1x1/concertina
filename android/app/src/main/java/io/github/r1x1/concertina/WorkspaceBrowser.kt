@@ -443,7 +443,7 @@ internal fun mergeWorkspaceCatalog(
                         menuPress.clearAnchor()
                         menu = true
                     }
-                    RaisedDropdownMenu(menu, { menu = false }, menuPress.anchor) {
+                    ContextActionMenu(menu, { menu = false }, menuPress.anchor) {
                         MenuAction("Servers", ChromeIcon.SERVER) { menu = false; onServers() }
                         MenuAction("Port forwarding", ChromeIcon.FORWARD) { menu = false; onForwards() }
                         MenuAction(PreferencesPage.INDEX.title, ChromeIcon.SETTINGS) { menu = false; onPreferences() }
@@ -720,9 +720,13 @@ internal fun mergeWorkspaceCatalog(
     val shape = RoundedCornerShape(14.dp)
     val browse = onToggle?.takeIf { sessionCount > 0 || drillDown }
     var menuOpen by remember(server.id, server.endpoint, onEdit != null) { mutableStateOf(false) }
+    val menuPress = remember(server.id, server.endpoint) { WorkspaceMenuPress() }.takeIf { onEdit != null }
     val haptics = LocalHapticFeedback.current
     val menuLabel = "Server actions for ${server.label}"
-    val showMenu = { menuOpen = true }
+    val showMenu = {
+        menuPress?.capture()
+        menuOpen = true
+    }
     val interaction = when {
         browse != null -> Modifier.combinedClickable(
             role = Role.Button,
@@ -746,9 +750,9 @@ internal fun mergeWorkspaceCatalog(
         verticalAlignment = Alignment.CenterVertically) {
         if (onEdit != null) {
             Box(Modifier.align(Alignment.Bottom)) {
-                RaisedDropdownMenu(menuOpen, { menuOpen = false }) {
+                ContextActionMenu(menuOpen, { menuOpen = false }, menuPress?.anchor) {
                     Column(
-                        Modifier.width(256.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(server.label, Modifier.semantics { heading() }, style = SettingsType.paneTitle)
@@ -768,7 +772,7 @@ internal fun mergeWorkspaceCatalog(
                 }
             }
         }
-        Row(Modifier.weight(1f).then(interaction).semantics { heading() }
+        Row(Modifier.weight(1f).observeWorkspaceMenuPress(menuPress).then(interaction).semantics { heading() }
             .heightIn(min = 60.dp).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (browse != null) WorkspaceDisclosure(expanded && !drillDown, colors.onSurfaceVariant)

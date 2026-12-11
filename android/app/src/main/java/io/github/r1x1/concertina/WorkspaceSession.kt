@@ -205,7 +205,7 @@ internal fun Modifier.sessionBodyBorder(
     val highlightStatus = status.state == ActivityState.BLOCKED || status.state == ActivityState.ERROR || status.unread > 0
     val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 17.sp).forWorkspaceSidebar(sidebar)
     val sessionMenu: @Composable () -> Unit = {
-        RaisedDropdownMenu(menu, { menu = false }, menuPress.anchor) {
+        ContextActionMenu(menu, { menu = false }, menuPress.anchor) {
             if (!current) MenuAction("Switch to session", ChromeIcon.RIGHT) { menu = false; onSelect() }
             MenuAction("Rename session", ChromeIcon.EDIT) { menu = false; rename = true }
             if (onReorder != null) MenuAction("Reorder sessions", ChromeIcon.MOVE) { menu = false; onReorder() }
