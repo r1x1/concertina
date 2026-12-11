@@ -43,15 +43,14 @@ pub async fn download(
     let operation = async {
         let control = connection.insert(Control::connect_download(request.endpoint.clone()).await?);
         control.attach(request.session).await?;
-        let result = control
+        let reservation = control
             .terminal(
                 request.session,
                 request.block,
                 "download_begin",
                 json!({"ref":request.reference,"path":request.source}),
-            )
-            .await;
-        let ticket = match result {
+            );
+        let (ticket,upgrade) = match request.endpoint.reserve_stream(BYTES,false,reservation).await {
             Ok(ticket) => ticket,
             Err(error)
                 if error.downcast_ref::<RpcError>().is_some_and(|e| {
@@ -65,7 +64,7 @@ pub async fn download(
         // Check both the advertised size and each chunk before it reaches storage.
         let total = ticket["size"].as_u64().unwrap_or(0);
         checked_size(0, total, request.max_bytes)?;
-        let mut stream = request.endpoint.open("/api/data", BYTES).await?;
+        let mut stream = upgrade?;
         bytes_handshake(&mut stream, &ticket, request.endpoint.timeout).await?;
         let mut file = BufWriter::new(
             OpenOptions::new()

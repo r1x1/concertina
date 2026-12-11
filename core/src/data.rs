@@ -49,18 +49,8 @@ impl Data {
         trace: Trace,
     ) -> Result<Self> {
         let ticket = control.call("data.connect", json!({"session_id":session,"block_id":block,"data_ref_id":"terminal","subprotocol":TERMINAL}));
-        // A peer may reject an early upgrade before issuing its ticket. In that
-        // case retry just the upgrade after issuance, using the original ticket.
-        let upgrade = async { Ok::<_,anyhow::Error>(endpoint.open("/api/data",TERMINAL).await) };
-        let (ticket,ws)=tokio::try_join!(ticket,upgrade)?;
-        let hello=Self::ticket_hello(ticket)?;
-        let ws=match ws {
-            Err(error) if matches!(error.downcast_ref::<tokio_tungstenite::tungstenite::Error>(),
-                Some(tokio_tungstenite::tungstenite::Error::Http(response)) if matches!(response.status().as_u16(),409|425))
-                => endpoint.open("/api/data",TERMINAL).await?,
-            other=>other?,
-        };
-        Self::handshake(endpoint,ws,hello,0,None,trace).await
+        let (ticket,socket)=endpoint.reserve_stream(TERMINAL,false,ticket).await?;
+        Self::handshake(endpoint,socket?,Self::ticket_hello(ticket)?,0,None,trace).await
     }
     /// Complete the data handshake after the control connection has issued a ticket.
     pub async fn open_ticket(endpoint: &Endpoint, ticket: Value, trace: Trace) -> Result<Self> {

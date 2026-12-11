@@ -209,12 +209,13 @@ async fn serve(
                 }
                 let pending = control.start_call("data.connect", json!({"session_id":request.session,"block_id":block,
                     "data_ref_id":connection_ref()?,"subprotocol":BYTES})).await?;
-                tickets.push(async move {(socket,pending.receive().await)});
+                let endpoint=&request.endpoint;
+                tickets.push(async move {(socket,endpoint.reserve_stream(BYTES,false,pending.receive()).await)});
             }
             Some((socket,result)) = tickets.next(), if !tickets.is_empty() => {
-                let ticket = result?;
+                let (ticket,upgrade) = result?;
                 let endpoint = request.endpoint.clone();
-                connections.spawn(async move { let _ = relay(endpoint, ticket, socket).await; });
+                connections.spawn(async move { let _ = relay(endpoint, ticket, upgrade, socket).await; });
             }
             _ = connections.join_next(), if !connections.is_empty() => (),
             message = control.pump() => message?,
@@ -253,11 +254,11 @@ fn connection_ref() -> Result<String> {
     }
     Ok(result)
 }
-async fn relay(endpoint: Endpoint, ticket: Value, socket: TcpStream) -> Result<()> {
+async fn relay(endpoint: Endpoint, ticket: Value, upgrade: Result<Ws>, socket: TcpStream) -> Result<()> {
     let bytes =
         URL_SAFE_NO_PAD.decode(ticket["ticket"].as_str().context("Missing tunnel ticket")?)?;
     ensure!(bytes.len() == 16, "Invalid tunnel ticket");
-    let mut ws = endpoint.open("/api/data", BYTES).await?;
+    let mut ws = upgrade?;
     let mut hello = vec![1];
     hello.extend(bytes);
     ws.send(Message::Binary(hello.into())).await?;

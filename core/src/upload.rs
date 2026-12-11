@@ -105,8 +105,9 @@ pub async fn upload_in_session(
         }
         let control=session.control.as_mut().unwrap();
         control.drain_events();
-        let result=control.call("com.superlogical.terminal.upload_begin",json!({"session_id":request.session,"block_id":request.block,"args":{"ref":request.reference,"name":request.name,"size":size}})).await;
-        let ticket = match result {
+        let reservation=control.call("com.superlogical.terminal.upload_begin",json!({"session_id":request.session,"block_id":request.block,"args":{"ref":request.reference,"name":request.name,"size":size}}));
+        let result=request.endpoint.reserve_stream(BYTES,size>=1024*1024,reservation).await;
+        let (ticket,upgrade) = match result {
             Ok(value) => value,
             Err(error) => {
                 if error
@@ -131,7 +132,7 @@ pub async fn upload_in_session(
                 return Err(error);
             }
         };
-        ws = Some(request.endpoint.open_stream("/api/data", BYTES,size>=1024*1024).await?);
+        ws = Some(upgrade?);
         let stream = ws.as_mut().unwrap();
         bytes_handshake(stream, &ticket, request.endpoint.timeout).await?;
         phase = Phase::Sending;

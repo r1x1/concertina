@@ -97,13 +97,17 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
                 control.send(Message::Text(json!({"type":"response","id":begin["id"],"error":{"code":if mode=="missing" {"method_not_found"}else{"too_large"},"message":"fixture rejection"}}).to_string().into())).await.unwrap();
                 return;
             }
+            // The upload must start the upgrade before the server releases its ticket.
+            let early=if mode=="overlap" {
+                Some(tokio::time::timeout(Duration::from_secs(1),accept(&listener,BYTES)).await.unwrap())
+            } else {None};
             reply(
                 &mut control,
                 &begin,
                 json!({"ticket":"AAAAAAAAAAAAAAAAAAAAAA","expires_in_ms":60000}),
             )
             .await;
-            let mut stream = accept(&listener, BYTES).await;
+            let mut stream = match early {Some(ws)=>ws,None=>accept(&listener,BYTES).await};
             let hello = stream.next().await.unwrap().unwrap().into_data();
             assert_eq!(
                 &hello[..],
@@ -265,4 +269,9 @@ async fn slow_receiver_reports_multiple_confirmed_progress_updates_before_finish
             .iter()
             .any(|e| e.0 == Phase::Sending && e.1 == 1536 * 1024)
     );
+}
+
+#[tokio::test]
+async fn upload_opens_data_socket_while_ticket_is_pending() {
+    assert_eq!(run("overlap").await.0,Phase::Done);
 }

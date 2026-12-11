@@ -106,6 +106,21 @@ impl Endpoint {
         self.open_stream(path,protocol,false).await
     }
 
+    /// Upgrade while the control connection reserves the stream. Keep the ticket
+    /// error distinct so callers can handle server capability and ownership errors.
+    pub async fn reserve_stream<T>(&self, protocol: &str, large_upload: bool,
+        reservation: impl Future<Output=Result<T>>) -> Result<(T,Result<Ws>)> {
+        let upgrade=||self.open_stream("/api/data",protocol,large_upload);
+        let (ticket,socket)=tokio::try_join!(reservation,async {Ok(upgrade().await)})?;
+        // Some Rex versions require an outstanding ticket before the upgrade.
+        let socket=match socket {
+            Err(error) if matches!(error.downcast_ref::<tungstenite::Error>(),
+                Some(tungstenite::Error::Http(response)) if matches!(response.status().as_u16(),409|425)) => upgrade().await,
+            other => other,
+        };
+        Ok((ticket,socket))
+    }
+
     pub(crate) async fn open_stream(&self,path:&str,protocol:&str,large_upload:bool) -> Result<Ws> {
         #[cfg(not(target_os="android"))]
         let _=large_upload;
