@@ -8,6 +8,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
@@ -108,6 +111,49 @@ class SessionSwipeIntegrationTest {
                 ui.onNodeWithText("Add macro").assertIsDisplayed()
                 ui.onNodeWithContentDescription("Close macros").performClick()
                 showKeyboard.assertIsDisplayed()
+            } finally {
+                ui.runOnUiThread { store.clear() }
+                app.deleteSharedPreferences(preferenceName)
+            }
+        }
+    }
+
+    @Test fun heldShiftModifiesJoystickUntilTheShiftFingerLifts() {
+        val store = ViewModelStore()
+        val preferenceName = "toolbar-chord-${System.nanoTime()}"
+        Peer().use { peer ->
+            val profile = ServerProfile.create("Loopback", peer.endpoint, "toolbar-peer")
+            app.getSharedPreferences(preferenceName, 0).edit()
+                .putString("servers", SavedServers.encode(listOf(profile)))
+                .putStringSet("connected_servers", setOf(profile.id))
+                .putString("keyboard_toolbar", ToolbarLayout.encode(listOf(ToolbarRow("row", listOf("shift", "arrows")))))
+                .commit()
+            try {
+                val model = ui.runOnUiThread {
+                    RexModel(app, preferenceName).also { store.put("toolbar", it); it.openFocusedPane = true }
+                }
+                val client = model.activeClient
+                ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+                ui.waitUntil(15_000) { ui.runOnUiThread { client.hasScreen && client.chromeState.value.controlled } }
+                fun centerOf(label: String) = ui.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot.center
+                val shift = centerOf("Shift")
+                val stick = centerOf("Arrow keys")
+                ui.onRoot().performTouchInput {
+                    val left = Offset(-32.dp.toPx(), 0f)
+                    down(0, shift)
+                    down(1, stick)
+                    moveTo(1, stick + left)
+                    moveTo(1, stick)
+                    moveTo(1, stick + left)
+                    moveTo(1, stick)
+                    up(0)
+                    moveTo(1, stick + left)
+                    up(1)
+                }
+                ui.waitUntil(5_000) { peer.keyInputs.size >= 3 }
+                val keys = peer.keyInputs.map { it.getJSONObject("event").getJSONObject("payload").getString("text") }
+                assertEquals(listOf("\u001b[1;2D", "\u001b[1;2D", "\u001b[D"), keys)
+                ui.runOnIdle { assertFalse(client.shiftModifier) }
             } finally {
                 ui.runOnUiThread { store.clear() }
                 app.deleteSharedPreferences(preferenceName)

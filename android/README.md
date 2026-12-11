@@ -15,7 +15,7 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
 
 - Add your first HTTPS or SSH server from the welcome screen. Open **Workspace → ⋮ → Servers** to add or edit saved connections. Concertina
   can keep several servers connected at once. [Connection setup](../docs/connections.md)
-- Tap the four-window button or drag right with two fingers to open the Workspace sidebar. Expand servers, sessions, and tabs to browse panes. Search by server, session, tab, pane, program, or directory. Tap a pane to open its terminal or use the header arrow to return to the pane you left. Android Back clears Workspace search first. Android Back from a terminal opens Workspace.
+- Tap the four-window button or drag right with two fingers on the terminal to open the Workspace sidebar. Expand servers, sessions, and tabs to browse panes. Search by server, session, tab, pane, program, or directory. Tap a pane to open its terminal or use the header arrow to return to the pane you left. Android Back clears Workspace search first. Android Back from a terminal opens Workspace.
 - Swipe horizontally in the terminal to switch between panes and adjacent tabs. A longer pull at the outermost edge switches to the neighboring session on the same server. The indicator shows your session, tab, and pane position.
 - Tap **+** in the terminal header or choose **New pane** from a pane’s menu. New panes open to the right by default. Choose **Below** in **Settings → Display → New pane direction** to change their placement.
 - Use a tab or pane’s menu to rename, reorder or close it. Floating panes can be minimized or docked from their menus. Supported servers offer Undo after closing a pane or tab.
@@ -27,7 +27,8 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
   Delayed acknowledgments no longer stop terminal output or rendering. Adjacent
   queued plain text can be combined without delaying the first keystroke.
 - The keyboard dock offers modifiers, a hold-and-slide arrow joystick, a dedicated Enter key,
-  hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12. In **Settings → Keyboard → Keyboard toolbar**,
+  hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12. Hold **Shift** with one finger and move the
+  joystick with another to send shifted arrow keys. In **Settings → Keyboard → Keyboard toolbar**,
   add rows of keys, functions, Ctrl shortcuts or macros. New rows start at the top. Drag the grip beside a row to move it.
 - Open **Settings → Keyboard → Fn menu** or long-press the keyboard button and choose **Fn menu**.
   Add a section or tap an existing one, then use **Choose buttons** to search for keys, actions, Ctrl shortcuts and macros.

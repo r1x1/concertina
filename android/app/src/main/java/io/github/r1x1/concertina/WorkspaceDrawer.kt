@@ -87,6 +87,7 @@ private fun Modifier.workspaceSwipe(
     sidebar: Boolean = false,
     onReturn: () -> Unit = {},
     pane: @Composable ColumnScope.() -> Unit,
+    toolbar: @Composable () -> Unit = {},
     workspace: @Composable (sidebar: Boolean) -> Unit,
 ) {
     val progress = remember { Animatable(if (open) 1f else 0f) }
@@ -104,18 +105,21 @@ private fun Modifier.workspaceSwipe(
         val sidebarWidth = (maxWidth - 48.dp).coerceIn(1.dp, 360.dp)
         if (!open || !fullyOpen || compact) {
             val width = with(LocalDensity.current) { sidebarWidth.toPx() }
-            val input = when {
-                open && compact -> Modifier.clearAndSetSemantics {}
-                    .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
-                !open && gesturesEnabled -> Modifier.workspaceSwipe(width, onDrag = { fraction ->
+            val input = if (open && compact) Modifier.clearAndSetSemantics {}
+                .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup() else Modifier
+            val swipe = if (!open && gesturesEnabled) {
+                Modifier.workspaceSwipe(width, onDrag = { fraction ->
                     lastSidebar = true
                     scope.launch(start = CoroutineStart.UNDISPATCHED) { progress.snapTo(fraction) }
                 }, onFinish = { commit ->
                     if (commit) openWorkspace() else scope.launch { progress.animateTo(0f, tween(NavigationMillis)) }
                 })
-                else -> Modifier
+            } else Modifier
+            Column(Modifier.fillMaxSize().then(input)) {
+                // Only the pane owns the two-finger swipe. Toolbar fingers can hold separate keys.
+                Column(Modifier.fillMaxWidth().weight(1f).then(swipe), content = pane)
+                toolbar()
             }
-            Column(Modifier.fillMaxSize().then(input), content = pane)
         }
         if (open || visible) {
             val panelWidth = if (compact) sidebarWidth else maxWidth

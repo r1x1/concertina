@@ -474,6 +474,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 if (!browsing) ContentNoticeHost()
                             }
                         }
+                    },
+                    toolbar = {
                         PaneInputRow(
                             model, client, state, controlled, ready, keyboardShown,
                             ::keyboard, ::pasteClipboard,
