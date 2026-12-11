@@ -11,7 +11,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.os.SystemClock
 import android.text.InputType
 import android.view.ActionMode
 import android.view.Menu
@@ -127,21 +126,8 @@ class TerminalView(context: Context) : View(context) {
     private fun setScreen(value: TerminalScreen?,onDisplayFrame: Boolean) {
         if(currentScreen===value) return
         if(value!=null && value!=currentScreen) awake.activity()
-        val expected = imeExpectedGrid
         if (value == null) cancelImeResize()
-        else if (expected != null && value.columns == expected.first && value.rows == expected.second) {
-            imeExpectedGrid = null
-            // A slow server may answer after the waiting snapshot was released. Fade that late transition as well.
-            if (imeSnapshot == null && canCaptureImeSnapshot()) {
-                currentScreen?.let { old ->
-                    imeSnapshot = captureImeSnapshot(old)
-                    imeStartHeight = height
-                    imeTargetHeight = height
-                    imeStartOffset = 0f
-                }
-            }
-            revealImeGrid(value)
-        }
+        else if (imeExpectedGrid?.let { it.first == value.columns && it.second == value.rows } == true) dismissImeSnapshot()
         val resetCursor=currentScreen?.let {it.cursorX!=value?.cursorX || it.cursorY!=value?.cursorY || it.cursorStyle!=value?.cursorStyle || it.cursorBlinking!=value?.cursorBlinking || it.scroll.below!=value?.scroll?.below} ?: true
         val columns=currentScreen?.columns;val rows=currentScreen?.rows;currentScreen=value;frameTraceToken=null
         if(columns!=value?.columns || rows!=value?.rows) scrollMotion.reset()
@@ -229,10 +215,7 @@ class TerminalView(context: Context) : View(context) {
     private var imeStartHeight = 0
     private var imeTargetHeight = 0
     private var imeStartOffset = 0f
-    private val imeChangedRows = android.graphics.Path()
-    private var imeInterrupted = false
     private var imeExpectedGrid: Pair<Int, Int>? = null
-    private var imeRevealStarted: Long? = null
     internal val showingImeSnapshot: Boolean get() = imeSnapshot != null
     // Send the measured grid after the IME settles. Frames can still arrive at the old grid size.
     private val reportImeEnd: Runnable = Runnable {
@@ -240,30 +223,26 @@ class TerminalView(context: Context) : View(context) {
             imeResizeMoving = false
             val (columns, rows) = dimensions
             val expected = terminalResizeGrid(columns, rows)
-            imeExpectedGrid = expected.takeUnless { imeInterrupted }
+            imeExpectedGrid = expected.takeIf { imeSnapshot != null }
             imeTargetHeight = height
             removeCallbacks(imeDeadline)
-            postDelayed(imeDeadline, 950)
-            screen?.takeIf { it.columns == expected.first && it.rows == expected.second }?.let {
-                imeExpectedGrid = null
-                revealImeGrid(it)
-            }
+            if (screen?.let { it.columns == expected.first && it.rows == expected.second } == true) {
+                dismissImeSnapshot()
+            } else if (imeSnapshot != null) postDelayed(imeDeadline, 950)
             onImeDimensions(columns, rows)
         }
     }
     // An interrupted animation or a missing acknowledgement must not leave a frozen grid.
     private val imeDeadline: Runnable = Runnable {
-        if (imeResizeMoving) reportImeEnd.run() else screen?.let(::revealImeGrid)
+        if (imeResizeMoving) reportImeEnd.run() else dismissImeSnapshot()
     }
 
     internal fun beginImeResize(heightChange: Int): Boolean {
         if (!controlled || !interactive || !isAttachedToWindow || width <= 0 || height <= 0) return false
         removeCallbacks(reportImeEnd)
         removeCallbacks(imeDeadline)
-        if (imeRevealStarted != null) releaseImeSnapshot()
         val startOffset = imeSnapshot?.let(::imeOffset) ?: 0f
         imeResizeMoving = true
-        imeInterrupted = false
         imeStartHeight = height
         imeTargetHeight = (height + heightChange).coerceAtLeast(1)
         imeStartOffset = startOffset
@@ -323,15 +302,9 @@ class TerminalView(context: Context) : View(context) {
     }
 
     internal fun dismissImeSnapshot() {
-        imeInterrupted = true
         imeExpectedGrid = null
-        releaseImeSnapshot()
-    }
-
-    private fun releaseImeSnapshot() {
         if (imeSnapshot != null) {
             imeSnapshot = null
-            imeRevealStarted = null
             invalidate()
         }
     }
@@ -350,41 +323,10 @@ class TerminalView(context: Context) : View(context) {
         return imeStartOffset + (rowDelta * cellHeight - imeStartOffset) * progress
     }
 
-    private fun revealImeGrid(next: TerminalScreen) {
-        val snapshot = imeSnapshot ?: return
-        val old = snapshot.frame
-        val offset = imeOffset(snapshot)
-        val shift = (offset / cellHeight).roundToInt()
-        imeChangedRows.reset()
-        if (old.images.isNotEmpty() || next.images.isNotEmpty() || old.background != next.background || old.foreground != next.foreground ||
-            kotlin.math.abs(offset - shift * cellHeight) > 0.5f || next.columns != old.columns) {
-            imeChangedRows.addRect(0f, 0f, width.toFloat(), height.toFloat(), android.graphics.Path.Direction.CW)
-        } else {
-            // Unchanged rows stay at full contrast. Only changed or newly exposed rows need the two-stage fade.
-            val rows = ceil(contentHeight / cellHeight).toInt()
-            for (row in 0 until rows) {
-                val sourceRow = row - shift
-                val before = if (sourceRow in -minOf(old.above.size, 12) until 0 && snapshot.historyHeight > 0)
-                    old.above.getOrNull(old.above.size + sourceRow) else old.lines.getOrNull(sourceRow)
-                val after = next.lines.getOrNull(row)
-                val cursorChanged = (old.cursorY == sourceRow || next.cursorY == row) &&
-                    (old.cursorY?.plus(shift) != next.cursorY || old.cursorX != next.cursorX || old.cursorStyle != next.cursorStyle)
-                if (cursorChanged || !sameCells(before.orEmpty(), after.orEmpty())) {
-                    val top = if (row == 0) 0f else insetTop + row * cellHeight
-                    val bottom = if (row == rows - 1) height.toFloat() else insetTop + (row + 1) * cellHeight
-                    imeChangedRows.addRect(0f, top, width.toFloat(), bottom, android.graphics.Path.Direction.CW)
-                }
-            }
-        }
-        imeRevealStarted = SystemClock.uptimeMillis()
-        postInvalidateOnAnimation()
-    }
-
-    private fun drawImeSnapshot(canvas: Canvas, snapshot: ImeSnapshot, alpha: Int) {
+    private fun drawImeSnapshot(canvas: Canvas, snapshot: ImeSnapshot) {
         val offset = imeOffset(snapshot)
         val saved = canvas.save()
         canvas.clipRect(0, 0, width, height)
-        imeSnapshotPaint.alpha = alpha
         imeSnapshotBounds.set(0f, offset - snapshot.historyHeight, snapshot.width.toFloat(), offset + snapshot.height)
         canvas.drawBitmap(snapshot.bitmap, null, imeSnapshotBounds, imeSnapshotPaint)
         canvas.restoreToCount(saved)
@@ -424,12 +366,11 @@ class TerminalView(context: Context) : View(context) {
     }
     override fun onDraw(canvas: Canvas) {
         val snapshot = imeSnapshot
-        val revealStart = imeRevealStarted
-        if (snapshot != null && revealStart == null) {
+        if (snapshot != null) {
             val saved = canvas.save()
             canvas.clipRect(0, 0, width, height)
             canvas.drawColor(palette.background)
-            drawImeSnapshot(canvas, snapshot, 255)
+            drawImeSnapshot(canvas, snapshot)
             canvas.restoreToCount(saved)
             return
         }
@@ -551,24 +492,6 @@ class TerminalView(context: Context) : View(context) {
         canvas.restore()
         drawSelection(canvas)
         canvas.restoreToCount(saved)
-        if (snapshot != null && revealStart != null) {
-            val progress = ((SystemClock.uptimeMillis() - revealStart) / 180f).coerceIn(0f, 1f)
-            if (progress < 1f) {
-                val layer = canvas.save()
-                canvas.clipPath(imeChangedRows)
-                if (progress < 0.45f) {
-                    canvas.drawColor(palette.background)
-                    drawImeSnapshot(canvas, snapshot, ((1f - progress / 0.45f) * 255).roundToInt())
-                } else {
-                    val remaining = (1f - progress) / 0.55f
-                    canvas.drawColor(android.graphics.Color.argb((remaining * 255).roundToInt(),
-                        android.graphics.Color.red(palette.background), android.graphics.Color.green(palette.background),
-                        android.graphics.Color.blue(palette.background)))
-                }
-                canvas.restoreToCount(layer)
-                postInvalidateOnAnimation()
-            } else releaseImeSnapshot()
-        }
         if(token!=null) android.os.Trace.endSection()
         android.os.Trace.endSection()
     }

@@ -175,10 +175,9 @@ class TerminalImeViewportTest {
                 view.presentFrame(frame(fullGrid).copy(cursorBlinking = true))
                 assertTrue("A normal old-grid content update cannot cancel the IME handoff", view.showingImeSnapshot)
                 view.presentFrame(frame(grid))
-                assertTrue("The acknowledging grid starts the reveal", view.showingImeSnapshot)
+                assertFalse("The resized grid is visible immediately", view.showingImeSnapshot)
                 grid
             }
-            ui.waitUntil(2000) { ui.runOnUiThread { !view.showingImeSnapshot } }
 
             ui.runOnIdle { view.hideKeyboard() }
             ui.waitUntil(7000) { ui.runOnUiThread { requests.size == 2 } }
@@ -187,8 +186,8 @@ class TerminalImeViewportTest {
                 assertEquals(keyboardGrid.second, view.screen?.rows)
                 assertTrue("The previous grid remains visible while the keyboard closes", view.showingImeSnapshot)
                 view.presentFrame(frame(fullGrid))
+                assertFalse("The restored grid is visible immediately", view.showingImeSnapshot)
             }
-            ui.waitUntil(2000) { ui.runOnUiThread { !view.showingImeSnapshot } }
             ui.runOnIdle { assertEquals(listOf(keyboardGrid, fullGrid), requests) }
 
             // Reverse before the smaller grid arrives. The current frame still matches the
