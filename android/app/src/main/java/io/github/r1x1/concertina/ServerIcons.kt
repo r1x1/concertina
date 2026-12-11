@@ -19,9 +19,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 
 /** Small stroke icons stay sharp at header and picker sizes. */
@@ -63,8 +65,14 @@ import androidx.compose.ui.unit.dp
 
 @Composable internal fun ServerIconPicker(selected: ServerIcon,compact: Boolean=false,enabled: Boolean=true,onSelect: (ServerIcon)->Unit) {
     var open by remember {mutableStateOf(false)}
-    Box(Modifier.then(if(compact) Modifier.padding(top=8.dp) else Modifier)) {
-        Row((if(compact) Modifier.height(56.dp).width(62.dp).clip(RoundedCornerShape(10.dp))
+    val labelStyle=MaterialTheme.typography.bodySmall
+    val labelInset=if(compact) {
+        val label=rememberTextMeasurer().measure("Icon",style=labelStyle,maxLines=1)
+        with(LocalDensity.current) {label.size.height.toDp()/2f}
+    } else 0.dp
+    val compactHeight=56.dp+(labelInset-8.dp).coerceAtLeast(0.dp)
+    Box {
+        Row((if(compact) Modifier.padding(top=labelInset).height(compactHeight).width(62.dp).clip(RoundedCornerShape(10.dp))
             .border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)) else Modifier.fillMaxWidth())
             .clickable(enabled=enabled,role=Role.Button) {open=true}.semantics {contentDescription="Choose server icon";stateDescription=selected.label}
             .padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=if(compact) Arrangement.Center else Arrangement.spacedBy(10.dp)) {
@@ -75,8 +83,8 @@ import androidx.compose.ui.unit.dp
             } else Spacer(Modifier.width(4.dp))
             ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(14.dp),MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if(compact) Text("Icon",Modifier.offset(x=9.dp,y=(-8).dp).background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal=4.dp),style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(compact) Text("Icon",Modifier.offset(x=9.dp).background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal=4.dp),style=labelStyle,maxLines=1,color=MaterialTheme.colorScheme.onSurfaceVariant)
         RaisedDropdownMenu(open,{open=false}) {
             ServerIcon.entries.forEach {icon->
                 DropdownMenuItem(text={Text(icon.label,style=SettingsType.row)},

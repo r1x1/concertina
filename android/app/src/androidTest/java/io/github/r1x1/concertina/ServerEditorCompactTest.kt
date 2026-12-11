@@ -17,11 +17,20 @@ class ServerEditorCompactTest {
     @Test fun interruptedServerEntryRestoresTheDraft() {
         val restoration=StateRestorationTester(ui)
         restoration.setContent {ServerEditor(null,{}) {_,_,_->null}}
-        ui.onNodeWithText("Name").performTextInput("Work")
+        ui.onNodeWithText("Name (optional)").performTextInput("Work")
         ui.onNodeWithText("Server URL").performTextInput("ssh://user@")
         restoration.emulateSavedInstanceStateRestore()
         ui.onNodeWithText("Work").assertIsDisplayed()
         ui.onNodeWithText("ssh://user@").assertIsDisplayed()
+    }
+
+    @Test fun addingAServerUsesTheHostWhenTheNameIsBlank() {
+        var saved by mutableStateOf<Pair<String,String>?>(null)
+        ui.setContent {ServerEditor(null,{}) {name,endpoint,_->saved=name to endpoint;null}}
+        ui.onNodeWithText("Name (optional)").assertIsDisplayed()
+        ui.onNodeWithText("Server URL").performTextInput("https://studio.example")
+        ui.onNodeWithText("Save & connect").performClick()
+        ui.waitUntil(5_000) {saved==("studio" to "https://studio.example")}
     }
 
     @Test fun disconnectRequiresConfirmationAndKeepsTheDraft() {
@@ -45,6 +54,59 @@ class ServerEditorCompactTest {
         disconnect.assertDoesNotExist()
         ui.onNodeWithText("Unsaved").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Edit server").assertIsDisplayed()
+    }
+
+    @Test fun equivalentUrlAndEditsWithoutAtRiskItemsSaveDirectly() {
+        val server=ServerProfile.create("Studio","https://studio.example")
+        var impact by mutableStateOf(ServerUrlChangeImpact(removesForwards=true))
+        var savedEndpoint by mutableStateOf("")
+        ui.setContent {
+            ServerEditor(server,{},urlChangeImpact={impact}) {_,endpoint,_->savedEndpoint=endpoint;null}
+        }
+        val url=ui.onNodeWithText("Server URL")
+        val save=ui.onNodeWithText("Save")
+        url.performTextReplacement("HTTPS://STUDIO.EXAMPLE:443/")
+        save.performClick()
+        ui.waitUntil(5_000) {savedEndpoint==server.endpoint}
+        ui.onNodeWithText("Change server URL?").assertDoesNotExist()
+
+        ui.runOnIdle {impact=ServerUrlChangeImpact()}
+        url.performTextReplacement("https://studio-new.example")
+        ui.onNodeWithText("Changing the URL resets this server's expanded sections in Workspace.").assertIsDisplayed()
+        save.performClick()
+        ui.waitUntil(5_000) {savedEndpoint=="https://studio-new.example"}
+        ui.onNodeWithText("Change server URL?").assertDoesNotExist()
+    }
+
+    @Test fun changingUrlWithCurrentEffectsRequiresConfirmationAndKeepsTheDraftOnCancel() {
+        val server=ServerProfile.create("Studio","https://studio.example")
+        val newEndpoint="https://studio-new.example"
+        var impact=ServerUrlChangeImpact()
+        var saved by mutableStateOf<Pair<String,String>?>(null)
+        ui.setContent {
+            ServerEditor(server,{},urlChangeImpact={impact}) {label,endpoint,_->saved=label to endpoint;null}
+        }
+        ui.onNodeWithText("Name").performTextReplacement("Draft name")
+        ui.onNodeWithText("Server URL").performTextReplacement(newEndpoint)
+        ui.runOnIdle {impact=ServerUrlChangeImpact(removesForwards=true,cancelsDownload=true)}
+        val save=ui.onNodeWithText("Save")
+        save.performClick()
+        ui.onNodeWithText("Change server URL?").assertIsDisplayed()
+        ui.onAllNodesWithText("Changing the URL removes saved port forwards and cancels the current download.")
+            .onFirst().assertIsDisplayed()
+        ui.runOnIdle {assertNull(saved)}
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Draft name").assertIsDisplayed()
+        ui.onNodeWithText(newEndpoint).assertIsDisplayed()
+        ui.runOnIdle {assertNull(saved)}
+
+        ui.runOnIdle {impact=ServerUrlChangeImpact(cancelsUpload=true)}
+        save.performClick()
+        ui.onNodeWithText("Change server URL?").assertIsDisplayed()
+        ui.onAllNodesWithText("Changing the URL cancels the current upload.").onFirst().assertIsDisplayed()
+        ui.onNodeWithText("Change URL").performClick()
+        ui.waitUntil(5_000) {saved==("Draft name" to newEndpoint)}
+        ui.onNodeWithText("Change server URL?").assertDoesNotExist()
     }
 
     @Test fun savedKeyActionsStayOnOneRowAndTheEditorFitsBothThemes() {

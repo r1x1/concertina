@@ -424,6 +424,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                         onDisconnect = server?.takeIf { model.connectionRequested(it.id) || model.serverStatuses[it.id]?.maintained == true }
                             ?.let { profile -> { model.disconnectServer(profile.id) } },
                         onRemove = server?.let { profile -> { model.forgetServer(profile.id) } },
+                        urlChangeImpact = model::serverUrlChangeImpact,
                         onSave = { label, url, icon -> model.saveServer(server?.id, label, url, icon) })
                 }
             }

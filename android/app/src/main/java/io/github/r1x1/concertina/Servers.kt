@@ -58,6 +58,27 @@ object SavedServers {
     fun encode(servers: List<ServerProfile>): String = JSONArray(servers.map {JSONObject().put("id",it.id).put("label",it.label).put("endpoint",it.endpoint).put("icon",it.icon.key)}).toString()
 }
 
+internal data class ServerUrlChangeImpact(
+    val removesForwards: Boolean = false,
+    val cancelsUpload: Boolean = false,
+    val cancelsDownload: Boolean = false,
+) {
+    val requiresConfirmation: Boolean get() = removesForwards || cancelsUpload || cancelsDownload
+
+    val description: String get() {
+        val effects = buildList {
+            if (removesForwards) add("removes saved port forwards")
+            when {
+                cancelsUpload && cancelsDownload -> add("cancels the current upload and download")
+                cancelsUpload -> add("cancels the current upload")
+                cancelsDownload -> add("cancels the current download")
+            }
+        }
+        return if (effects.isEmpty()) "Changing the URL resets this server's expanded sections in Workspace."
+        else "Changing the URL ${effects.joinToString(" and ")}."
+    }
+}
+
 internal sealed interface ServerUrlCheck {
     data object Editing: ServerUrlCheck
     data object Checking: ServerUrlCheck

@@ -1,10 +1,14 @@
 package io.github.r1x1.concertina
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -42,6 +46,28 @@ class ServerIconPickerTest {
         ui.runOnIdle {assertNull(saved);assertEquals(0,closed)}
         ui.onNodeWithText("Save").performClick()
         ui.runOnIdle {assertEquals(Triple(server.label,server.endpoint,ServerIcon.MACBOOK),saved);assertEquals(1,closed)}
+    }
+    @Test fun compactLabelStaysOverTheOutlineAndClearOfTheIconAtLargeText() {
+        val server=ServerProfile.create("Studio Mac","https://studio.example",icon=ServerIcon.MAC_MINI)
+        ui.setContent {
+            ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
+                SettingsWindow {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,fontScale=2f)) {
+                        ServerEditor(server,{}) {_,_,_->null}
+                    }
+                }
+            }
+        }
+        val picker=ui.onNodeWithContentDescription("Choose server icon")
+        val buttonBounds=picker.getUnclippedBoundsInRoot()
+        val labelBounds=ui.onNodeWithText("Icon").getUnclippedBoundsInRoot()
+        assertEquals("The label is centered on the outline",buttonBounds.top.value,
+            (labelBounds.top.value+labelBounds.bottom.value)/2f,1f)
+        val iconTop=(buttonBounds.top.value+buttonBounds.bottom.value)/2f-10f
+        assertTrue("The label clears the 20 dp icon",labelBounds.bottom.value<iconTop)
+        picker.performClick()
+        ui.onNode(hasText("MacBook") and hasAnyAncestor(isPopup())).performClick()
+        picker.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"MacBook"))
     }
     @Test fun reachabilityIsForTheSavedConnectionAndRemovalRequiresConfirmation() {
         val server=ServerProfile.create("Shipyard","https://shipyard.example","fixture")

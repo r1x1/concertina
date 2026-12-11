@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,7 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         Column(Modifier.widthIn(max=368.dp).verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=32.dp),horizontalAlignment=Alignment.CenterHorizontally,
             verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Image(painterResource(R.drawable.concertina_mark),contentDescription=null,modifier=Modifier.size(52.dp))
-            Text("Connect a Rex server",style=SettingsType.title)
+            Text("Connect a Rex server",style=SettingsType.title,textAlign=TextAlign.Center)
             Spacer(Modifier.height(4.dp))
             Button(onClick=onAdd) {
                 ChromeSymbol(ChromeIcon.ADD,Modifier.size(18.dp),color=LocalContentColor.current)
@@ -53,11 +54,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 }
 
 @Composable internal fun ServersSheet(model: RexModel,scroll: LazyListState,onEditor: (String?)->Unit,onDismiss: ()->Unit) {
-    var ordering by rememberSaveable {mutableStateOf(false)}
+    var reorderStart by rememberSaveable {mutableStateOf<String?>(null)}
     val subtitle="${model.connectedCount} of ${model.servers.size} connected"
     val activity=remember(model.activitySources) {model.activitySources.associateBy {it.server.id}}
     SettingsDrawer("Servers","Close servers",onDismiss,subtitle=subtitle,headerActions={
-        if(model.servers.size>1) TextButton(onClick={ordering=true}) {
+        if(model.servers.size>1) TextButton(onClick={
+            val servers=model.servers
+            reorderStart=servers.getOrNull(scroll.firstVisibleItemIndex.coerceAtMost(servers.lastIndex))?.id
+        }) {
             Text("Reorder",style=SettingsType.row)
         }
         ChromeButton(ChromeIcon.ADD,"Add server") {onEditor(null)}
@@ -79,7 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 )
             }
         }
-        if(ordering) ServerOrderSheet(model,model.servers.firstOrNull()?.id.orEmpty()) {ordering=false}
+        reorderStart?.let { ServerOrderSheet(model,it) {reorderStart=null} }
     }
 }
 
@@ -135,6 +139,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable internal fun ServerEditor(
     server: ServerProfile?,onClose: ()->Unit,status: ServerStatus=ServerStatus(),
     onDisconnect: (() -> Unit)?=null,onRemove: (() -> Unit)?=null,backDescription: String="Back to servers",
+    urlChangeImpact: (String)->ServerUrlChangeImpact={ServerUrlChangeImpact()},
     onSave: (String,String,ServerIcon)->String?,
 ) {
     fun tailnetRunning(status: org.json.JSONObject)=status.optJSONObject("tailscale")?.optString("BackendState")=="Running"
@@ -151,6 +156,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     var routesOpen by remember {mutableStateOf(false)}
     var networkOpen by rememberSaveable {mutableStateOf(false)}
     var confirmation by remember(server?.id) {mutableStateOf<ServerConfirmation?>(null)}
+    var pendingUrlChange by remember(server?.id) {mutableStateOf<ServerProfile?>(null)}
     var busy by remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val scroll=rememberScrollState()
@@ -158,6 +164,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val shape=RoundedCornerShape(10.dp)
     val normalized=remember(endpoint) {runCatching {ServerProfile.normalizeEndpoint(endpoint)}.getOrNull()}
     val ssh=normalized?.startsWith("ssh://")==true
+    val changeImpact=server?.takeIf {normalized!=null && normalized!=it.endpoint}?.let {urlChangeImpact(it.id)}
     val reachable=status.connected && normalized!=null && normalized==server?.endpoint &&
         route==savedRoute && (!ssh || selectedKey==savedKey)
 
@@ -180,11 +187,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
     val urlState=if(reachable) ServerUrlCheck.Reachable(status.version) else urlCheck
 
-    fun save() {
+    fun save(profile: ServerProfile) {
         if(busy) return
-        val profile=runCatching {ServerProfile.create(name,endpoint,icon=icon)}.getOrElse {error=it.message;return}
         val requestedRoute=route
         val requestedKey=selectedKey
+        val usesKey=profile.endpoint.startsWith("ssh://")
         busy=true
         error=null
         scope.launch {
@@ -193,7 +200,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             var committed=false
             try {
                 error=NetworkSettings.saveRoute(profile.endpoint,requestedRoute) ?:
-                    (if(ssh) NetworkSettings.assignKey(profile.endpoint,requestedKey) else null) ?:
+                    (if(usesKey) NetworkSettings.assignKey(profile.endpoint,requestedKey) else null) ?:
                     onSave(profile.label,profile.endpoint,profile.icon)
                 committed=error==null
             } catch(cancelled: kotlinx.coroutines.CancellationException) {
@@ -203,12 +210,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             } finally {
                 if(!committed) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     if(previousRoute!=requestedRoute) NetworkSettings.saveRoute(profile.endpoint,previousRoute)
-                    if(ssh && previousKey!=requestedKey) NetworkSettings.assignKey(profile.endpoint,previousKey)
+                    if(usesKey && previousKey!=requestedKey) NetworkSettings.assignKey(profile.endpoint,previousKey)
                 }
                 busy=false
             }
             if(committed) onClose()
         }
+    }
+
+    fun requestSave() {
+        if(busy) return
+        val profile=runCatching {ServerProfile.create(name,endpoint,icon=icon)}.getOrElse {error=it.message;return}
+        if(server!=null && profile.endpoint!=server.endpoint && urlChangeImpact(server.id).requiresConfirmation) {
+            pendingUrlChange=profile
+        } else save(profile)
     }
 
     if(networkOpen) {
@@ -219,7 +234,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     SettingsDrawer(if(server==null) "Add server" else "Edit server","Close server editor",onClose,
         onBack=onClose.takeIf {server!=null},backDescription=backDescription,surfaceColor=colors.surface,
         dismissEnabled=!busy,headerActions={
-            TextButton(::save,enabled=endpoint.isNotBlank() && !busy,modifier=Modifier.padding(end=4.dp),
+            TextButton(::requestSave,enabled=endpoint.isNotBlank() && !busy,modifier=Modifier.padding(end=4.dp),
                 contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)) {
                 Text(if(busy) "Saving…" else if(server==null) "Save & connect" else "Save",style=SettingsType.row)
             }
@@ -229,14 +244,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
                 ServerIconPicker(icon,compact=true,enabled=!busy) {icon=it}
-                OutlinedTextField(name,{name=it;error=null},Modifier.weight(1f),label={Text("Name")},singleLine=true,
+                OutlinedTextField(name,{name=it;error=null},Modifier.weight(1f),
+                    label={Text(if(server==null) "Name (optional)" else "Name")},singleLine=true,
                     enabled=!busy,textStyle=SettingsType.body,shape=shape)
             }
             OutlinedTextField(endpoint,{endpoint=it;error=null},Modifier.fillMaxWidth(),label={Text("Server URL")},singleLine=true,
                 enabled=!busy,isError=urlState is ServerUrlCheck.Error,textStyle=SettingsType.body.copy(fontFamily=MonoUi),shape=shape,
                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),
                 placeholder={Text("https://host.tailnet.ts.net",style=SettingsType.detail,fontFamily=MonoUi)},
-                supportingText={ServerUrlStatus(urlState)})
+                supportingText={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    ServerUrlStatus(urlState)
+                    changeImpact?.let {Text(it.description,style=SettingsType.detail,color=colors.onSurfaceVariant)}
+                }})
             if(route==ServerNetworkRoute.PHONE && urlState is ServerUrlCheck.Error)
                 LocalNetworkPermissionAction(onGranted={checkAttempt++})
             if(normalized!=null) {
@@ -293,6 +312,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 ServerConfirmation.REMOVE -> onRemove?.let {it();onClose()}
             }
         })
+    }
+    pendingUrlChange?.let {profile->
+        AlertDialog(onDismissRequest={pendingUrlChange=null},title={Text("Change server URL?",style=SettingsType.title)},
+            text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(profile.endpoint,style=SettingsType.detail.copy(fontFamily=MonoUi))
+                changeImpact?.let {Text(it.description,style=SettingsType.body)}
+            }},
+            confirmButton={TextButton(onClick={pendingUrlChange=null;save(profile)}) {Text("Change URL")}},
+            dismissButton={TextButton(onClick={pendingUrlChange=null}) {Text("Cancel")}})
     }
 }
 

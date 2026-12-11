@@ -1,22 +1,28 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** The parent identifies the entire sibling list, even when the menu was opened from search. */
 internal data class WorkspaceOrderParent(
@@ -70,31 +76,68 @@ internal data class WorkspaceOrderParent(
     SiblingOrderSheet(title, context.ifBlank { "Workspace" }, rows, parent.focus, move, onDismiss)
 }
 
-@Composable internal fun ServerOrderSheet(model: RexModel, focus: String, onDismiss: () -> Unit) {
+@Composable internal fun ServerOrderSheet(model: RexModel, startAt: String, onDismiss: () -> Unit) {
     if (model.servers.size < 2) {
         LaunchedEffect(Unit) { onDismiss() }
         return
     }
-    SiblingOrderSheet("Reorder servers", "Workspace", model.servers.map { it.id to it.label }, focus, model::moveServer, onDismiss)
+    SiblingOrderSheet("Reorder servers", "Workspace", model.servers.map { it.id to it.label },
+        focus = null, onMove = model::moveServer, onDismiss = onDismiss, startAt = startAt)
 }
+
+private data class ArrowMove(val id: String, val previousIndex: Int, val rowHeight: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun SiblingOrderSheet(
     title: String,
     context: String,
     rows: List<Pair<String, String>>,
-    focus: String,
+    focus: String?,
     onMove: (String, String?) -> Boolean,
     onDismiss: () -> Unit,
+    startAt: String? = focus,
 ) {
     val labels = remember(rows) { rows.toMap() }
     val ids = remember(rows) { rows.map { it.first } }
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = ids.indexOf(focus).coerceAtLeast(0))
+    val duplicateLabels = remember(rows) { rows.groupingBy { it.second }.eachCount().filterValues { it > 1 }.keys }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = startAt?.let(ids::indexOf)?.coerceAtLeast(0) ?: 0)
     val drag = remember { TabDrag() }
     val slop = LocalViewConfiguration.current.touchSlop
     val move by rememberUpdatedState(onMove)
     var failed by remember { mutableStateOf(false) }
+    var arrowMove by remember { mutableStateOf<ArrowMove?>(null) }
     val display = if (drag.id != null && drag.order.toSet() == labels.keys) drag.order else ids
+    val colors = MaterialTheme.colorScheme
+
+    fun moveWithArrow(id: String, index: Int, before: String?) {
+        val height = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.size ?: 0
+        failed = !move(id, before)
+        if (!failed) arrowMove = ArrowMove(id, index, height)
+    }
+
+    LaunchedEffect(ids, arrowMove) {
+        val moved = arrowMove ?: return@LaunchedEffect
+        val index = ids.indexOf(moved.id)
+        if (index == moved.previousIndex) return@LaunchedEffect
+        if (index >= 0) {
+            // Lazy list positions still refer to the old order until it measures the changed rows.
+            val layout = snapshotFlow { list.layoutInfo }.first { info ->
+                info.totalItemsCount == ids.size && info.visibleItemsInfo.all { ids.getOrNull(it.index) == it.key }
+            }
+            val row = layout.visibleItemsInfo.firstOrNull { it.key == moved.id }
+            when {
+                row == null -> {
+                    val spaceBelow = (layout.viewportSize.height - moved.rowHeight).coerceAtLeast(0)
+                    val offset = if (index > list.firstVisibleItemIndex) -spaceBelow else 0
+                    list.scrollToItem(index, offset)
+                }
+                row.offset < layout.viewportStartOffset -> list.scrollBy((row.offset - layout.viewportStartOffset).toFloat())
+                row.offset + row.size > layout.viewportEndOffset ->
+                    list.scrollBy((row.offset + row.size - layout.viewportEndOffset).toFloat())
+            }
+        }
+        arrowMove = null
+    }
 
     LaunchedEffect(drag.id, drag.pointer) {
         while (drag.id != null) {
@@ -138,26 +181,38 @@ internal data class WorkspaceOrderParent(
                 items(display, key = { it }) { id ->
                     val label = labels.getValue(id)
                     val index = ids.indexOf(id)
+                    val source = id == focus
+                    val position = if (label in duplicateLabels) ", position ${index + 1} of ${ids.size}" else ""
                     Row(Modifier.fillMaxWidth()
                         .then(if (drag.id == id) Modifier else Modifier.animateItem(
                             fadeInSpec = null, placementSpec = tween(FeedbackMillis), fadeOutSpec = null,
                         ))
                         .graphicsLayer { translationY = drag.translation(id, list) }
-                        .zIndex(if (drag.id == id) 1f else 0f),
+                        .zIndex(if (drag.id == id) 1f else 0f)
+                        .then(if (source) Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.primaryContainer)
+                            .semantics(mergeDescendants = true) { stateDescription = "Opened from this item" }
+                        else Modifier)
+                        .padding(start = 8.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        ChromeSymbol(ChromeIcon.MOVE, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                        ChromeSymbol(ChromeIcon.MOVE, Modifier.size(20.dp),
+                            if (source) colors.onPrimaryContainer else colors.onSurfaceVariant)
                         Text(label, Modifier.weight(1f).padding(start = 12.dp), style = SettingsType.row,
+                            color = if (source) colors.onPrimaryContainer else colors.onSurface,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        ChromeButton(ChromeIcon.UP, "Move $label up", enabled = index > 0) {
-                            failed = !move(id, ids[index - 1])
+                        ChromeButton(ChromeIcon.UP, "Move $label up$position", enabled = index > 0) {
+                            moveWithArrow(id, index, ids[index - 1])
                         }
-                        ChromeButton(ChromeIcon.DOWN, "Move $label down", enabled = index < ids.lastIndex) {
-                            failed = !move(id, ids.getOrNull(index + 2))
+                        ChromeButton(ChromeIcon.DOWN, "Move $label down$position", enabled = index < ids.lastIndex) {
+                            moveWithArrow(id, index, ids.getOrNull(index + 2))
                         }
                     }
                 }
             }
-            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Done") }
+            FilledTonalButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End).padding(top = 8.dp)) {
+                Text("Done")
+            }
         }
     }
 }

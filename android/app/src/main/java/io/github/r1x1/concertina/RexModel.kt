@@ -465,6 +465,17 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         connections.remove(id)?.let { it.releaseControl(); it.disconnect(); it.close() }
         serverStatuses=serverStatuses-id
     }
+    internal fun serverUrlChangeImpact(id: String): ServerUrlChangeImpact {
+        val uploading=when(images.state?.takeIf {it.target.server==id}?.phase) {
+            ImagePhase.PREPARING,ImagePhase.UPLOADING,ImagePhase.FINISHING -> true
+            else -> false
+        }
+        return ServerUrlChangeImpact(
+            removesForwards=PortForwards.items.any {it.serverId==id},
+            cancelsUpload=uploading,
+            cancelsDownload=downloads.active?.server?.id==id || downloads.pendingSave?.server?.id==id,
+        )
+    }
     fun saveServer(id: String?,label: String,endpoint: String,icon: ServerIcon?=null): String? = runCatching {
         val old = id?.let { serverId ->
             requireNotNull(servers.firstOrNull { it.id == serverId }) { "That server is no longer saved" }
