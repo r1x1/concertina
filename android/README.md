@@ -15,11 +15,11 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
 
 - Add your first HTTPS or SSH server from the welcome screen. Open **Workspace → ⋮ → Servers** to add or edit saved connections. Concertina
   can keep several servers connected at once. [Connection setup](../docs/connections.md)
-- Tap the four-window button to browse sessions across connected servers. Scroll down through tabs and swipe across a tab’s row to see its panes. Search in place by session, tab, pane, program or directory.
-- Tap a thumbnail to open its terminal. Swipe horizontally between panes, then adjacent tabs. A longer pull at the outermost edge switches to the neighboring session on the same server. The indicator shows your session, tab, and pane position. Choose **Settings → Display → Workspace view** for the full Overview, a text Sidebar, or Focus with larger previews. Drag right with two fingers to pull the text sidebar over the terminal. Tap the four-window button to open your chosen Workspace view. Its header arrow returns directly to the pane you left. Android Back clears Workspace search first. Android Back from a terminal opens Workspace.
+- Tap the four-window button or drag right with two fingers to open the Workspace sidebar. Expand servers, sessions, and tabs to browse panes. Search by server, session, tab, pane, program, or directory. Tap a pane to open its terminal or use the header arrow to return to the pane you left. Android Back clears Workspace search first. Android Back from a terminal opens Workspace.
+- Swipe horizontally in the terminal to switch between panes and adjacent tabs. A longer pull at the outermost edge switches to the neighboring session on the same server. The indicator shows your session, tab, and pane position.
 - Tap **+** in the terminal header or choose **New pane** from a pane’s menu. New panes open to the right by default. Choose **Below** in **Settings → Display → New pane direction** to change their placement.
 - Use a tab or pane’s menu to rename, reorder or close it. Pane menus also offer the available float, minimize and dock actions. Supported servers offer Undo after closing a pane or tab.
-- Opening a live pane requests control and the phone’s grid size. The terminal menu offers Take control and Release control. Browsing thumbnails uses read-only snapshots.
+- Opening a live pane requests control and the phone’s grid size. The terminal menu offers Take control and Release control.
 - The terminal streams snapshot plus incremental VT, with real Ghostty
   scrollback, copy selection, OSC 8/printed links, Nerd Fonts and mouse-aware
   full-screen scrolling. Shared PTY dimensions affect other attached clients.

@@ -88,7 +88,6 @@ class WorkspaceBrowserTest {
                         query=query,onQuery={query=it},onPane={opened=it},
                         onOpenCatalog={catalogPane=it;canOpenCatalog},onSelectSession={switched=it;true},
                         onServers={},onPreferences={},onForwards={},onNewSession={creationServer=it},onClose={closed=it},
-                        view=WorkspaceView.OVERVIEW,
                         sources=catalog,targets=sessions,activeServer=mac,onEditServer=onEditServer)
                 } }
             }
@@ -100,26 +99,27 @@ class WorkspaceBrowserTest {
             SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(matcher)
     }
 
-    @Test fun tabsStackVerticallyAndTheirPaneStripsScrollIndependently() {
+    private fun openActions(label: String) {
+        val row = hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
+        scrollTo(row)
+        ui.onNode(row).performSemanticsAction(SemanticsActions.OnLongClick)
+    }
+
+    @Test fun paneRowsStackVerticallyAndSearchFindsPanesInTheirTab() {
         show(sessions=targets.take(1), catalog=sources.take(1))
         ui.onNodeWithText("Tab 1").assertIsDisplayed()
         ui.onNodeWithText("window-abc123").assertDoesNotExist()
         val first=ui.onNodeWithText("Pane 1").assertIsSelected().getUnclippedBoundsInRoot()
         val second=ui.onNodeWithText("Pane 2").getUnclippedBoundsInRoot()
-        assertTrue(second.left>first.left)
-        assertEquals(first.top.value,second.top.value,1f)
-        val other=ui.onNodeWithText("Logs").getUnclippedBoundsInRoot()
-        assertTrue(other.top>first.bottom)
-        val strip=ui.onNodeWithContentDescription("Panes in Tab 1")
-        strip.performScrollToNode(hasText("Pane 10"))
-        ui.onNodeWithText("Pane 10").assertIsDisplayed().performClick()
-        assertEquals("p10",opened)
-        assertEquals(other.left.value,ui.onNodeWithText("Logs").getUnclippedBoundsInRoot().left.value,1f)
+        assertEquals(first.left.value,second.left.value,1f)
+        assertTrue(second.top>=first.bottom)
         val search=ui.onNodeWithContentDescription("Search workspace")
-        search.performTextReplacement("Pane 2")
-        ui.onNode(hasText("Pane 2") and hasAnyAncestor(hasContentDescription("Panes in Tab 1"))).assertIsDisplayed()
+        search.performTextReplacement("Pane 10")
+        ui.onNode(hasText("Pane 10") and hasAnyAncestor(hasContentDescription("Panes in Tab 1")))
+            .assertIsDisplayed().performClick()
+        assertEquals("p10",opened)
         search.performTextClearance()
-        ui.onNodeWithText("Pane 10").assertIsDisplayed()
+        ui.onNodeWithText("Pane 1").assertIsSelected()
     }
 
     @Test fun tabAndPaneActionsTargetTheirOwnRowsWithoutOpeningATerminal() {
@@ -127,13 +127,11 @@ class WorkspaceBrowserTest {
         ui.onNodeWithContentDescription("Search workspace").performTextReplacement("Test Mac Tasks")
         ui.onNodeWithText("Logs").assertIsDisplayed()
         ui.onNodeWithText("Pane 1").assertDoesNotExist()
-        val tab=hasContentDescription("Tab actions for Tasks")
-        scrollTo(tab)
-        ui.onNode(tab).performClick()
+        openActions("Tasks")
         ui.onNodeWithText("Close tab").performClick()
         assertEquals(TerminalCloseTarget("s","tab-b","Tasks",true,listOf("logs","shell")),closed)
-        ui.onNodeWithContentDescription("Pane actions for Build shell").performScrollTo().performClick()
-        ui.onNodeWithText("New pane").assertIsDisplayed().assertHasClickAction()
+        openActions("Build shell")
+        ui.onNodeWithText("New pane").assertDoesNotExist()
         ui.onNodeWithText("Split right").assertDoesNotExist()
         ui.onNodeWithText("Split below").assertDoesNotExist()
         ui.onNodeWithText("Rename pane").assertIsDisplayed()
@@ -174,7 +172,7 @@ class WorkspaceBrowserTest {
         assertEquals("p1",opened)
 
         search.performTextReplacement("Deployments")
-        ui.onNodeWithContentDescription("Session actions for Deployments").performClick()
+        openActions("Deployments")
         ui.onNodeWithText("Switch to session").performClick()
         assertEquals(sessionKey(linux.id,remoteSession.id),switched)
         search.performTextClearance()
@@ -232,7 +230,6 @@ class WorkspaceBrowserTest {
     }
 
     @Test fun workspaceSlidesInFromTheLeftAndTheTerminalStaysInPlace() {
-        ui.runOnUiThread { model.changeWorkspaceView(WorkspaceView.OVERVIEW) }
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Search workspace").fetchSemanticsNodes().isNotEmpty() }
@@ -254,7 +251,6 @@ class WorkspaceBrowserTest {
     }
 
     @Test fun offlinePreviewBackPreservesSearchAndAnExplicitWorkspaceVisitCanBeReversed() {
-        ui.runOnUiThread { model.changeWorkspaceView(WorkspaceView.OVERVIEW) }
         lateinit var host: android.view.View
         var rootBacks = 0
         ui.setContent {
@@ -267,7 +263,6 @@ class WorkspaceBrowserTest {
         ui.waitUntil(10_000) {ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty()}
         val returnToTerminal = ui.onNodeWithContentDescription("Return to terminal")
         returnToTerminal.assertDoesNotExist()
-        ui.onAllNodesWithText("Active").assertCountEquals(1)
         ui.onNodeWithText("Ready").assertDoesNotExist()
         ui.onNode(search).performTextReplacement("Terminal")
         ui.onNode(search).performImeAction()
@@ -296,39 +291,33 @@ class WorkspaceBrowserTest {
         ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
         returnToTerminal.assertIsDisplayed()
         androidx.test.espresso.Espresso.pressBack()
-        ui.runOnIdle { assertEquals(1, rootBacks) }
-        returnToTerminal.performClick()
+        ui.runOnIdle { assertEquals(0, rootBacks) }
         ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
         ui.onNode(search).assertDoesNotExist()
 
         androidx.test.espresso.Espresso.pressBack()
         ui.onNode(search).assertIsDisplayed()
         androidx.test.espresso.Espresso.pressBack()
-        ui.runOnIdle { assertEquals(2, rootBacks) }
+        ui.runOnIdle { assertEquals(1, rootBacks) }
     }
 
-    @Test fun sidebarPreferencePersistsAndOnlyOpensOverAnExistingPane() {
+    @Test fun aSavedOverviewPreferenceOpensTheSidebar() = assertLegacyViewOpensSidebar("OVERVIEW")
+
+    @Test fun aSavedFocusPreferenceOpensTheSidebar() = assertLegacyViewOpensSidebar("FOCUS")
+
+    private fun assertLegacyViewOpensSidebar(legacyView: String) {
+        ui.runOnUiThread {
+            app.getSharedPreferences(preferences, 0).edit().putString("workspace_view", legacyView).apply()
+            model = RexModel(app, preferences)
+            store.put("browser", model)
+        }
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Workspace menu").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Workspace menu").performClick()
         ui.onNodeWithText("Settings").performClick()
         ui.onNodeWithText("Display").performClick()
-        ui.onNodeWithText("Workspace view").performClick()
-        ui.onNode(hasText("Sidebar") and isSelected()).assertIsDisplayed()
-        ui.onNodeWithText("Focus").assertIsDisplayed()
-        ui.onNodeWithText("Overview").performClick()
-        ui.onNodeWithText("Workspace view").performClick()
-        ui.onNode(hasText("Overview") and isSelected()).assertIsDisplayed()
-        ui.onNodeWithText("Sidebar").performClick()
-        ui.runOnIdle {
-            assertEquals(WorkspaceView.SIDEBAR, model.workspaceView)
-            assertEquals("SIDEBAR", app.getSharedPreferences(preferences, 0).getString("workspace_view", null))
-            val restored = RexModel(app, preferences)
-            store.put("restored", restored)
-            assertEquals(WorkspaceView.SIDEBAR, restored.workspaceView)
-            assertEquals(WorkspaceView.SIDEBAR, WorkspaceView.restore("unknown"))
-        }
+        ui.onNodeWithText("Workspace view").assertDoesNotExist()
         ui.onNodeWithContentDescription("Back to settings").performClick()
         ui.onNodeWithContentDescription("Close settings").performClick()
         ui.onNodeWithContentDescription("Dismiss sidebar").assertDoesNotExist()
@@ -349,8 +338,7 @@ class WorkspaceBrowserTest {
         rail.assertDoesNotExist()
     }
 
-    @Test fun headerReturnClosesTheWorkspaceKeyboardAndKeepsTheSearch() {
-        ui.runOnUiThread { model.changeWorkspaceView(WorkspaceView.OVERVIEW) }
+    @Test fun headerReturnClosesTheWorkspaceKeyboardAndClearsTheSearch() {
         lateinit var host: android.view.View
         ui.setContent {
             host = LocalView.current
@@ -371,7 +359,7 @@ class WorkspaceBrowserTest {
         workspace.assertIsDisplayed()
         ui.waitUntil(5_000) { !keyboardVisible() }
         workspace.performClick()
-        ui.onNode(search).assertTextContains("Terminal")
+        ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
     }
 
     @Test fun workspaceReturnDisappearsWhenTheOriginalPaneCloses() {
@@ -400,8 +388,7 @@ class WorkspaceBrowserTest {
         ui.onNodeWithContentDescription("Workspace browser").assertDoesNotExist()
     }
 
-    @Test fun twoFingerSwipeOpensTheSidebarAndTheButtonStillOpensOverview() {
-        ui.runOnUiThread { model.changeWorkspaceView(WorkspaceView.OVERVIEW) }
+    @Test fun twoFingerSwipeAndTheWorkspaceButtonOpenTheSidebar() {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
         val selected = hasText("Terminal") and isSelected()
@@ -443,7 +430,7 @@ class WorkspaceBrowserTest {
         ui.onNode(selected).assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Workspace browser").assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Workspace menu").assertIsDisplayed()
-        dismiss.assertDoesNotExist()
+        dismiss.assertIsDisplayed().assertWidthIsAtLeast(48.dp)
     }
 
     @Test fun noticesDismissWithoutLeavingSettings() {
@@ -722,17 +709,17 @@ class WorkspaceBrowserTest {
         show(current={ state.copy(sessions=listOf(session,other)) },
             sessions=targets + SessionTarget(mac,other))
         search.performTextReplacement("Build shell")
-        ui.onNodeWithContentDescription("Session actions for Work").performClick()
+        openActions("Work")
         ui.onNodeWithText("Reorder sessions").performClick()
         ui.onNode(hasText("Work") and source).assertIsDisplayed()
         ui.onNodeWithContentDescription("Move Other session up").assertIsEnabled()
         ui.onNodeWithText("Done").performClick()
-        ui.onNodeWithContentDescription("Tab actions for Tasks").performClick()
+        openActions("Tasks")
         ui.onNodeWithText("Reorder tabs").performClick()
         ui.onNode(hasText("Tasks") and source).assertIsDisplayed()
         ui.onNodeWithContentDescription("Move Tab 1 down").assertIsEnabled()
         ui.onNodeWithText("Done").performClick()
-        ui.onNodeWithContentDescription("Pane actions for Build shell").performClick()
+        openActions("Build shell")
         ui.onNodeWithText("Reorder panes").performClick()
         val paneRow = ui.onNode(hasText("Build shell") and source).assertIsDisplayed()
         val done = ui.onNodeWithText("Done")
@@ -798,19 +785,17 @@ class WorkspaceBrowserTest {
         ui.onNodeWithText("Activity").assertDoesNotExist()
     }
 
-    @Test fun expandedSessionHeaderEnclosesItsTabsAndPanesDirectlyBeneathIt() {
+    @Test fun expandedSessionShowsItsTabsAndPanesDirectlyBeneathIt() {
         show(sessions=targets.take(1), catalog=sources.take(1))
         val header = ui.onNodeWithText("Work").getUnclippedBoundsInRoot()
         val tab = ui.onNodeWithText("Tab 1").getUnclippedBoundsInRoot()
-        val tabMenu = ui.onNodeWithContentDescription("Tab actions for Tab 1").getUnclippedBoundsInRoot()
+        val add = ui.onNodeWithContentDescription("New pane in Tab 1").getUnclippedBoundsInRoot()
         val pane = ui.onNodeWithText("Pane 1").getUnclippedBoundsInRoot()
         assertTrue(tab.top >= header.bottom)
         assertTrue(pane.left >= header.left)
-        assertTrue(pane.top > tab.bottom)
-        val count = ui.onNodeWithText("· 10", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue(tabMenu.left >= count.right)
-        assertTrue((tabMenu.left - count.right).value < 16f)
-        assertTrue((tab.bottom - tab.top).value >= 47.9f && (tabMenu.right - tabMenu.left).value >= 47.9f)
+        assertTrue(pane.top >= tab.bottom)
+        assertTrue(add.left >= tab.right)
+        assertTrue(tab.bottom - tab.top >= 47.9.dp && add.right - add.left >= 47.9.dp)
         ui.onNodeWithText("Work").performClick()
         ui.onNodeWithText("Tab 1").assertDoesNotExist()
     }
@@ -824,7 +809,7 @@ class WorkspaceBrowserTest {
         show(current = { multiState }, sessions = multiTargets, catalog = multiSources)
         val alphaBounds = ui.onNodeWithText("Alpha").getUnclippedBoundsInRoot()
         val workBounds = ui.onNodeWithText("Work").getUnclippedBoundsInRoot()
-        assertTrue(workBounds.top > alphaBounds.bottom)
+        assertTrue(workBounds.top >= alphaBounds.bottom)
     }
 
     @Test fun outlineAlignsSiblingLabelsAndSeparatesServerGroups() {
@@ -848,18 +833,15 @@ class WorkspaceBrowserTest {
         assertTrue(title("Test Mac").left < title("Work").left)
         val siblingGap = row("Work").top - row("Personal").bottom
         val groupGap = row("Ubuntu").top - row("Builds").bottom
-        assertTrue(siblingGap.value > 0 && groupGap > siblingGap)
+        assertTrue(groupGap > siblingGap)
         val add = ui.onNodeWithContentDescription("New tab in Work").getUnclippedBoundsInRoot()
-        val menu = ui.onNodeWithContentDescription("Session actions for Work").getUnclippedBoundsInRoot()
-        assertTrue((add.right - add.left).value >= 47.9f && menu.left >= add.right)
+        assertTrue(add.right - add.left >= 47.9.dp)
 
         ui.onNodeWithText("Builds").performClick()
         ui.onNodeWithText("Logs").performClick()
         ui.onNodeWithText("Release log").assertIsDisplayed()
         assertTrue(title("Logs").left > title("Builds").left)
-        val strip = ui.onNodeWithContentDescription("Panes in Logs").getUnclippedBoundsInRoot()
-        val pane = row("Release log")
-        assertEquals((pane.left - strip.left).value, (strip.right - pane.right).value, 1f)
+        assertTrue(title("Release log").left > title("Logs").left)
     }
 
     @Test fun activeSessionBadgeWrapsBeforeItBreaksTheTitle() {

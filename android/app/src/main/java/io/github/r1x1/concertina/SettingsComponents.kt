@@ -31,7 +31,7 @@ internal object SettingsType {
         color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
 }
 
-internal enum class SettingsGlyph { DISPLAY,WORKSPACE,KEYBOARD,APPEARANCE,FONT,ALERTS,ABOUT,NETWORK,KEY }
+internal enum class SettingsGlyph { DISPLAY,KEYBOARD,APPEARANCE,FONT,ALERTS,ABOUT,NETWORK,KEY }
 
 @Composable internal fun SettingsRow(title: String,subtitle: String,glyph: SettingsGlyph,onClick: ()->Unit,badge: String?=null) {
     Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=onClick)
@@ -95,7 +95,6 @@ internal enum class SettingsGlyph { DISPLAY,WORKSPACE,KEYBOARD,APPEARANCE,FONT,A
 @Composable internal fun SettingsIcon(glyph: SettingsGlyph) {
     val resource=when(glyph) {
         SettingsGlyph.DISPLAY->R.drawable.lucide_monitor
-        SettingsGlyph.WORKSPACE->R.drawable.lucide_layout_grid
         SettingsGlyph.KEYBOARD->R.drawable.lucide_keyboard
         SettingsGlyph.APPEARANCE->R.drawable.lucide_palette
         SettingsGlyph.FONT->R.drawable.lucide_type

@@ -15,16 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
-internal enum class WorkspaceView(val label: String, val detail: String) {
-    OVERVIEW("Overview", "See sessions, tabs, and pane previews together."),
-    SIDEBAR("Sidebar", "Browse a text outline beside your terminal."),
-    FOCUS("Focus", "Browse one session at a time with larger pane previews.");
-
-    companion object {
-        fun restore(saved: String?) = entries.firstOrNull { it.name == saved } ?: SIDEBAR
-    }
-}
-
 internal enum class PreferencesPage(val title: String) {
     INDEX("Settings"), DISPLAY("Display"), KEYBOARD("Keyboard");
 
@@ -78,14 +68,11 @@ internal enum class PreferencesPage(val title: String) {
 }
 
 @Composable private fun DisplayPreferences(model: RexModel,onAppearance: ()->Unit,onFont: ()->Unit) {
-    var workspaceDialog by rememberSaveable { mutableStateOf(false) }
     var awakeDialog by rememberSaveable {mutableStateOf(false)}
     val theme=model.theme(LocalTerminalPalette.current.dark)
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             SettingsRow("Appearance","${model.appearance.label} · ${theme.name}",SettingsGlyph.APPEARANCE,onAppearance)
-            SettingsDivider()
-            SettingsRow("Workspace view", model.workspaceView.label, SettingsGlyph.WORKSPACE, { workspaceDialog = true })
             SettingsDivider()
             SettingsRow("Terminal text size","",SettingsGlyph.FONT,onFont,badge=terminalFontSizeLabel(model.fontSize))
             SettingsDivider()
@@ -99,33 +86,6 @@ internal enum class PreferencesPage(val title: String) {
             }
         }
     }
-    if (workspaceDialog) AlertDialog(
-        onDismissRequest = { workspaceDialog = false },
-        title = { Text("Workspace view", style = SettingsType.title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                WorkspaceView.entries.forEach { view ->
-                    val selected = model.workspaceView == view
-                    Row(
-                        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
-                            model.changeWorkspaceView(view)
-                            workspaceDialog = false
-                        }.heightIn(min = 48.dp).padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Column {
-                            Text(view.label, style = SettingsType.row)
-                            Text(view.detail, style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = { workspaceDialog = false }) { Text("Cancel") } },
-    )
     if(awakeDialog) AlertDialog(onDismissRequest={awakeDialog=false},title={Text("Keep screen awake",style=SettingsType.title)},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
             KeepScreenAwake.entries.forEach {mode->

@@ -209,7 +209,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         ready || preview -> block != null
         else -> swipeSidebar && !disconnected
     }
-    val sidebarOverPane = browsing && canReturnToPane && (swipeSidebar || model.workspaceView == WorkspaceView.SIDEBAR)
+    val sidebarOverPane = browsing && canReturnToPane
     LaunchedEffect(noPane, disconnected, paneTarget, block?.id, ready) {
         if (noPane || disconnected) browserOpen = true
         if (disconnected || browserReturnTarget != paneTarget || (ready && block == null)) {
@@ -480,7 +480,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             onEditServer=::openServerEditor,
                             onNewSession={server->dismissInput();newSessionServer=server},
                             onClose={closeTarget=it},visibleToUser=workspaceVisible && browsing,
-                            view=if (compact) WorkspaceView.SIDEBAR else model.workspaceView,
                             onReturnToTerminal=if(compact || canReturnToPane) ::returnToPane else null)
                     }
                 }

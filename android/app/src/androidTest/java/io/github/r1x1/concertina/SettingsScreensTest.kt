@@ -263,7 +263,7 @@ class SettingsScreensTest {
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
             PreferencesForTest(model,page=PreferencesPage.DISPLAY)
         }}
-        ui.onNode(hasText("Workspace view") and hasText("Sidebar")).assertIsDisplayed()
+        ui.onNodeWithText("Workspace view").assertDoesNotExist()
         ui.onNode(hasText("Terminal text size") and hasText("11 sp")).assertIsDisplayed()
         ui.onNode(hasText("Immersive mode") and isToggleable()).performScrollTo().assertIsOff()
         ui.onNodeWithText("Keep screen awake").performScrollTo().performClick()

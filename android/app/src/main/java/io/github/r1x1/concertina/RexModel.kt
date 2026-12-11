@@ -55,12 +55,6 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         }}
     }
     private val preferences=application.getSharedPreferences(preferenceName,0)
-    internal var workspaceView by mutableStateOf(WorkspaceView.restore(preferences.getString("workspace_view", null)))
-        private set
-    internal fun changeWorkspaceView(view: WorkspaceView) {
-        workspaceView = view
-        preferences.edit { putString("workspace_view", view.name) }
-    }
     internal val workspaceOutline = SavedWorkspaceOutline(preferences)
     internal var newPaneDirection by mutableStateOf(PaneSplit.preferred(preferences))
         private set

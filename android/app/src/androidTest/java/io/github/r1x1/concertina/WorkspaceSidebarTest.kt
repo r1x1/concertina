@@ -224,7 +224,7 @@ class WorkspaceSidebarTest {
                         onSelectSession = { false }, onServers = {}, onPreferences = { openedSettings = true },
                         onForwards = {}, onNewSession = {}, onClose = {},
                         sources = listOf(PaneCatalog.collect(server, state)), targets = listOf(SessionTarget(server, session)),
-                        activeServer = server, view = WorkspaceView.SIDEBAR,
+                        activeServer = server,
                     )
                 }
             }
