@@ -130,7 +130,7 @@ private val arrowIcons=mapOf("left" to ChromeIcon.LEFT,"down" to ChromeIcon.DOWN
         ChromeSymbol(ChromeIcon.ARROWS,Modifier.size(19.dp),keyPalette.content)
         DockKeyHintDot(isSelected,keyPalette.content)
         if(active && enabled && useJoystick && !popupOpen) Popup(popupPositionProvider=provider,properties=PopupProperties(focusable=false,dismissOnClickOutside=false,dismissOnBackPress=false,clippingEnabled=false)) {
-            ArrowJoystickFace(direction,displacement,if(keyboardVisible) 88.dp else 76.dp,if(keyboardVisible) 14.dp else 12.dp)
+            ArrowJoystickFace(direction,displacement,if(keyboardVisible) 128.dp else 112.dp,if(keyboardVisible) 14.dp else 12.dp)
         }
         if(popupOpen && available) Popup(popupPositionProvider=popupProvider,onDismissRequest={popupOpen=false},
             properties=PopupProperties(focusable=false,dismissOnClickOutside=false,dismissOnBackPress=false)) {
@@ -191,15 +191,15 @@ private fun joystickDirection(delta: Offset,deadZone: Float,previous: String?): 
             }
             drawCircle(scheme.outline.copy(alpha=.7f),r-1.dp.toPx(),style=Stroke(1.dp.toPx()))
             // Subtle cardinal markers so directional zones read instantly.
-            val tickRadius=r*0.72f
-            val tickLen=3.dp.toPx()
-            val tickStroke=1.6.dp.toPx()
+            val tickRadius=r*0.80f
+            val tickLen=5.dp.toPx()
+            val tickStroke=2.4.dp.toPx()
             listOf("up" to Offset(0f,-1f),"down" to Offset(0f,1f),"left" to Offset(-1f,0f),"right" to Offset(1f,0f)).forEach {(dir,vec)->
                 val activeDir=direction==dir
                 val tip=center+vec*tickRadius
                 val perp=Offset(-vec.y,vec.x)
                 val base=tip-vec*tickLen
-                val color=if(activeDir) accent else scheme.onSurfaceVariant.copy(alpha=.48f)
+                val color=if(activeDir) accent else scheme.onSurfaceVariant.copy(alpha=.78f)
                 drawLine(color,base+perp*tickLen,tip,tickStroke,StrokeCap.Round)
                 drawLine(color,base-perp*tickLen,tip,tickStroke,StrokeCap.Round)
             }

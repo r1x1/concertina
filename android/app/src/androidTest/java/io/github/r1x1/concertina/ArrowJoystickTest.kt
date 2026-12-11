@@ -52,7 +52,7 @@ class ArrowJoystickTest {
         fixture();ui.mainClock.autoAdvance=false
         val key=ui.onNodeWithContentDescription("Arrow keys")
         key.performTouchInput {down(center)};ui.mainClock.advanceTimeBy(800)
-        ui.onNodeWithContentDescription("Arrow joystick").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Arrow joystick").assertIsDisplayed().assertWidthIsEqualTo(128.dp).assertHeightIsEqualTo(128.dp)
         ui.runOnIdle {assertTrue(sent.isEmpty())}
         key.performTouchInput {up()};ui.mainClock.advanceTimeByFrame()
         ui.onNodeWithContentDescription("Arrow joystick").assertDoesNotExist()
