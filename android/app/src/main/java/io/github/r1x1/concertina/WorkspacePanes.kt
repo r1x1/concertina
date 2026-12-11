@@ -348,11 +348,6 @@ private fun workspacePaneInfo(
                     onDismiss()
                     onDock()
                 }
-            } else if (placement != null && window.tiledPanes().size > 1) {
-                MenuAction("Float pane", ChromeIcon.FLOAT) {
-                    onDismiss()
-                    client.editTerminal(session, window.id, id, "float_pane")
-                }
             }
             MenuAction("Close pane", ChromeIcon.CLOSE, destructive = true) {
                 onDismiss()

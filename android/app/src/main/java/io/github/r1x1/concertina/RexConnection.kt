@@ -38,12 +38,12 @@ internal class RexConnection(application: Application, private val scope: Corout
         setState(current.copy(sessions = sessions))
         return true
     }
-    fun editTerminal(session: String,window: String,id: String,type: String,label: String="",anchor: String="",split: PaneSplit=PaneSplit.RIGHT,focus: Boolean=false): Boolean {
+    fun editTerminal(session: String,window: String,id: String,type: String,label: String="",anchor: String="",split: PaneSplit=PaneSplit.RIGHT): Boolean {
         val current=state.value
         if(!visible || !foreground || !current.connected || current.creating || navigationRequest.pending || current.selectedSession!=session) return false
         val tab=current.windows.firstOrNull {it.id==window} ?: return false
         if(type=="rename_tab") {if(id!=window) return false} else if(tab.blocks.none {it.id==id}) return false
-        return command(type,"session" to session,"window" to window,"id" to id,"label" to label.trim(),"anchor" to anchor,"direction" to split.name.lowercase(),"focus" to focus)
+        return command(type,"session" to session,"window" to window,"id" to id,"label" to label.trim(),"anchor" to anchor,"direction" to split.name.lowercase())
     }
     internal fun minimizeFloating(session: String,window: String,pane: PanePlacement): Boolean {
         val current=state.value

@@ -75,7 +75,6 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
     EDIT(R.drawable.lucide_pencil),
     UNPLUG(R.drawable.lucide_unplug),
     DELETE(R.drawable.lucide_trash_2),
-    FLOAT(R.drawable.lucide_picture_in_picture_2),
     MINIMIZE(R.drawable.lucide_minimize_2),
     RESIZE(R.drawable.lucide_scaling),
     CHECK(R.drawable.lucide_check),

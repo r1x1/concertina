@@ -123,7 +123,11 @@ class WorkspaceBrowserTest {
     }
 
     @Test fun tabAndPaneActionsTargetTheirOwnRowsWithoutOpeningATerminal() {
-        show()
+        val tasks = windows[1].copy(layout = listOf(
+            PanePlacement("logs", 0f, 0f, .5f, 1f),
+            PanePlacement("shell", .5f, 0f, .5f, 1f),
+        ))
+        show(current = { state.copy(windows = listOf(windows[0], tasks)) })
         ui.onNodeWithContentDescription("Search workspace").performTextReplacement("Test Mac Tasks")
         ui.onNodeWithText("Logs").assertIsDisplayed()
         ui.onNodeWithText("Pane 1").assertDoesNotExist()
@@ -132,6 +136,7 @@ class WorkspaceBrowserTest {
         assertEquals(TerminalCloseTarget("s","tab-b","Tasks",true,listOf("logs","shell")),closed)
         openActions("Build shell")
         ui.onNodeWithText("New pane").assertDoesNotExist()
+        ui.onNodeWithText("Float pane").assertDoesNotExist()
         ui.onNodeWithText("Split right").assertDoesNotExist()
         ui.onNodeWithText("Split below").assertDoesNotExist()
         ui.onNodeWithText("Rename pane").assertIsDisplayed()

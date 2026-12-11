@@ -228,18 +228,11 @@ fn terminal_edit_call(windows:&Value,session:&str,value:&Value)->Result<(&'stati
         return Ok(("session.move_block",json!({"session_id":session,"block_id":id,"anchor_block_id":anchor,
             "direction":direction,"side":side,"ratio":0.5})));
     }
-    let tiled:Vec<_>=layout.iter().filter(|p|p["floating"]==false).collect();
-    if kind=="float_pane" {
-        ensure!(placement["floating"]==false,"This pane is already floating");
-        ensure!(tiled.len()>1,"Keep one docked pane in this tab");
-        Ok(("session.float_block",json!({"session_id":session,"block_id":id,"bounds":[0.15,0.15,0.7,0.7]})))
-    } else {
-        ensure!(kind=="dock_pane" && placement["floating"]==true,"This pane is not floating");
-        let anchor=value["anchor"].as_str().context("Choose a docked pane")?;
-        ensure!(anchor!=id && tiled.iter().any(|p|p["id"]==anchor),"Choose an existing docked pane in this tab");
-        let direction=match value["direction"].as_str() {Some("right")=>"horizontal",Some("below")=>"vertical",_=>anyhow::bail!("Choose right or below")};
-        Ok(("session.move_block",json!({"session_id":session,"block_id":id,"anchor_block_id":anchor,"direction":direction,"side":"after","ratio":0.5})))
-    }
+    ensure!(kind=="dock_pane" && placement["floating"]==true,"This pane is not floating");
+    let anchor=value["anchor"].as_str().context("Choose a docked pane")?;
+    ensure!(anchor!=id && layout.iter().any(|p|p["id"]==anchor && p["floating"]==false),"Choose an existing docked pane in this tab");
+    let direction=match value["direction"].as_str() {Some("right")=>"horizontal",Some("below")=>"vertical",_=>anyhow::bail!("Choose right or below")};
+    Ok(("session.move_block",json!({"session_id":session,"block_id":id,"anchor_block_id":anchor,"direction":direction,"side":"after","ratio":0.5})))
 }
 
 #[derive(Default)]
@@ -1922,7 +1915,7 @@ impl Actor {
                 self.creating = false;
                 self.publish();
             }
-            "rename_tab" | "rename_pane" | "float_pane" | "dock_pane" | "resize_floating" | "minimize_floating" | "place_pane" => {
+            "rename_tab" | "rename_pane" | "dock_pane" | "resize_floating" | "minimize_floating" | "place_pane" => {
                 ensure!(self.visible && !self.paused && self.phase=="connected" && !self.creating,"Connect before editing a terminal");
                 self.refresh_view().await?;
                 let (method,args)=terminal_edit_call(&self.windows,&self.selected_session,&value)?;
@@ -1935,10 +1928,6 @@ impl Actor {
                 }
                 control.call(method,args).await?;
                 self.refresh_view().await?;
-                if value["type"]=="float_pane" && value["focus"]==true {
-                    let block=value["id"].as_str().context("pane ID required")?.to_owned();
-                    self.open_block_with_layout(block,true).await?;
-                }
             }
             "move_tab" => {
                 ensure!(self.visible && !self.paused && self.phase=="connected" && !self.creating,"Connect before moving tabs");
@@ -3134,21 +3123,26 @@ mod tests {
     }
 
     use super::*;
+    #[tokio::test]
+    async fn rejects_removed_float_pane_command() {
+        let mut actor = navigation_actor();
+        let error = actor.command(json!({"type":"float_pane"})).await.unwrap_err();
+        assert_eq!(error.to_string(), "Unknown command: float_pane");
+    }
+
     #[test]
     fn terminal_edits_validate_targets_names_and_layout_before_sending() {
         let windows=json!([{"id":"w","blocks":[{"id":"a"},{"id":"b"},{"id":"f"}],"layout":[{"id":"a","floating":false},{"id":"b","floating":false},{"id":"f","floating":true}]}]);
         let command=|kind:&str,id:&str|json!({"type":kind,"session":"s","window":"w","id":id,"label":"  Logs 🦀  ","anchor":"a","direction":"below"});
         let (method,args)=terminal_edit_call(&windows,"s",&command("rename_tab","w")).unwrap();assert_eq!(method,"session.set_window_label");assert_eq!(args["label"],"Logs 🦀");
         assert_eq!(terminal_edit_call(&windows,"s",&command("rename_pane","b")).unwrap().0,"session.set_block_label");
-        assert_eq!(terminal_edit_call(&windows,"s",&command("float_pane","b")).unwrap().0,"session.float_block");
         let (_,args)=terminal_edit_call(&windows,"s",&command("dock_pane","f")).unwrap();assert_eq!(args["anchor_block_id"],"a");assert_eq!(args["direction"],"vertical");
-        for (kind,id) in [("rename_tab","b"),("rename_pane","missing"),("float_pane","f"),("dock_pane","a")] {assert!(terminal_edit_call(&windows,"s",&command(kind,id)).is_err());}
+        for (kind,id) in [("rename_tab","b"),("rename_pane","missing"),("dock_pane","a")] {assert!(terminal_edit_call(&windows,"s",&command(kind,id)).is_err());}
         assert!(terminal_edit_call(&windows,"stale",&command("rename_pane","b")).is_err());
         let mut invalid=command("rename_pane","a");invalid["label"]=json!("bad\nname");assert!(terminal_edit_call(&windows,"s",&invalid).is_err());
         invalid["label"]=json!("x".repeat(129));assert!(terminal_edit_call(&windows,"s",&invalid).is_err());
         invalid["label"]=json!("");assert_eq!(terminal_edit_call(&windows,"s",&invalid).unwrap().1["label"],"");
         let mut invalid=command("dock_pane","f");invalid["anchor"]=json!("f");assert!(terminal_edit_call(&windows,"s",&invalid).is_err());
-        let only=json!([{"id":"w","blocks":[{"id":"a"}],"layout":[{"id":"a","floating":false}]}]);assert!(terminal_edit_call(&only,"s",&command("float_pane","a")).is_err());
         let place=json!({"type":"place_pane","session":"s","window":"w","id":"b","anchor":"a","position":"below","tiled":["a","b"]});
         for (key,value) in [("anchor",json!("f")),("anchor",json!("b")),("tiled",json!(["b","a"])),("position",json!("center"))] {
             let mut invalid=place.clone();invalid[key]=value;
@@ -4623,7 +4617,7 @@ while True:
 
     #[test]
     #[ignore = "requires an explicitly supplied owned Rex server"]
-    fn live_terminal_edits_rename_float_and_dock_without_changing_the_viewed_pane() {
+    fn live_terminal_edits_rename_and_dock_without_changing_the_viewed_pane() {
         let server=std::env::var("REX_TEST_SERVER").expect("set REX_TEST_SERVER");
         let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let mut writer=runtime.block_on(Control::connect(Endpoint::new(&server,Duration::from_secs(10)).unwrap(),None,Trace::default())).unwrap();
@@ -4639,11 +4633,14 @@ while True:
             wait(&app,|v|v["windows"][0]["label"]=="Renamed tab");
             app.command(json!({"type":"rename_pane","session":id,"window":window,"id":second,"label":"Build logs"})).unwrap();
             wait(&app,|v|v["windows"][0]["blocks"].as_array().unwrap().iter().any(|b|b["id"]==*second && b["label"]=="Build logs"));
-            for (kind,floating) in [("float_pane",true),("dock_pane",false)] {
-                app.command(json!({"type":kind,"session":id,"window":window,"id":second,"anchor":first,"direction":"below"})).unwrap();
-                let changed=wait(&app,|v|v["windows"][0]["layout"].as_array().unwrap().iter().any(|p|p["id"]==*second && p["floating"]==floating));
-                assert_eq!(changed["error"],"");assert_eq!(changed["selectedBlock"],*first);assert_eq!(changed["controlled"],true);
-            }
+            let float_second=json!({"session_id":id,"block_id":second,"bounds":[0.15,0.15,0.7,0.7]});
+            let second_floating=|v: &Value| v["windows"][0]["layout"].as_array().is_some_and(|layout|
+                layout.iter().any(|p|p["id"]==*second && p["floating"]==true));
+            runtime.block_on(writer.call("session.float_block",float_second.clone())).unwrap();
+            wait(&app,second_floating);
+            app.command(json!({"type":"dock_pane","session":id,"window":window,"id":second,"anchor":first,"direction":"below"})).unwrap();
+            let docked=wait(&app,|v|v["windows"][0]["layout"].as_array().unwrap().iter().any(|p|p["id"]==*second && p["floating"]==false));
+            assert_eq!(docked["error"],"");assert_eq!(docked["selectedBlock"],*first);assert_eq!(docked["controlled"],true);
             let view=runtime.block_on(writer.call("session.view",json!({"session_id":id}))).unwrap();
             assert_eq!(view["windows"][0]["label"],"Renamed tab");assert_eq!(view["windows"][0]["layers"].as_array().unwrap().len(),1);
 
@@ -4666,9 +4663,10 @@ while True:
                 tiled=Value::Array(layout.iter().map(|p|p["id"].clone()).collect());
             }
 
-            app.command(json!({"type":"float_pane","session":id,"window":window,"id":second,"focus":true})).unwrap();
-            let floated=wait(&app,|v|v["selectedBlock"]==*second && v["windows"][0]["layout"].as_array().unwrap().iter()
-                .any(|p|p["id"]==*second && p["floating"]==true));
+            runtime.block_on(writer.call("session.float_block",float_second)).unwrap();
+            wait(&app,second_floating);
+            app.command(json!({"type":"block","id":second,"keepTiled":true})).unwrap();
+            let floated=wait(&app,|v|v["selectedBlock"]==*second && second_floating(v));
             let layer=floated["windows"][0]["layout"].as_array().unwrap().iter().find(|p|p["id"]==*second).unwrap()["layerId"].clone();
             assert!(layer.as_str().is_some_and(|id|!id.is_empty()));
             let bounds=json!([0.2,0.25,0.55,0.5]);

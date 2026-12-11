@@ -18,7 +18,7 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
 - Tap the four-window button or drag right with two fingers to open the Workspace sidebar. Expand servers, sessions, and tabs to browse panes. Search by server, session, tab, pane, program, or directory. Tap a pane to open its terminal or use the header arrow to return to the pane you left. Android Back clears Workspace search first. Android Back from a terminal opens Workspace.
 - Swipe horizontally in the terminal to switch between panes and adjacent tabs. A longer pull at the outermost edge switches to the neighboring session on the same server. The indicator shows your session, tab, and pane position.
 - Tap **+** in the terminal header or choose **New pane** from a pane’s menu. New panes open to the right by default. Choose **Below** in **Settings → Display → New pane direction** to change their placement.
-- Use a tab or pane’s menu to rename, reorder or close it. Pane menus also offer the available float, minimize and dock actions. Supported servers offer Undo after closing a pane or tab.
+- Use a tab or pane’s menu to rename, reorder or close it. Floating panes can be minimized or docked from their menus. Supported servers offer Undo after closing a pane or tab.
 - Opening a live pane requests control and the phone’s grid size. The terminal menu offers Take control and Release control.
 - The terminal streams snapshot plus incremental VT, with real Ghostty
   scrollback, copy selection, OSC 8/printed links, Nerd Fonts and mouse-aware
