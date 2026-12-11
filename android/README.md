@@ -11,9 +11,6 @@ From the repository root, use `task dev`, `task test` and `task lint`. Build a
 signed ARM64 APK at `android/dist/concertina-release-<sha>.apk` with `task release:local`.
 Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`.
 
-With a local gallery in the Git-ignored `docs/ui-review/` directory, run `task review:ui` to view the [portrait UI review](http://localhost:8090/) with Graphite screenshots.
-New proposals in `docs/ui-review/proposals.json` use the UTC publication time. Copy their screenshots into `docs/ui-review/proposals/` so later gallery captures preserve the images people reviewed. The history uses the implementation commit’s committer timestamp, and gallery entries use the capture time. The dashboard displays all three in the viewer’s time zone. Decisions and notes are saved in SQLite under `$XDG_STATE_HOME/concertina` (normally `~/.local/state/concertina`).
-
 ## Usage
 
 - Add your first HTTPS or SSH server from the welcome screen. Open **Workspace → ⋮ → Servers** to add or edit saved connections. Concertina
