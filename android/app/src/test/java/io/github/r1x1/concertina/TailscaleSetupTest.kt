@@ -16,17 +16,14 @@ class TailscaleSetupTest {
         assertEquals(listOf("a","b"),prompts.banners.keys.toList())
     }
     @Test fun loginWaitsForTheBrowserLinkInsteadOfReturningSilently()=runBlocking {
-        var reads=0
         val link="https://login.tailscale.com/a/test"
-        assertEquals(link,awaitTailscaleAuth {
-            reads++
-            JSONObject().put("tailscale",JSONObject().put("BackendState","NeedsLogin").apply {if(reads==2) put("AuthURL",link)})
-        })
-        assertEquals(2,reads)
+        fun state(url:String)=JSONObject().put("tailscale",JSONObject().put("BackendState","NeedsLogin").put("AuthURL",url))
+        assertEquals(link,awaitTailscaleAuth(kotlinx.coroutines.flow.flowOf(state(""),state(link))))
     }
     @Test fun loginReportsNativeErrorsAndRecognizesAnExistingLogin()=runBlocking {
-        assertEquals("",awaitTailscaleAuth {JSONObject("{\"tailscale\":{\"BackendState\":\"Running\",\"AuthURL\":\"https://login.tailscale.com/old\"}}")})
-        assertTrue(runCatching {awaitTailscaleAuth {JSONObject().put("error","Offline")}}.exceptionOrNull()?.message=="Offline")
+        val running=JSONObject().put("tailscale",JSONObject().put("BackendState","Running").put("AuthURL","old"))
+        assertEquals("",awaitTailscaleAuth(kotlinx.coroutines.flow.flowOf(running)))
+        assertTrue(runCatching {awaitTailscaleAuth(kotlinx.coroutines.flow.flowOf(JSONObject().put("error","Offline")))}.exceptionOrNull()?.message=="Offline")
     }
     @Test fun activePeersAreGroupedWithReadableRoutesAndStableNames() {
         val status=JSONObject("""{"Peer":{"a":{"Active":true,"HostName":"shipyard-rex","CurAddr":"10.0.0.2:1"},"b":{"Active":true,"HostName":"mac","PeerRelay":"relay"},"c":{"Active":false,"HostName":"idle"},"d":{"Active":true,"DNSName":"ubuntu.ts.net."}}}""")

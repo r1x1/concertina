@@ -31,6 +31,9 @@ internal object NetworkSettings {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val mutex=Mutex()
     val status=MutableStateFlow(JSONObject())
+    val tailState=MutableStateFlow(JSONObject())
+    private val stateChanges=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    fun tailStateChanged() {stateChanges.trySend(Unit)}
     val prompts=MutableStateFlow(JSONObject())
     private val promptChanges=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val applied=MutableStateFlow<JSONObject?>(null)
@@ -123,8 +126,16 @@ internal object NetworkSettings {
         }
         migrateKeys()
         // Install configuration before any terminal or monitoring service can connect.
-        interfaces()
+        val manager=context.getSystemService(android.net.ConnectivityManager::class.java)
+        val current=manager.activeNetwork
+        interfaces(current?.let(manager::getLinkProperties))
         configure()
+        scope.launch {
+            for(signal in stateChanges) mutex.withLock {
+                tailState.value=command("tail_state")
+                if(status.subscriptionCount.value>0) status.value=command("status")
+            }
+        }
         scope.launch {
             for(signal in promptChanges) mutex.withLock { prompts.value=command("prompts") }
         }
@@ -132,18 +143,24 @@ internal object NetworkSettings {
             status.subscriptionCount.map {it>0}.distinctUntilChanged().collectLatest {observed->
                 if(observed) while(isActive) {
                     runCatching {refreshStatus()}
-                    delay(1500)
+                    delay(10_000)
                 }
             }
         }
-        val manager=context.getSystemService(android.net.ConnectivityManager::class.java)
+        val changes=kotlinx.coroutines.channels.Channel<android.net.LinkProperties?>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        scope.launch {for(properties in changes) interfaces(properties)}
         runCatching {manager.registerDefaultNetworkCallback(object: android.net.ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: android.net.Network) {scope.launch {interfaces()}}
-            override fun onLost(network: android.net.Network) {scope.launch {interfaces()}}
-            override fun onLinkPropertiesChanged(network: android.net.Network,properties: android.net.LinkProperties) {scope.launch {interfaces()}}
+            private var active=current
+            override fun onAvailable(network: android.net.Network) {active=network}
+            override fun onLost(network: android.net.Network) {
+                if(active==network) {active=null;changes.trySend(null)}
+            }
+            override fun onLinkPropertiesChanged(network: android.net.Network,properties: android.net.LinkProperties) {
+                if(active==network) changes.trySend(properties)
+            }
         })}
     }
-    private fun interfaces() {
+    private fun interfaces(properties: android.net.LinkProperties?) {
         val list=JSONArray()
         runCatching {NetworkInterface.getNetworkInterfaces()?.toList()?.forEach {item->
             var flags=0
@@ -155,14 +172,16 @@ internal object NetworkSettings {
             list.put(JSONObject().put("name",item.name).put("index",item.index).put("mtu",item.mtu).put("flags",flags)
                 .put("addresses",JSONArray(item.interfaceAddresses.map {"${it.address.hostAddress?.substringBefore('%')}/${it.networkPrefixLength}"})))
         }}
-        command("interfaces",JSONObject().put("interfaces",list))
+        val gateway=properties?.routes?.firstOrNull {it.isDefaultRoute && it.gateway is java.net.Inet4Address}?.gateway?.hostAddress
+        command("interfaces",JSONObject().put("interfaces",list)
+            .put("default_interface",properties?.interfaceName.orEmpty()).put("gateway",gateway.orEmpty()))
     }
     private fun configure(): String? {
         val config=JSONObject().put("built_in",builtIn).put("control_url",controlUrl).put("hostname",hostname).put("directory",context.filesDir.resolve("tailscale").absolutePath)
             .put("built_in_suspended",preferences.getBoolean("tailscale_suspended",false)).put("built_in_enabled",tailscaleEnabled).put("routes",JSONObject(preferences.getString("routes","{}")!!))
             .put("trusted",JSONObject(preferences.getString("trusted","{}")!!)).put("bindings",JSONObject(sshKeyBindings.value))
         val error=command("configure",JSONObject().put("config",config)).optString("error").takeIf {it.isNotEmpty()}
-        if(error==null) {applied.value=config;revision.value=revision.value+1}
+        if(error==null) {applied.value=config;revision.value=revision.value+1;tailStateChanged()}
         return error
     }
     suspend fun save(enabled: Boolean,url: String): String? = withContext(Dispatchers.IO) {mutex.withLock {
@@ -209,7 +228,7 @@ internal object NetworkSettings {
             // Do not reconfigure or bump the revision: phone-network SSH/Rex
             // connections must remain untouched by cancelling an enrollment.
         }
-        status.value=command("status")
+        tailStateChanged()
         error
     }}
     suspend fun refreshStatus()=withContext(Dispatchers.IO) {mutex.withLock {status.value=command("status")}}
@@ -244,13 +263,13 @@ internal object NetworkSettings {
         val trusted=JSONObject(preferences.getString("trusted","{}")!!).put(host,fingerprint)
         preferences.edit().putString("trusted",trusted.toString()).commit()
         val error=configure()
-        status.value=command("status")
+        tailStateChanged()
         error
     }}
     suspend fun dismissHost(host: String,fingerprint: String,promptId: Long): String? = withContext(Dispatchers.IO) {mutex.withLock {
         val response=command("dismiss_host",JSONObject().put("host",host).put("fingerprint",fingerprint).put("prompt_id",promptId))
         val error=response.optString("error").takeIf {it.isNotBlank()}
-        status.value=command("status")
+        tailStateChanged()
         error
     }}
     fun forget(endpoint: String,remaining: List<String>) {scope.launch {mutex.withLock {
@@ -263,7 +282,11 @@ internal object NetworkSettings {
         saveLibrary(library)
         preferences.edit().apply { if(endpoint !in remaining) remove("clipboard:$endpoint") }.putString("trusted",trusted.toString()).putString("routes",routes.toString()).commit();configure()
     }}}
-    suspend fun login(): String? = withContext(Dispatchers.IO) {command("login").optString("error").takeIf {it.isNotEmpty()}}
+    suspend fun login(): String? = withContext(Dispatchers.IO) {mutex.withLock {
+        val error=command("login").optString("error").takeIf {it.isNotEmpty()}
+        tailState.value=command("tail_state")
+        error
+    }}
 }
 
 internal fun endpointSettings(config: JSONObject,endpoint: String): List<Any> {
@@ -278,7 +301,7 @@ internal fun endpointSettings(config: JSONObject,endpoint: String): List<Any> {
         add(builtIn)
         if(builtIn) {
             add(config.optBoolean("built_in_suspended"));add(config.optBoolean("built_in_enabled"))
-            add(config.optString("control_url"));add(config.optString("hostname"))
+            add(config.optString("control_url"))
         }
         if(uri?.scheme=="ssh") {
             val host=uri.host.orEmpty().lowercase()

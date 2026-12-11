@@ -3,8 +3,8 @@ package main
 
 /*
 #include <stdlib.h>
-typedef void (*prompt_callback)(void);
-static inline void notify_prompt(prompt_callback callback) { callback(); }
+typedef void (*prompt_callback)(int);
+static inline void notify_prompt(prompt_callback callback, int kind) { callback(kind); }
 */
 import "C"
 
@@ -130,7 +130,8 @@ var state = struct {
 }{prompts: map[string]hostPrompt{}, banners: map[string]string{}, clients: map[string]*cachedSSH{}}
 var tail = struct {
 	sync.Mutex
-	server *tsnet.Server
+	server    *tsnet.Server
+	stopWatch context.CancelFunc
 }{}
 
 func init() {
@@ -168,7 +169,7 @@ func (entry interfaceInfo) netmonInterface() netmon.Interface {
 var configureMutex sync.Mutex
 
 func tailChanged(a, b configuration) bool {
-	return a.tailscaleEnabled() != b.tailscaleEnabled() || a.Hostname != b.Hostname || a.ControlURL != b.ControlURL || a.Directory != b.Directory
+	return a.tailscaleEnabled() != b.tailscaleEnabled() || a.ControlURL != b.ControlURL || a.Directory != b.Directory
 }
 
 func (a configuration) changesEndpoint(b configuration, endpoint string) bool {
@@ -183,7 +184,7 @@ func (a configuration) changesEndpoint(b configuration, endpoint string) bool {
 // Called under state.Lock. The Java callback only schedules a local status read.
 func promptsChanged() {
 	if state.notify != nil {
-		C.notify_prompt(state.notify)
+		C.notify_prompt(state.notify, 0)
 	}
 }
 
@@ -215,8 +216,24 @@ func configure(next configuration) error {
 			return err
 		}
 	}
+	tail.Lock()
+	defer tail.Unlock()
 	state.Lock()
 	previous := state.config
+	state.Unlock()
+	if tail.server != nil && !tailChanged(previous, next) && tailHostname(previous) != tailHostname(next) {
+		local, err := tail.server.LocalClient()
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_, err = local.EditPrefs(ctx, &ipn.MaskedPrefs{Prefs: ipn.Prefs{Hostname: tailHostname(next)}, HostnameSet: true})
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
+	state.Lock()
 	next.Trusted = maps.Clone(next.Trusted)
 	next.Routes = maps.Clone(next.Routes)
 	next.Bindings = maps.Clone(next.Bindings)
@@ -245,10 +262,9 @@ func configure(next configuration) error {
 		client.Close()
 	}
 	if tailChanged(previous, next) {
-		tail.Lock()
+		stopTailWatch()
 		old := tail.server
 		tail.server = nil
-		tail.Unlock()
 		if old != nil {
 			old.Close()
 		}
@@ -292,7 +308,48 @@ func tailServer() (*tsnet.Server, error) {
 		return nil, err
 	}
 	tail.server = server
+	ctx, cancel := context.WithCancel(context.Background())
+	tail.stopWatch = cancel
+	go watchTailState(ctx, server)
 	return server, nil
+}
+
+// Called with the node lock held on replacement or shutdown.
+func stopTailWatch() {
+	if tail.stopWatch != nil {
+		tail.stopWatch()
+		tail.stopWatch = nil
+	}
+}
+func watchTailState(ctx context.Context, server *tsnet.Server) {
+	local, err := server.LocalClient()
+	if err != nil {
+		return
+	}
+	for ctx.Err() == nil {
+		watcher, err := local.WatchIPNBus(ctx, ipn.NotifyInitialState)
+		if err == nil {
+			for {
+				event, err := watcher.Next()
+				if err != nil {
+					break
+				}
+				if event.State != nil || event.BrowseToURL != nil || event.ErrMessage != nil {
+					state.Lock()
+					if state.notify != nil {
+						C.notify_prompt(state.notify, 1)
+					}
+					state.Unlock()
+				}
+			}
+			watcher.Close()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
 }
 func networkDial(ctx context.Context, endpoint string, address string) (net.Conn, error) {
 	state.Lock()
@@ -352,7 +409,7 @@ func cancelLogin() error {
 			return err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		current, err := local.Status(ctx)
+		current, err := local.StatusWithoutPeers(ctx)
 		if err != nil {
 			cancel()
 			return err
@@ -371,6 +428,7 @@ func cancelLogin() error {
 	state.Lock()
 	state.config.Suspended = true
 	state.Unlock()
+	stopTailWatch()
 	tail.server = nil
 	if server != nil {
 		server.Close()
@@ -687,7 +745,7 @@ func dialProbe(ctx context.Context, endpoint string, options probeOptions) (net.
 	return nil, err
 }
 
-func status(peers bool) map[string]any {
+func status(kind string) map[string]any {
 	state.Lock()
 	builtIn := state.config.tailscaleEnabled()
 	prompts := make([]hostPrompt, 0, len(state.prompts))
@@ -700,7 +758,7 @@ func status(peers bool) map[string]any {
 	}
 	state.Unlock()
 	value := map[string]any{"built_in": builtIn, "hosts": prompts, "banners": banners}
-	if peers && builtIn {
+	if kind != "prompts" && builtIn {
 		server, err := tailServer()
 		if err != nil {
 			value["error"] = err.Error()
@@ -713,11 +771,25 @@ func status(peers bool) map[string]any {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		current, err := local.Status(ctx)
+		read := local.StatusWithoutPeers
+		if kind == "status" {
+			read = local.Status
+		}
+		current, err := read(ctx)
 		if err != nil {
 			value["error"] = err.Error()
 		} else {
-			value["tailscale"] = current
+			view := map[string]any{"BackendState": current.BackendState, "AuthURL": current.AuthURL}
+			if kind == "status" {
+				peers := map[string]any{}
+				for id, p := range current.Peer {
+					if p.Active {
+						peers[id.String()] = map[string]any{"Active": true, "HostName": p.HostName, "DNSName": p.DNSName, "CurAddr": p.CurAddr, "PeerRelay": p.PeerRelay}
+					}
+				}
+				view["Peer"] = peers
+			}
+			value["tailscale"] = view
 		}
 	}
 	return value
@@ -748,14 +820,16 @@ func importSSHKey(text, passphrase string) (map[string]any, error) {
 //export rexnet_command
 func rexnet_command(raw *C.char) *C.char {
 	var request struct {
-		Type        string          `json:"type"`
-		Config      configuration   `json:"config"`
-		Interfaces  []interfaceInfo `json:"interfaces"`
-		Key         string          `json:"key"`
-		Passphrase  string          `json:"passphrase"`
-		Host        string          `json:"host"`
-		Fingerprint string          `json:"fingerprint"`
-		PromptID    uint64          `json:"prompt_id"`
+		Type             string          `json:"type"`
+		Config           configuration   `json:"config"`
+		DefaultInterface string          `json:"default_interface"`
+		Gateway          string          `json:"gateway"`
+		Interfaces       []interfaceInfo `json:"interfaces"`
+		Key              string          `json:"key"`
+		Passphrase       string          `json:"passphrase"`
+		Host             string          `json:"host"`
+		Fingerprint      string          `json:"fingerprint"`
+		PromptID         uint64          `json:"prompt_id"`
 	}
 	var result any = map[string]any{}
 	err := json.Unmarshal([]byte(C.GoString(raw)), &request)
@@ -766,6 +840,7 @@ func rexnet_command(raw *C.char) *C.char {
 		case "interfaces":
 			state.Lock()
 			state.interfaces = request.Interfaces
+			updateDefaultRoute(request.DefaultInterface, request.Gateway)
 			state.Unlock()
 			// Android's fallback poll interval is ten minutes. Recheck the
 			// snapshot now in case startup saw no usable network.
@@ -774,10 +849,8 @@ func rexnet_command(raw *C.char) *C.char {
 				tail.server.Sys().NetMon.Get().Poll()
 			}
 			tail.Unlock()
-		case "status":
-			result = status(true)
-		case "prompts":
-			result = status(false)
+		case "status", "tail_state", "prompts":
+			result = status(request.Type)
 		case "login":
 			var server *tsnet.Server
 			server, err = tailServer()

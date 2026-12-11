@@ -225,10 +225,11 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_forwardDestro
 static KEY_BRIDGE: OnceLock<(jni::JavaVM, jni::objects::GlobalRef)> = OnceLock::new();
 
 #[cfg(target_os = "android")]
-extern "C" fn prompts_changed() {
+extern "C" fn prompts_changed(kind: std::ffi::c_int) {
     if let Some((vm,bridge))=KEY_BRIDGE.get() && let Ok(mut env)=vm.attach_current_thread() {
         let class: &JClass=bridge.as_obj().into();
-        if env.call_static_method(class,"networkPromptsChanged","()V",&[]).is_err() {
+        let method=if kind==1 {"tailStateChanged"} else {"networkPromptsChanged"};
+        if env.call_static_method(class,method,"()V",&[]).is_err() {
             let _=env.exception_clear();
         }
     }

@@ -143,7 +143,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     onSave: (ServerProfile)->String?,
 ) {
     fun tailnetRunning(status: org.json.JSONObject)=status.optJSONObject("tailscale")?.optString("BackendState")=="Running"
-    val tailnetConnected by remember {NetworkSettings.status.map {tailnetRunning(it)}}
+    val tailnetConnected by remember {NetworkSettings.tailState.map {tailnetRunning(it)}}
         .collectAsStateWithLifecycle(false)
     val savedRoute=remember(server?.endpoint) {NetworkSettings.route(server?.endpoint.orEmpty())}
     val savedKey=remember(server?.endpoint) {NetworkSettings.selectedKey(server?.endpoint.orEmpty())}

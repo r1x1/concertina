@@ -4,7 +4,7 @@ use std::{ffi::{CString,CStr,c_char,c_int,c_void}, sync::{OnceLock,atomic::{Atom
 static BUILT_IN: AtomicBool=AtomicBool::new(false);
 pub static CONNECTION_KEY: OnceLock<fn(&str) -> Result<String>> = OnceLock::new();
 unsafe extern "C" {
-    pub fn rexnet_set_prompt_callback(callback: extern "C" fn());
+    pub fn rexnet_set_prompt_callback(callback: extern "C" fn(c_int));
     fn rexnet_command(request: *const c_char) -> *mut c_char;
     fn rexnet_dial(endpoint: *const c_char, key: *const c_char, milliseconds: c_int, error: *mut *mut c_char) -> c_int;
     fn rexnet_probe_dial(endpoint: *const c_char, options: *const c_char, milliseconds: c_int, error: *mut *mut c_char) -> c_int;

@@ -20,7 +20,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,10 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         NetworkSettings.prepareBuiltIn(control,deviceName)?.let {return@runAction it}
         NetworkSettings.login()?.let {return@runAction it}
         val url=withTimeoutOrNull(20_000) {
-            awaitTailscaleAuth {
-                NetworkSettings.refreshStatus()
-                NetworkSettings.status.value
-            }
+            awaitTailscaleAuth(NetworkSettings.tailState)
         }
         if(url==null) "Sign-in did not return a browser link. Check your connection and try again."
         else {if(url.isNotEmpty()) openLogin(url);null}
@@ -133,16 +132,11 @@ private enum class NetworkAction { SAVE_IDENTITY,SIGN_IN,REFRESH,CANCEL }
     }
 }
 
-internal suspend fun awaitTailscaleAuth(readStatus: suspend ()->org.json.JSONObject): String {
-    while(true) {
-        val latest=readStatus()
-        latest.optString("error").takeIf {it.isNotBlank()}?.let {throw IllegalStateException(it)}
-        val state=latest.optJSONObject("tailscale")
-        if(state?.optString("BackendState")=="Running") return ""
-        state?.optString("AuthURL")?.takeIf {it.isNotBlank()}?.let {return it}
-        delay(300)
-    }
-}
+internal suspend fun awaitTailscaleAuth(updates: Flow<org.json.JSONObject>): String = updates.mapNotNull { latest ->
+    latest.optString("error").takeIf {it.isNotBlank()}?.let {throw IllegalStateException(it)}
+    val state=latest.optJSONObject("tailscale")
+    if(state?.optString("BackendState")=="Running") "" else state?.optString("AuthURL")?.takeIf {it.isNotBlank()}
+}.first()
 
 internal fun tailscaleStatusLabel(state: String)=when(state) {
     "Running"->"Connected";"NeedsLogin"->"Sign-in required";"NeedsMachineAuth"->"Device approval required"
