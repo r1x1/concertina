@@ -8,7 +8,7 @@ internal sealed class AppTheme(val id: String, val name: String, val dark: Boole
 internal class SeleneTheme(id: String, name: String, val terminal: TerminalPalette,
     val ui: Map<String, Int>, val colors: Map<String, Int>) : AppTheme(id, name, terminal.dark)
 
-internal class SystemTheme private constructor(id: String, dark: Boolean) : AppTheme(id, "System", dark) {
+internal class SystemTheme private constructor(id: String, dark: Boolean) : AppTheme(id, "Device colors", dark) {
     companion object {
         val Dark = SystemTheme("system-dark", true)
         val Light = SystemTheme("system-light", false)

@@ -29,6 +29,14 @@ class ThemeCatalogTest {
         assertEquals("selene-sakura",ThemeCatalog.resolve(themes,true,"selene-sakura").id)
     }
 
+    @Test fun devicePalettesReuseTheirSavedIds() {
+        val withDeviceColors = listOf(SystemTheme.Dark,SystemTheme.Light) + themes
+        assertEquals("Device colors",ThemeCatalog.resolve(withDeviceColors,true,"system-dark").name)
+        assertEquals("Device colors",ThemeCatalog.resolve(withDeviceColors,false,"system-light").name)
+        assertSame(SystemTheme.Dark,ThemeCatalog.resolve(withDeviceColors,true,"system-dark"))
+        assertSame(SystemTheme.Light,ThemeCatalog.resolve(withDeviceColors,false,"system-light"))
+    }
+
     @Test fun legacyDefaultIdsRetainTheirSelenePalettes() {
         assertEquals("selene-graphite",ThemeCatalog.resolve(themes,true,"concertina-default-dark").id)
         assertEquals("selene-folio",ThemeCatalog.resolve(themes,false,"concertina-default-light").id)

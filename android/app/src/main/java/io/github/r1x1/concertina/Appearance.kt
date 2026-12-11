@@ -3,7 +3,9 @@ package io.github.r1x1.concertina
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlin.math.pow
 
-enum class Appearance { SYSTEM, DARK, LIGHT }
+enum class Appearance(internal val label: String) {
+    SYSTEM("System"), LIGHT("Light"), DARK("Dark"),
+}
 
 data class TerminalPalette(val dark: Boolean, val background: Int, val foreground: Int, val accent: Int, val ansi: List<Int>, val cursorText: Int = 0xffffffff.toInt()) {
     fun foreground(cell: TerminalCell): Int = when {

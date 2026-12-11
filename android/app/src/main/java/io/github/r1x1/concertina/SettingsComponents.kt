@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -30,7 +31,7 @@ internal object SettingsType {
         color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
 }
 
-internal enum class SettingsGlyph { DISPLAY,KEYBOARD,APPEARANCE,FONT,ALERTS,ABOUT,COMMAND,NETWORK,KEY }
+internal enum class SettingsGlyph { DISPLAY,WORKSPACE,KEYBOARD,APPEARANCE,FONT,ALERTS,ABOUT,NETWORK,KEY }
 
 @Composable internal fun SettingsRow(title: String,subtitle: String,glyph: SettingsGlyph,onClick: ()->Unit,badge: String?=null) {
     Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=onClick)
@@ -59,16 +60,22 @@ internal enum class SettingsGlyph { DISPLAY,KEYBOARD,APPEARANCE,FONT,ALERTS,ABOU
     }
 }
 
-@Composable internal fun SettingsToggleRow(title: String,subtitle: String="",checked: Boolean,enabled: Boolean=true,onChange: (Boolean)->Unit) {
+@Composable internal fun SettingsToggleRow(title: String,subtitle: String="",checked: Boolean,enabled: Boolean=true,
+    subtitleColor: Color=MaterialTheme.colorScheme.onSurfaceVariant,onChange: (Boolean)->Unit) {
     Row(Modifier.fillMaxWidth().toggleable(checked,enabled=enabled,role=Role.Switch,onValueChange=onChange)
         .padding(horizontal=24.dp,vertical=15.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Text(title,style=SettingsType.row,color=if(enabled) LocalContentColor.current else MaterialTheme.colorScheme.onSurface.copy(alpha=.38f))
-            if(subtitle.isNotBlank()) Text(subtitle,style=SettingsType.detail,
-                color=MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=if(enabled) 1f else .5f))
+            if(subtitle.isNotBlank()) Text(subtitle,style=SettingsType.detail,color=subtitleColor)
         }
-        Switch(checked=checked,onCheckedChange=null,enabled=enabled)
+        val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled,
+            colors = SwitchDefaults.colors(
+                uncheckedThumbColor = secondary.copy(alpha = .85f),
+                uncheckedBorderColor = secondary.copy(alpha = .65f),
+                disabledUncheckedThumbColor = secondary.copy(alpha = .38f),
+            ))
     }
 }
 
@@ -88,12 +95,12 @@ internal enum class SettingsGlyph { DISPLAY,KEYBOARD,APPEARANCE,FONT,ALERTS,ABOU
 @Composable internal fun SettingsIcon(glyph: SettingsGlyph) {
     val resource=when(glyph) {
         SettingsGlyph.DISPLAY->R.drawable.lucide_monitor
+        SettingsGlyph.WORKSPACE->R.drawable.lucide_layout_grid
         SettingsGlyph.KEYBOARD->R.drawable.lucide_keyboard
         SettingsGlyph.APPEARANCE->R.drawable.lucide_palette
         SettingsGlyph.FONT->R.drawable.lucide_type
         SettingsGlyph.ALERTS->R.drawable.lucide_bell
         SettingsGlyph.ABOUT->R.drawable.lucide_circle_info
-        SettingsGlyph.COMMAND->R.drawable.lucide_code_xml
         SettingsGlyph.NETWORK->R.drawable.lucide_globe
         SettingsGlyph.KEY->R.drawable.lucide_key_round
     }

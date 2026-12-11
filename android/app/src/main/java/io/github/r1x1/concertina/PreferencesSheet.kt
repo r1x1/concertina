@@ -71,7 +71,7 @@ internal enum class PreferencesPage(val title: String) {
     val theme=model.theme(LocalTerminalPalette.current.dark)
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            SettingsRow("Appearance","",SettingsGlyph.APPEARANCE,onAppearance,badge=theme.name)
+            SettingsRow("Appearance","${model.appearance.label} · ${theme.name}",SettingsGlyph.APPEARANCE,onAppearance)
             SettingsDivider()
             SettingsRow("Terminal text size","",SettingsGlyph.FONT,onFont,badge=terminalFontSizeLabel(model.fontSize))
             SettingsDivider()
@@ -141,7 +141,7 @@ internal enum class PreferencesPage(val title: String) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun <T> PreferenceSegments(options: List<T>,selected: T,label: (T)->String,onSelect: (T)->Unit) {
+@Composable internal fun <T> PreferenceSegments(options: List<T>,selected: T,label: (T)->String,onSelect: (T)->Unit) {
     val colors=MaterialTheme.colorScheme
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         options.forEachIndexed {index,option->

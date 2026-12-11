@@ -31,7 +31,7 @@ New proposals in `docs/ui-review/proposals.json` use the UTC publication time. C
   queued plain text can be combined without delaying the first keystroke.
 - The one-row keyboard dock offers modifiers, a hold-and-slide arrow joystick, a dedicated Enter key,
   hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12.
-- In **Preferences → Display → Appearance**, choose a light and a dark theme independently. Both default to **System**, which uses Android’s dynamic colors on Android 12 and later and standard Material colors on earlier versions. The terminal uses Graphite’s dark ANSI colors and Folio’s light ANSI colors. Appearance follows the device by default.
+- In **Preferences → Display → Appearance**, choose **Light**, **Dark**, or **System**. Appearance shows the palettes for the active brightness. Tap a palette to preview it immediately. The light and dark selections are saved separately, and **System** follows the device. Both selections default to **Device colors**, which uses Android’s dynamic colors on Android 12 and later and standard Material colors on earlier versions. The terminal uses Graphite’s dark ANSI colors and Folio’s light ANSI colors.
 - Reconnect notices expose input-paused state and Retry now. Network changes
   trigger a retry. Check the pane before resending input whose delivery is uncertain.
 

@@ -9,8 +9,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -47,26 +49,59 @@ class AppearanceSheetTest {
         ui.waitForIdle()
     }
 
-    @Test fun lightAndDarkPickersSelectSystemIndependently() {
+    @Test fun onlyActivePalettesAppearAndChoicesAreKeptForEachMode() {
         var light by mutableStateOf<AppTheme>(SystemTheme.Light)
         var dark by mutableStateOf<AppTheme>(SystemTheme.Dark)
         var mode by mutableStateOf(Appearance.DARK)
-        ui.setContent {MaterialTheme {AppearanceSheet(mode,themes,light,dark,{mode=it},{id->
-            val theme=themes.single {it.id==id}
-            if(theme.dark) dark=theme else light=theme
-        },onClose={})}}
-        ui.onNodeWithText("Dark theme").performClick()
-        ui.onNodeWithContentDescription("Theme System").assertIsSelected()
-        ui.onNodeWithContentDescription("Theme Graphite").performClick()
-        ui.onNodeWithText("Light theme").performClick()
-        ui.onNodeWithContentDescription("Theme System").assertIsSelected()
-        ui.onNodeWithContentDescription("Theme Folio").performClick()
-        ui.onNodeWithText("Dark theme").performClick()
-        ui.onNodeWithContentDescription("Theme System").performClick()
-        ui.runOnIdle {assertSame(SystemTheme.Dark,dark);assertEquals("selene-folio",light.id)}
-        ui.onNodeWithText("Light theme").performClick()
-        ui.onNodeWithContentDescription("Theme System").performClick()
-        ui.runOnIdle {assertSame(SystemTheme.Light,light);assertEquals(Appearance.DARK,mode)}
+        var androidDark by mutableStateOf(false)
+        ui.setContent {
+            val active = when (mode) {
+                Appearance.SYSTEM -> if (androidDark) dark else light
+                Appearance.LIGHT -> light
+                Appearance.DARK -> dark
+            }
+            ConcertinaTheme(active.dark,active) {AppearanceSheet(mode,themes,light,dark,{mode=it},{id->
+                val theme=themes.single {it.id==id}
+                if(theme.dark) dark=theme else light=theme
+            },onClose={})}
+        }
+        val deviceLight = ui.onNodeWithContentDescription("Device colors, Light palette")
+        val deviceDark = ui.onNodeWithContentDescription("Device colors, Dark palette")
+        deviceDark.assertIsDisplayed().assertIsSelected()
+        ui.onNodeWithContentDescription("Graphite, Dark palette").performClick().assertIsSelected()
+        ui.onNodeWithText("In use · Graphite").assertIsDisplayed()
+        ui.onNodeWithText("Appearance").assertIsDisplayed()
+
+        deviceLight.assertDoesNotExist()
+        ui.onNodeWithText("Light palette").assertDoesNotExist()
+        ui.onNodeWithText("Light").performClick().assertIsSelected()
+        deviceLight.assertIsDisplayed().assertIsSelected()
+        deviceDark.assertDoesNotExist()
+        ui.onNodeWithText("Dark palette").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Folio, Light palette").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("In use · Folio").assertIsDisplayed()
+        ui.runOnIdle {assertEquals(Appearance.LIGHT,mode);assertEquals("selene-graphite",dark.id)}
+
+        val viewport = ui.onNode(hasScrollAction())
+        viewport.performSemanticsAction(SemanticsActions.ScrollBy) {it(0f,10_000f)}
+        val lastChoice = ui.onNodeWithContentDescription("Pumice, Light palette").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(lastChoice.bottom-lastChoice.top>=55.dp)
+        assertTrue(viewport.getUnclippedBoundsInRoot().bottom-lastChoice.bottom>=23.dp)
+
+        ui.onNodeWithText("Dark").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("In use · Graphite").assertIsDisplayed()
+        deviceLight.assertDoesNotExist()
+        ui.onNodeWithText("System").performClick().assertIsSelected()
+        ui.onNodeWithText("In use · Folio").assertIsDisplayed()
+        deviceDark.assertDoesNotExist()
+        ui.runOnIdle {androidDark=true}
+        ui.onNodeWithText("In use · Graphite").assertIsDisplayed()
+        deviceLight.assertDoesNotExist()
+        ui.runOnIdle {androidDark=false}
+        ui.onNodeWithText("In use · Folio").assertIsDisplayed()
+        deviceLight.performClick().assertIsSelected()
+        ui.onNodeWithText("In use · Device colors").assertIsDisplayed()
+        ui.runOnIdle {assertEquals(Appearance.SYSTEM,mode);assertSame(SystemTheme.Light,light);assertEquals("selene-graphite",dark.id)}
     }
     @Test fun portraitFontSizeChangesOneSpAtATime() {
         var size by mutableFloatStateOf(10.5f)

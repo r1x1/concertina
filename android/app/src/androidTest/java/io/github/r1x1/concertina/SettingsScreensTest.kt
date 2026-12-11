@@ -2,7 +2,21 @@ package io.github.r1x1.concertina
 
 import android.app.Application
 import android.os.Build
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
@@ -18,6 +32,74 @@ class SettingsScreensTest {
     private lateinit var model: RexModel
     private lateinit var preferences: String
     private val store=ViewModelStore()
+
+    @Test fun longSettingsTitleWrapsAtLargeTextAndLeavesBackReachable() {
+        var backs = 0
+        val title = "Add port forward"
+        ui.setContent {
+            SettingsWindow {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                    Box(Modifier.width(320.dp)) {
+                        SettingsDrawer(title, "Back to port forwarding", { backs++ },
+                            headerActions = { TextButton(onClick = {}) { Text("Forward", style = SettingsType.row) } }) {
+                            Text("Editor content")
+                        }
+                    }
+                }
+            }
+        }
+        val header = ui.onNodeWithText(title)
+        val layout = mutableListOf<TextLayoutResult>()
+        header.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        val measured = layout.single()
+        Assert.assertFalse(measured.didOverflowHeight)
+        Assert.assertEquals(title.length, measured.getLineEnd(measured.lineCount - 1, visibleEnd = true))
+        for (line in 0 until measured.lineCount) {
+            Assert.assertFalse(measured.isLineEllipsized(line))
+            Assert.assertTrue("Line extends beyond the title", measured.getLineRight(line) <= measured.size.width + 1)
+            val end = measured.getLineEnd(line, visibleEnd = true)
+            Assert.assertTrue("A word was split", end == title.length || title[end].isWhitespace())
+        }
+        ui.onNodeWithText("Forward").assertIsDisplayed().assertIsEnabled()
+        Assert.assertTrue(header.getUnclippedBoundsInRoot().bottom <=
+            ui.onNodeWithText("Editor content").getUnclippedBoundsInRoot().top)
+        ui.onNodeWithContentDescription("Back to port forwarding").performClick()
+        ui.runOnIdle { Assert.assertEquals(1, backs) }
+    }
+
+    @Test fun offlineAlertHintBelongsToTheUnavailableSwitch() {
+        val theme = ThemeCatalog.defaults[0]
+        var expectedColor = Color.Unspecified
+        ui.setContent {
+            ConcertinaTheme(true, theme) {
+                val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
+                SideEffect { expectedColor = subtitleColor }
+                BackgroundAlertsSheet(model, onClose = {})
+            }
+        }
+        val hint = "Connect a server to turn on background alerts."
+        val taskUpdates = ui.onNode(hasText("Notify about task updates") and
+            hasText(hint))
+        taskUpdates.assertIsDisplayed().assertIsNotEnabled()
+        val layout = mutableListOf<TextLayoutResult>()
+        ui.onNodeWithText(hint, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        Assert.assertEquals(expectedColor, layout.single().layoutInput.style.color)
+        ui.onNodeWithText("Android notification settings").assertIsEnabled()
+        val available = ui.onNode(hasText("Codex attention alerts") and isToggleable()).assertIsEnabled()
+        fun thumbContrast(row: SemanticsNodeInteraction): Float {
+            val pixels = row.captureToImage().toPixelMap()
+            // The 52dp switch sits 24dp from the trailing edge. Sample inside each half.
+            val thumbX = pixels.width - with(ui.density) { 60.dp.roundToPx() }
+            val trackX = pixels.width - with(ui.density) { 40.dp.roundToPx() }
+            val thumb = pixels[thumbX, pixels.height / 2].luminance()
+            val track = pixels[trackX, pixels.height / 2].luminance()
+            return (maxOf(thumb, track) + .05f) / (minOf(thumb, track) + .05f)
+        }
+        val activeContrast = thumbContrast(available)
+        Assert.assertTrue("Enabled switch thumb blends into its track", activeContrast >= 3f)
+        Assert.assertTrue("Disabled thumb is more prominent than enabled", activeContrast > thumbContrast(taskUpdates))
+    }
 
     @Before fun createModel() {
         app=InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
@@ -145,6 +227,19 @@ class SettingsScreensTest {
         ui.runOnIdle {Assert.assertEquals(KeepScreenAwake.VISIBLE,model.keepScreenAwake)}
         ui.onNodeWithText("Appearance").assertIsDisplayed()
         ui.onNodeWithText("Terminal text size").assertIsDisplayed()
+    }
+
+    @Test fun displaySummarizesModeAndTheCurrentPalette() {
+        ui.setContent {
+            val dark = model.appearance == Appearance.DARK
+            ConcertinaTheme(dark,model.theme(dark)) {PreferencesForTest(model,page=PreferencesPage.DISPLAY)}
+        }
+        ui.onNodeWithText("System · Device colors").assertIsDisplayed()
+        ui.runOnIdle {
+            model.chooseTheme("selene-graphite")
+            model.changeAppearance(Appearance.DARK)
+        }
+        ui.onNodeWithText("Dark · Graphite").assertIsDisplayed()
     }
 }
 
