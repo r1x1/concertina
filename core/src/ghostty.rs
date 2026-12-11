@@ -7,6 +7,7 @@ use std::{
     marker::PhantomData,
     ptr::{self, NonNull},
     rc::Rc,
+    sync::Arc,
 };
 
 type ApcFn = unsafe extern "C" fn(*mut c_void, u8, *const u8, usize);
@@ -68,23 +69,6 @@ unsafe extern "C" {
         userdata: *mut c_void,
     ) -> i32;
 }
-/// Move overscan cells (tagged by the shim) out of the grid into their own rows.
-fn split_overscan(cells: &mut Vec<Cell>, above: u16, below: u16) -> (Vec<Vec<Cell>>, Vec<Vec<Cell>>) {
-    let mut over: Vec<Vec<Cell>> = (0..above).map(|_| Vec::new()).collect();
-    let mut under: Vec<Vec<Cell>> = (0..below).map(|_| Vec::new()).collect();
-    cells.retain(|cell| {
-        let (tag, k) = (cell.y & 0xFF00, cell.y & 0x00FF);
-        let row = match tag {
-            ROW_ABOVE if k >= 1 && k <= above => over.get_mut((above - k) as usize),
-            ROW_BELOW if k < below => under.get_mut(k as usize),
-            ROW_ABOVE | ROW_BELOW => None,
-            _ => return true,
-        };
-        if let Some(row) = row {row.push(Cell { y: 0, ..cell.clone() });}
-        false
-    });
-    (over, under)
-}
 pub(crate) fn check(code: i32, action: &str) -> Result<()> {
     ensure!(code == 0, "libghostty {action} failed (result {code})");
     Ok(())
@@ -112,7 +96,7 @@ pub struct Frame {
     pub cursor_blinking: bool,
     pub foreground: [u8; 3],
     pub background: [u8; 3],
-    pub cells: Vec<Cell>,
+    pub lines: Vec<Arc<[Cell]>>,
     pub scroll_total: u64,
     pub scroll_offset: u64,
     pub scroll_visible: u64,
@@ -121,17 +105,20 @@ pub struct Frame {
     pub image_cell_width:u32,pub image_cell_height:u32,pub images:Vec<crate::graphics::Placement>,
     /// Scrollback rows just above the viewport, top to bottom (nearest last),
     /// for smooth sub-line scrolling. Cells keep `y` 0 within their row.
-    pub above: Vec<Vec<Cell>>,
+    pub above: Vec<Arc<[Cell]>>,
     /// Rows just below the viewport while scrolled back, top to bottom.
-    pub below: Vec<Vec<Cell>>,
+    pub below: Vec<Arc<[Cell]>>,
 }
 impl Frame {
+    pub fn cells(&self) -> impl Iterator<Item=&Cell> {
+        self.lines.iter().flat_map(|row| row.iter())
+    }
     pub fn text(&self) -> String {
-        (0..self.rows)
-            .map(|y| {
-                self.cells
+        self.lines.iter()
+            .map(|row| {
+                row
                     .iter()
-                    .filter(|c| c.y == y && c.width > 0)
+                    .filter(|c| c.width > 0)
                     .map(|c| if c.text.is_empty() { " " } else { &c.text })
                     .collect::<String>()
                     .trim_end()
@@ -146,7 +133,7 @@ impl Frame {
     pub fn ansi(&self, local_cols: u16, local_rows: u16) -> Vec<u8> {
         use std::fmt::Write;
         let mut s = String::from("\x1b[?25l\x1b[0m\x1b[2J\x1b[H");
-        for c in &self.cells {
+        for c in self.cells() {
             if c.x >= local_cols || c.y >= local_rows || c.width == 0 {
                 continue;
             }
@@ -192,6 +179,8 @@ impl Frame {
 pub struct Terminal {
     handle: NonNull<c_void>,
     _owner_thread: PhantomData<Rc<()>>,
+    // Captured order is history above, viewport, then history below.
+    cached_rows: Vec<Arc<[Cell]>>,
     images:crate::graphics::Images,
     graphics_clock:std::time::Instant,
     render_hold:Option<(u64,u64)>,
@@ -216,7 +205,7 @@ impl Terminal {
         check(unsafe { rp_new(columns, rows, &mut handle) }, "create")?;
         Ok(Self {
             handle: NonNull::new(handle).context("null terminal")?,
-            _owner_thread: PhantomData,images:Default::default(),graphics_clock:std::time::Instant::now(),render_hold:None,
+            _owner_thread: PhantomData,images:Default::default(),graphics_clock:std::time::Instant::now(),render_hold:None,cached_rows:Vec::new(),
         })
     }
     pub fn decode(bytes: &[u8]) -> Result<(Self, usize)> {
@@ -230,7 +219,7 @@ impl Terminal {
         Ok((
             Self {
                 handle: NonNull::new(handle).context("null decoded terminal")?,
-                _owner_thread: PhantomData,images:Default::default(),graphics_clock:std::time::Instant::now(),render_hold:None,
+                _owner_thread: PhantomData,images:Default::default(),graphics_clock:std::time::Instant::now(),render_hold:None,cached_rows:Vec::new(),
             },
             offset,
         ))
@@ -240,7 +229,7 @@ impl Terminal {
         let mut handle=ptr::null_mut();let mut consumed=0;
         check(unsafe {rp_decode_ready(bytes.as_ptr(),bytes.len(),&mut handle,&mut consumed)},"decode snapshot READY")?;
         Ok((Self {handle:NonNull::new(handle).context("null decoded terminal")?,
-            _owner_thread:PhantomData,images:Default::default(),graphics_clock:std::time::Instant::now(),render_hold:None},consumed))
+            _owner_thread:PhantomData,images:Default::default(),graphics_clock:std::time::Instant::now(),render_hold:None,cached_rows:Vec::new()},consumed))
     }
     fn decode_next(&mut self,bytes:&[u8])->Result<(usize,bool)> {
         let mut consumed=0;let mut finished=0;
@@ -400,9 +389,11 @@ impl Terminal {
             unsafe {
                 foreground.copy_from_slice(std::slice::from_raw_parts(fg, 3));
                 background.copy_from_slice(std::slice::from_raw_parts(bg, 3));
-                (&mut *userdata.cast::<Vec<Cell>>()).push(Cell {
+                let rows = &mut *userdata.cast::<Vec<(u16,Vec<Cell>)>>();
+                if rows.last().is_none_or(|(last,_)| *last!=y) { rows.push((y,Vec::new())); }
+                rows.last_mut().unwrap().1.push(Cell {
                     x,
-                    y,
+                    y: if matches!(y & 0xff00,ROW_ABOVE|ROW_BELOW) {0} else {y},
                     text,
                     foreground,
                     background,
@@ -413,19 +404,33 @@ impl Terminal {
             }
         }
         let mut raw = RawFrame::default();
-        let mut cells = Vec::<Cell>::new();
+        let mut changed = Vec::<(u16,Vec<Cell>)>::new();
         check(
             unsafe {
                 rp_frame(
                     self.handle.as_ptr(),
                     &mut raw,
                     cell,
-                    (&mut cells as *mut Vec<Cell>).cast(),
+                    (&mut changed as *mut Vec<(u16,Vec<Cell>)>).cast(),
                 )
             },
             "render state",
         )?;
-        let (above, below) = split_overscan(&mut cells, raw.overscan_above, raw.overscan_below);
+        let top = usize::from(raw.overscan_above);
+        let bottom = top + usize::from(raw.rows);
+        self.cached_rows.resize_with(bottom+usize::from(raw.overscan_below),Arc::default);
+        for (y,row) in changed {
+            let k = usize::from(y & 0xff);
+            let index = match y & 0xff00 {
+                ROW_ABOVE => top-k,
+                ROW_BELOW => bottom+k,
+                _ => top+usize::from(y),
+            };
+            self.cached_rows[index]=row.into();
+        }
+        let above=self.cached_rows[..top].to_vec();
+        let lines=self.cached_rows[top..bottom].to_vec();
+        let below=self.cached_rows[bottom..].to_vec();
         let (image_cell_width,image_cell_height,images)=self.images.frame(self.handle.as_ptr(),raw.rows)?;
         let next_image_delay_ms=next_image_delay_ms.filter(|_|!images.is_empty());
         Ok(Frame {
@@ -441,7 +446,7 @@ impl Terminal {
             scroll_offset: raw.scroll_offset,
             scroll_visible: raw.scroll_visible,
             input_flags: raw.input_flags,
-            cells,image_cell_width,image_cell_height,images,next_image_delay_ms,above,below,
+            lines,image_cell_width,image_cell_height,images,next_image_delay_ms,above,below,
         })
     }
     fn theme(&mut self, event: &Value) -> Result<()> {
@@ -713,7 +718,7 @@ mod tests {
         assert_eq!(replica.clipboard_write.take().as_deref(),Some("ok"));
     }
     fn input_rows(frame: &Frame) -> Vec<u16> {
-        let mut rows=frame.cells.iter().filter(|c|c.attributes & (1<<30)!=0).map(|c|c.y).collect::<Vec<_>>();
+        let mut rows=frame.cells().filter(|c|c.attributes & (1<<30)!=0).map(|c|c.y).collect::<Vec<_>>();
         rows.sort();rows.dedup();rows
     }
     #[test] fn semantic_input_tracks_command_lifecycle_and_only_current_prompt() {
@@ -814,16 +819,16 @@ mod tests {
         // At the bottom: history above, nothing below; cells stay in the grid.
         assert_eq!(bottom.below.len(), 0);
         assert!(!bottom.above.is_empty() && bottom.above.len() <= 16); // RP_OVERSCAN in native/ghostty_shim.c
-        let line = |row: &Vec<Cell>| row.iter().map(|c| c.text.as_str()).collect::<String>();
+        let line = |row: &[Cell]| row.iter().map(|c| c.text.as_str()).collect::<String>();
         assert_eq!(line(bottom.above.last().unwrap()).trim(), "L17", "nearest row above the visible L18, L19, END");
-        assert!(bottom.cells.iter().all(|c| c.y < 3));
-        assert!(bottom.above.iter().flatten().all(|c| c.y == 0));
+        assert!(bottom.cells().all(|c| c.y < 3));
+        assert!(bottom.above.iter().flat_map(|r|r.iter()).all(|c| c.y == 0));
         assert!(bottom.text().contains("END"));
         // Scrolled back: rows below the viewport too, still in order.
         terminal.scroll_viewport(-5);
         let back = terminal.frame().unwrap();
         assert!(!back.below.is_empty());
-        let first_visible: String = back.cells.iter().filter(|c| c.y == 0).map(|c| c.text.as_str()).collect();
+        let first_visible: String = back.cells().filter(|c| c.y == 0).map(|c| c.text.as_str()).collect();
         let nearest_above = line(back.above.last().unwrap());
         assert_eq!(nearest_above.trim()[1..].parse::<u32>().unwrap() + 1, first_visible.trim()[1..].parse::<u32>().unwrap());
     }
@@ -876,7 +881,7 @@ mod tests {
             terminal.text().unwrap()
         );
         let frame = replica.terminal().unwrap().frame().unwrap();
-        let g = frame.cells.iter().find(|c| c.text == "g").unwrap();
+        let g = frame.cells().find(|c| c.text == "g").unwrap();
         assert_eq!(g.foreground, [12, 200, 90]);
         assert_ne!(g.attributes & 1, 0);
         let live = "\x1b_rex1;1;{\"type\":\"resize\",\"cols\":1,\"rows\":1}\x1b\\\x1b_rex1;9876543210123456789;{\"type\":\"resize\",\"cols\":55,\"rows\":9}\x1b\\after 🦀";
@@ -893,8 +898,7 @@ mod tests {
         assert_eq!(frame.background, [17, 34, 51]);
         assert_eq!(
             frame
-                .cells
-                .iter()
+                .cells()
                 .find(|c| c.text == "T")
                 .unwrap()
                 .foreground,
@@ -935,16 +939,41 @@ mod tests {
         assert!(decoded.frame().unwrap().text().contains("PRIMARY"));
     }
     #[test]
+    fn dirty_frames_share_clean_rows_and_match_a_full_capture() {
+        let mut term=Terminal::new(12,5).unwrap();
+        let writes: &[&[u8]]=&[b"first\r\nsecond", b"!", b"\x1b[1;1H\x1b]8;;https://example.org\x1b\\X\x1b]8;;\x1b\\",
+            b"\x1b]4;1;rgb:00/ff/00\x07\x1b[31mred", b"\x1b[?1049halt", b"\x1b[?1049l", b"\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6"];
+        let mut first=None;
+        for (i,write) in writes.iter().enumerate() {
+            term.write(write).unwrap();
+            let frame=term.frame().unwrap();
+            let mut fresh=Terminal::new(12,5).unwrap();
+            for previous in &writes[..=i] {fresh.write(previous).unwrap();}
+            let full=fresh.frame().unwrap();
+            assert_eq!(frame.lines,full.lines,"step {i}");
+            assert_eq!(frame.above,full.above);
+            assert_eq!(frame.below,full.below);
+            if i==1 {
+                let old: &Frame=first.as_ref().unwrap();
+                assert!(Arc::ptr_eq(&old.lines[0],&frame.lines[0]));
+                assert!(!Arc::ptr_eq(&old.lines[1],&frame.lines[1]));
+                assert_eq!(old.text(),"first\nsecond");
+            }
+            if i==0 {first=Some(frame);}
+        }
+    }
+
+    #[test]
     fn frame_retains_color_roles_for_client_side_appearance() {
         let mut terminal = Terminal::new(20, 3).unwrap();
         terminal
             .write(b"A\x1b[31mB\x1b[38;2;12;34;56mC\x1b[0m\x1b[42m \x1b[0m\x1b[48;2;244;244;244mP")
             .unwrap();
         let frame = terminal.frame().unwrap();
-        let a = &frame.cells[0];
-        let b = &frame.cells[1];
-        let c = &frame.cells[2];
-        let bg = &frame.cells[3];
+        let a = &frame.lines[0][0];
+        let b = &frame.lines[0][1];
+        let c = &frame.lines[0][2];
+        let bg = &frame.lines[0][3];
         assert_ne!(a.attributes & 128, 0);
         assert_ne!(a.attributes & 256, 0);
         assert_ne!(b.attributes & 512, 0);
@@ -953,7 +982,7 @@ mod tests {
         assert_eq!(c.foreground, [12, 34, 56]);
         assert_ne!(bg.attributes & 1024, 0);
         assert_eq!((bg.attributes >> 19) & 255, 2);
-        let prompt = &frame.cells[4];
+        let prompt = &frame.lines[0][4];
         assert_ne!(prompt.attributes & 128, 0);
         assert_eq!(prompt.attributes & (256 | 1024), 0);
         assert_eq!(prompt.background, [244, 244, 244]);
@@ -1009,17 +1038,17 @@ mod tests {
         let mut terminal=Terminal::new(8,5).unwrap();
         terminal.write(b"\x1b]8;id=docs;https://example.com/one\x1b\\Open docs now\x1b]8;;\x1b\\!").unwrap();
         let first=terminal.frame().unwrap();
-        let linked: Vec<_>=first.cells.iter().filter(|c|c.hyperlink.is_some()).collect();
+        let linked: Vec<_>=first.cells().filter(|c|c.hyperlink.is_some()).collect();
         assert!(linked.len()>=12);assert!(linked.iter().any(|c|c.y>0));
         assert!(linked.iter().all(|c|c.hyperlink.as_deref()==Some("https://example.com/one")));
-        assert!(first.cells.iter().any(|c|c.text=="!" && c.hyperlink.is_none()));
+        assert!(first.cells().any(|c|c.text=="!" && c.hyperlink.is_none()));
         let snapshot=terminal.encode().unwrap();let (mut restored,_)=Terminal::decode(&snapshot).unwrap();
-        assert_eq!(first.cells,restored.frame().unwrap().cells);
+        assert_eq!(first.lines,restored.frame().unwrap().lines);
         restored.write(b"\x1b[H\x1b]8;;https://example.com/two\x07Open\x1b]8;;\x07").unwrap();
         let next=restored.frame().unwrap();
-        assert_eq!(next.cells[0].text,first.cells[0].text);
-        assert_eq!(next.cells[0].hyperlink.as_deref(),Some("https://example.com/two"));
-        assert_ne!(next.cells[0],first.cells[0]);
+        assert_eq!(next.lines[0][0].text,first.lines[0][0].text);
+        assert_eq!(next.lines[0][0].hyperlink.as_deref(),Some("https://example.com/two"));
+        assert_ne!(next.lines[0][0],first.lines[0][0]);
     }
 
     #[test]
@@ -1027,13 +1056,13 @@ mod tests {
         let mut terminal=Terminal::new(10,5).unwrap();
         terminal.write(b"https://example.com/abc\r\nNEXT").unwrap();
         let frame=terminal.frame().unwrap();
-        let flags=|row:u16|frame.cells.iter().find(|c|c.x==0 && c.y==row).unwrap().attributes;
+        let flags=|row:u16|frame.cells().find(|c|c.x==0 && c.y==row).unwrap().attributes;
         assert_ne!(flags(0)&(1<<29),0);assert_ne!(flags(0)&(1<<27),0);
         assert_ne!(flags(1)&(1<<28),0);assert_ne!(flags(1)&(1<<27),0);
         assert_ne!(flags(2)&(1<<28),0);assert_eq!(flags(2)&(1<<27),0);
         assert_eq!(flags(3)&(1<<28),0);
         let (mut restored,_)=Terminal::decode(&terminal.encode().unwrap()).unwrap();
-        assert_eq!(frame.cells,restored.frame().unwrap().cells);
+        assert_eq!(frame.lines,restored.frame().unwrap().lines);
     }
 
 }

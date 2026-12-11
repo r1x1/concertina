@@ -62,18 +62,11 @@ fn rgb(v: [u8; 3]) -> u32 {
     0xff000000 | ((v[0] as u32) << 16) | ((v[1] as u32) << 8) | v[2] as u32
 }
 fn rows(frame: &Frame) -> Vec<&[Cell]> {
-    let mut result = Vec::with_capacity(frame.rows as usize);
-    let mut start = 0;
-    for y in 0..frame.rows {
-        let end = start + frame.cells[start..].iter().take_while(|c| c.y == y).count();
-        result.push(&frame.cells[start..end]);
-        start = end;
-    }
-    result
+    frame.lines.iter().map(AsRef::as_ref).collect()
 }
 /// Cells compare without `y`, so a row that only moved still matches.
 fn same_row(a: &[Cell], b: &[Cell]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| {
+    std::ptr::eq(a,b) || a.len() == b.len() && a.iter().zip(b).all(|(a, b)| {
         a.x == b.x && a.width == b.width && a.attributes == b.attributes && a.foreground == b.foreground
             && a.background == b.background && a.text == b.text && a.hyperlink == b.hyperlink
     })
@@ -316,8 +309,8 @@ mod wire_tests {
             cursor_blinking: false,
             foreground: [255; 3],
             background: [0; 3],
-            cells: (0..50)
-                .flat_map(|y| {
+            lines: (0..50)
+                .map(|y| {
                     (0..100).map(move |x| Cell {
                         x,
                         y,
@@ -327,7 +320,7 @@ mod wire_tests {
                         attributes: 0,
                         width: 1,
                         hyperlink: None,
-                    })
+                    }).collect::<Arc<[Cell]>>()
                 })
                 .collect(),
             scroll_total: 50,
@@ -372,7 +365,7 @@ mod wire_tests {
         let metadata_len = u32::from_le_bytes(full[12..16].try_into().unwrap()) as usize;
         assert_eq!(full[16 + metadata_len], 3);
         let mut next = frame();
-        next.cells[200].text = "λ🦀".into();
+        Arc::make_mut(&mut next.lines[2])[0].text = "λ🦀".into();
         state.frame = Some(Arc::new(next));
         state.revision = 3;
         let delta = encode(&mut state, 1);
@@ -415,7 +408,7 @@ mod wire_tests {
         encode(&mut state, 0);
 
         let mut changed = frame();
-        changed.cells[100].text = "z".into();
+        Arc::make_mut(&mut changed.lines[1])[0].text = "z".into();
         let changed = Arc::new(changed);
         state.revision = 3; // A native update coalesced before Android read it.
         state.pending_previews.insert("right".into(), changed.clone());
@@ -454,7 +447,7 @@ mod wire_tests {
     #[test]
     fn hyperlink_only_changes_emit_a_sparse_row_delta_and_removal() {
         let mut first = frame();
-        for c in &mut first.cells[..3] {
+        for c in &mut Arc::make_mut(&mut first.lines[0])[..3] {
             c.hyperlink = Some("https://example.com/one".into());
         }
         let mut state = Shared {
@@ -475,7 +468,7 @@ mod wire_tests {
             1
         );
         let mut next = frame();
-        for c in &mut next.cells[..3] {
+        for c in &mut Arc::make_mut(&mut next.lines[0])[..3] {
             c.hyperlink = Some("https://example.com/two".into());
         }
         state.frame = Some(Arc::new(next));
@@ -525,7 +518,7 @@ mod wire_tests {
         let mut f = frame();
         f.scroll_total = 1000;
         f.scroll_offset = offset;
-        for c in &mut f.cells {c.text = format!("{}", (offset + u64::from(c.y)) % 10);c.attributes = (offset + u64::from(c.y)) as u32;}
+        for c in f.lines.iter_mut().flat_map(|row|Arc::make_mut(row).iter_mut()) {c.text = format!("{}", (offset + u64::from(c.y)) % 10);c.attributes = (offset + u64::from(c.y)) as u32;}
         f
     }
     fn shift_and_rows(packet: &[u8]) -> (i16, u16) {
@@ -536,7 +529,7 @@ mod wire_tests {
     }
     #[test]
     fn ordinary_typing_reuses_unchanged_overscan_without_resending_history() {
-        let mut old=frame();old.above=vec![old.cells[..100].to_vec()];old.below=vec![old.cells[..100].to_vec()];
+        let mut old=frame();old.above=vec![old.lines[0].clone()];old.below=vec![old.lines[0].clone()];
         let mut next=frame();next.above=old.above.clone();next.below=old.below.clone();next.cursor=Some((1,0));
         let mut delta=Vec::new();encode_frame(&mut delta,&next,Some(&old));
         // Fixed frame header through changed-row count is 51 bytes. No cell

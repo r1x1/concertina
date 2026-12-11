@@ -27,6 +27,10 @@ typedef struct {
   const uint8_t *snapshot_bytes;
   size_t snapshot_len, snapshot_offset;
   GhosttyRenderState render;
+  RpFrame previous;
+  GhosttyColorRgb previous_palette[256];
+  int previous_input_start, previous_input_end;
+  bool cached_rows;
   GhosttyRenderStateRowIterator rows;
   GhosttyRenderStateRowCells cells;
   ApcFn callback;
@@ -429,6 +433,8 @@ static int semantic_row(RpTerminal *t,uint16_t y,GhosttyRowSemanticPrompt *kind,
   return r;
 }
 int rp_frame(RpTerminal *t, RpFrame *frame, CellFn callback, void *userdata) {
+  bool cached = t->cached_rows;
+  t->cached_rows = false; // On extraction failure the next call must rebuild everything.
   int r = ghostty_render_state_update(t->render, t->terminal);
   if (r != 0) return r;
   GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
@@ -483,7 +489,16 @@ int rp_frame(RpTerminal *t, RpFrame *frame, CellFn callback, void *userdata) {
   GET(GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR,&t->rows);
   uint32_t *graphemes=NULL; size_t capacity=0;
   uint8_t *uri=NULL; size_t uri_capacity=0;
-  while (ghostty_render_state_row_iterator_next(t->rows)) {
+  const RpFrame *old=&t->previous;
+  bool full = !cached || old->rows!=frame->rows || old->columns!=frame->columns ||
+      old->scroll_total!=frame->scroll_total || old->scroll_offset!=frame->scroll_offset ||
+      old->overscan_above!=captured.above || old->overscan_below!=captured.below ||
+      ((old->input_flags^frame->input_flags)&2) || input_start!=t->previous_input_start || input_end!=t->previous_input_end ||
+      memcmp(old->foreground,frame->foreground,3) || memcmp(old->background,frame->background,3) ||
+      memcmp(t->previous_palette,colors.palette,sizeof(colors.palette));
+  uint16_t dirty_y;
+  while (full ? ghostty_render_state_row_iterator_next(t->rows) :
+                ghostty_render_state_row_iterator_next_dirty(t->rows,&dirty_y)) {
     r=ghostty_render_state_row_get(t->rows,GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,&t->cells);
     if(r!=0)break;
     int32_t viewport_y=0;
@@ -560,6 +575,11 @@ int rp_frame(RpTerminal *t, RpFrame *frame, CellFn callback, void *userdata) {
 done:
   free(graphemes);free(uri);
   if(r==0)r=ghostty_render_state_clean(t->render);
+  if(r==0) {
+    t->previous=*frame; t->previous_input_start=input_start; t->previous_input_end=input_end;
+    memcpy(t->previous_palette,colors.palette,sizeof(colors.palette));
+    t->cached_rows=true;
+  }
   return r;
 }
 

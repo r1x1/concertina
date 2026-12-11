@@ -2943,8 +2943,7 @@ fn rgb(rgb: [u8; 3]) -> u32 {
 }
 fn frame_value(frame: &Frame) -> Value {
     let cells: Vec<Value> = frame
-        .cells
-        .iter()
+        .cells()
         .map(|c| {
             json!([
                 c.x,
