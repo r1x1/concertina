@@ -266,7 +266,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             if(route==ServerNetworkRoute.PHONE && urlState is ServerUrlCheck.Error)
                 LocalNetworkPermissionAction(onGranted={checkAttempt++})
             if (info != null) {
-                ServerDetails(info, status.identity.takeIf { reachable }.orEmpty())
+                ServerDetails(
+                    info, status.identity.takeIf { reachable }.orEmpty(),
+                    Modifier.fillMaxWidth().background(colors.surfaceContainerLow, shape).padding(12.dp),
+                )
                 if (info.windows) {
                     WindowsShellField(windowsShell, enabled = !busy) { choice ->
                         shellChoice = choice
@@ -341,9 +344,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
 }
 
-@Composable private fun ServerDetails(info: RexServerInfo, identity: String) {
-    val rows = remember(info, identity) {
+@Composable internal fun ServerDetails(
+    info: RexServerInfo,
+    identity: String,
+    modifier: Modifier = Modifier,
+    showVersion: Boolean = false,
+) {
+    val rows = remember(info, identity, showVersion) {
         listOf(
+            "Rex version" to info.version.takeIf { showVersion }.orEmpty(),
             "Platform" to info.platformLabel,
             "API revision" to info.apiRevision?.toString().orEmpty(),
             "Build" to info.buildLabel,
@@ -353,7 +362,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     if (rows.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().background(colors.surfaceContainerLow, RoundedCornerShape(10.dp)).padding(12.dp),
+        modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         rows.forEach { (label, value) ->

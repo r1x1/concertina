@@ -75,7 +75,8 @@ class WorkspaceBrowserTest {
     }
 
     private fun show(current:() -> AppState = {state},sessions:List<SessionTarget> = targets,
-        catalog:List<PaneCatalogSource> = sources,canOpenCatalog:Boolean=true) {
+        catalog:List<PaneCatalogSource> = sources,canOpenCatalog:Boolean=true,
+        onEditServer: ((String) -> Unit)? = null) {
         ui.setContent {
             var query by remember {mutableStateOf("")}
             ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
@@ -87,7 +88,7 @@ class WorkspaceBrowserTest {
                         query=query,onQuery={query=it},onPane={opened=it},
                         onOpenCatalog={catalogPane=it;canOpenCatalog},onSelectSession={switched=it;true},
                         onServers={},onPreferences={},onForwards={},onNewSession={creationServer=it},onClose={closed=it},
-                        sources=catalog,targets=sessions,activeServer=mac)
+                        sources=catalog,targets=sessions,activeServer=mac,onEditServer=onEditServer)
                 } }
             }
         }
@@ -501,6 +502,46 @@ class WorkspaceBrowserTest {
                 .putString("servers", SavedServers.encode(profiles)).apply()
             model=RexModel(app,preferences)
             store.put("browser",model)
+        }
+    }
+
+    @Test fun serverContextMenuShowsConnectionDetailsWithoutExpandingTheServer() {
+        var editedServer: String? = null
+        show(
+            current = { state.copy(
+                identity = "Rex user",
+                serverInfo = RexServerInfo(version = "1.0.2", platform = "darwin_arm64", apiRevision = 37),
+            ) },
+            onEditServer = { editedServer = it },
+        )
+        val server = ui.onNode(hasText(mac.label) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+        val menu = hasAnyAncestor(isPopup())
+        server.performTouchInput { longClick() }
+        for (value in listOf(mac.endpoint, "Connected", "1.0.2", "macOS · ARM64", "37", "Rex user")) {
+            ui.onNode(hasText(value) and menu).assertIsDisplayed()
+        }
+        ui.onNode(hasText("Edit server") and menu).performClick()
+        ui.runOnIdle { assertEquals(mac.id, editedServer) }
+        ui.onNode(hasText(session.label) and hasClickAction()).assertDoesNotExist()
+        server.performClick()
+        ui.onNode(hasText(session.label) and hasClickAction()).assertIsDisplayed()
+    }
+
+    @Test fun offlineServerContextMenuOpensTheEditorAndReturnsToWorkspace() {
+        loadSavedServers()
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
+        val server = ui.onNode(hasText(linux.label) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+        val menu = hasAnyAncestor(isPopup())
+        server.performTouchInput { longClick() }
+        ui.onNode(hasText(linux.endpoint) and menu).assertIsDisplayed()
+        ui.onNode(hasText("Offline") and menu).assertIsDisplayed()
+        ui.onNode(hasText("Edit server") and menu).performClick()
+        ui.onNodeWithText("Server URL").assertTextContains(linux.endpoint)
+        ui.onNodeWithContentDescription("Back to workspace").performClick()
+        server.assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals(mac.id, model.activeServerId)
+            assertFalse(model.hasRequestedConnections)
         }
     }
 

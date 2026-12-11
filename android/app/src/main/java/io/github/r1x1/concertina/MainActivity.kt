@@ -442,6 +442,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                                 model.openCatalogPane(target).also { if (it && sidebarOverPane) onBrowserQuery("") }
                             },onSelectSession=model::selectSessionTarget,
                             onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
+                            onEditServer=::openServerEditor,
                             onNewSession={server->dismissInput();newSessionServer=server},
                             onClose={closeTarget=it},visibleToUser=workspaceVisible && browsing,
                             view=if (compact) WorkspaceView.SIDEBAR else model.workspaceView,

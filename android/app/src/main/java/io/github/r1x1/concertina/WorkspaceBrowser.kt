@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -154,6 +155,7 @@ internal fun mergeWorkspaceCatalog(
     visibleToUser: Boolean = true,
     onReturnToTerminal: (() -> Unit)? = null,
     view: WorkspaceView = model.workspaceView,
+    onEditServer: ((String) -> Unit)? = null,
 ) {
     val preview = state.phase == "preview"
     val server = if (preview && activeServer == ServerProfile.Empty) activeServer.copy(label = "On this device") else activeServer
@@ -301,9 +303,15 @@ internal fun mergeWorkspaceCatalog(
         label = "HeaderDivider",
     )
 
-    fun connectionFor(group: BrowserServerGroup): ServerStatus = if (group.server.id == server.id && group.server.endpoint == server.endpoint)
-        ServerStatus(state.phase) else model.serverStatuses[group.server.id]
+    fun connectionFor(group: BrowserServerGroup): ServerStatus {
+        val saved = model.serverStatuses[group.server.id]
+        if (group.server.id == server.id && group.server.endpoint == server.endpoint) {
+            val info = state.serverInfo.takeUnless { it == RexServerInfo() } ?: saved?.info ?: state.serverInfo
+            return ServerStatus(state.phase, state.error, info, state.identity.takeIf { state.connected }.orEmpty())
+        }
+        return saved
             ?: ServerStatus(if (sources.any { it.server == group.server }) "connected" else "disconnected")
+    }
     val serverRow: @Composable (BrowserServerGroup, Boolean, (() -> Unit)?, Boolean, Modifier) -> Unit =
         { group, open, onToggle, drillDown, modifier ->
             val local = group.server.id == server.id && group.server.endpoint == server.endpoint
@@ -311,7 +319,7 @@ internal fun mergeWorkspaceCatalog(
             val connection = connectionFor(group)
             val requested = model.connectionRequested(group.server.id)
             val displayStatus = if (requested && connection.phase in listOf("disconnected", "paused")) {
-                ServerStatus("connecting")
+                connection.copy(phase = "connecting")
             } else connection
             val connected = connection.connected
             val canCreate = if (local) ready && !preview else connected
@@ -331,6 +339,9 @@ internal fun mergeWorkspaceCatalog(
                 onConnect = if (displayStatus.phase in listOf("disconnected", "error")) {
                     { model.connectServer(group.server.id, select = false) }
                 } else null,
+                onEdit = onEditServer?.takeIf { visibleToUser && group.server.endpoint.isNotBlank() }?.let { edit ->
+                    { edit(group.server.id) }
+                },
                 modifier = modifier,
                 flat = textOutline,
                 drillDown = drillDown,
@@ -700,30 +711,74 @@ internal fun mergeWorkspaceCatalog(
     onToggle: (() -> Unit)?,
     onNewSession: (() -> Unit)?,
     onConnect: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
     modifier: Modifier = Modifier,
     flat: Boolean = false,
     drillDown: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
-    val canBrowse = onToggle != null && (sessionCount > 0 || drillDown)
-    val disclosure = if (canBrowse && onToggle != null) {
-        Modifier.clickable(role = Role.Button, onClickLabel = if (drillDown) "Browse server" else if (expanded) "Collapse server" else "Expand server", onClick = onToggle)
-            .semantics { if (!drillDown) stateDescription = if (expanded) "Expanded" else "Collapsed" }
-    } else Modifier
+    val browse = onToggle?.takeIf { sessionCount > 0 || drillDown }
+    var menuOpen by remember(server.id, server.endpoint, onEdit != null) { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val menuLabel = "Server actions for ${server.label}"
+    val showMenu = { menuOpen = true }
+    val interaction = when {
+        browse != null -> Modifier.combinedClickable(
+            role = Role.Button,
+            onClickLabel = if (drillDown) "Browse server" else if (expanded) "Collapse server" else "Expand server",
+            onLongClickLabel = menuLabel.takeIf { onEdit != null },
+            onLongClick = showMenu.takeIf { onEdit != null },
+            onClick = browse,
+        ).semantics { if (!drillDown) stateDescription = if (expanded) "Expanded" else "Collapsed" }
+        onEdit != null -> Modifier
+            .pointerInput(server.id, server.endpoint) {
+                detectTapGestures(onLongPress = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    showMenu()
+                })
+            }
+            .semantics(mergeDescendants = true) { onLongClick(label = menuLabel) { showMenu(); true } }
+        else -> Modifier
+    }
+    val connectionLabel = if (waitingForNetwork) "Waiting for network" else connection.label
     Row(modifier.fillMaxWidth().then(if (flat) Modifier else Modifier.clip(shape).background(colors.surfaceContainerHigh)),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).then(disclosure).semantics { heading() }
+        if (onEdit != null) {
+            Box(Modifier.align(Alignment.Bottom)) {
+                RaisedDropdownMenu(menuOpen, { menuOpen = false }) {
+                    Column(
+                        Modifier.width(256.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(server.label, Modifier.semantics { heading() }, style = SettingsType.paneTitle)
+                        Text(server.endpoint, style = SettingsType.detail.copy(fontFamily = MonoUi),
+                            color = colors.onSurfaceVariant)
+                        Text(connectionLabel, style = SettingsType.detail, color = colors.onSurfaceVariant)
+                        ServerDetails(
+                            connection.info, connection.identity,
+                            Modifier.fillMaxWidth(), showVersion = true,
+                        )
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                    MenuAction("Edit server", ChromeIcon.EDIT) {
+                        menuOpen = false
+                        onEdit()
+                    }
+                }
+            }
+        }
+        Row(Modifier.weight(1f).then(interaction).semantics { heading() }
             .heightIn(min = 60.dp).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (canBrowse) WorkspaceDisclosure(expanded && !drillDown, colors.onSurfaceVariant)
+            if (browse != null) WorkspaceDisclosure(expanded && !drillDown, colors.onSurfaceVariant)
             else ServerGlyph(server.icon, Modifier.size(16.dp), colors.onSurfaceVariant)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(server.label, Modifier.weight(1f, fill = false),
                         style = SettingsType.paneTitle.copy(fontWeight = FontWeight.SemiBold).forWorkspaceSidebar(flat),
                         maxLines = if (flat) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    if (canBrowse) ServerGlyph(server.icon, Modifier.size(16.dp), colors.onSurfaceVariant)
+                    if (browse != null) ServerGlyph(server.icon, Modifier.size(16.dp), colors.onSurfaceVariant)
                 }
                 val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 18.sp).forWorkspaceSidebar(flat)
                 val count = if (sessionCount == 1) "1 session" else "$sessionCount sessions"
@@ -731,7 +786,7 @@ internal fun mergeWorkspaceCatalog(
                 WorkspaceMetadataRow(flat, spacing = 10.dp) {
                     if (connection.phase != "preview") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         CalmStatusDot(if (connection.connected) workspaceConnectedColor() else colors.onSurfaceVariant, pulsing = false, size = 6.dp)
-                        Text(if (waitingForNetwork) "Waiting for network" else connection.label,
+                        Text(connectionLabel,
                             style = detail, color = colors.onSurfaceVariant, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
                     }
                     if (sessionCount > 0) Text(count, style = detail, color = colors.onSurfaceVariant,
