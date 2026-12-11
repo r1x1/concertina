@@ -406,8 +406,8 @@ class WorkspaceBrowserTest {
             updatePointerBy(1, pull)
             move()
         }
-        val menu = ui.onNodeWithContentDescription("Workspace menu")
-        val held = menu.fetchSemanticsNode()
+        val title = ui.onNodeWithText("Workspace")
+        val held = title.fetchSemanticsNode()
         val start = held.positionInRoot
         ui.mainClock.autoAdvance = false
         ui.onRoot().performTouchInput {
@@ -418,7 +418,7 @@ class WorkspaceBrowserTest {
         var sawIntermediateFrame = false
         repeat(NavigationMillis / 16 + 4) {
             ui.mainClock.advanceTimeByFrame()
-            val frame = menu.fetchSemanticsNode()
+            val frame = title.fetchSemanticsNode()
             assertEquals("Release replaced the drawer", held.id, frame.id)
             assertEquals(start.y, frame.positionInRoot.y, 1f)
             val x = frame.positionInRoot.x

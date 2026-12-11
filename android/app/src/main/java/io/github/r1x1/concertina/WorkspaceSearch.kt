@@ -29,9 +29,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@Composable internal fun WorkspaceSearch(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+@Composable internal fun WorkspaceSearch(
+    query: String,
+    onQuery: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    sidebar: Boolean = false,
+) {
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
+    val textStyle = SettingsType.row.copy(fontSize = 15.sp, lineHeight = 20.sp).forWorkspaceSidebar(sidebar)
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     val containerColor by animateColorAsState(
@@ -66,7 +72,7 @@ import androidx.compose.ui.unit.sp
                 .heightIn(min = 46.dp)
                 .onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = "Search workspace" },
-            textStyle = SettingsType.row.copy(fontSize = 15.sp, lineHeight = 20.sp, color = colors.onSurface),
+            textStyle = textStyle.copy(color = colors.onSurface),
             singleLine = true,
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -82,7 +88,7 @@ import androidx.compose.ui.unit.sp
                         if (query.isEmpty()) {
                             Text(
                                 "Search workspace",
-                                style = SettingsType.row.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                                style = textStyle,
                                 color = colors.onSurfaceVariant.copy(alpha = 0.82f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

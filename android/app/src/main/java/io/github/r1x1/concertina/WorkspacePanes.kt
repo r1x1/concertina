@@ -270,6 +270,7 @@ private fun workspacePaneInfo(
     onReorderPanes: (String) -> Unit,
     isFirst: Boolean = true,
     sidebar: Boolean = false,
+    longPressMenus: Boolean = sidebar,
 ) {
     val list = if (sidebar) null else {
         val initialPane = if (window == null) 0 else tab.panes.indexOfFirst { it.pane.block == selected }.coerceAtLeast(0)
@@ -293,6 +294,8 @@ private fun workspacePaneInfo(
     val title = tab.label.ifBlank { "Panes" }
     val hasActivePane = window != null && tab.panes.any { it.pane.block == selected }
     val colors = MaterialTheme.colorScheme
+    val canLongPress = longPressMenus && window != null && !preview && ready
+    var tabMenuOpen by remember(canLongPress, window?.id) { mutableStateOf(false) }
     var rename by remember { mutableStateOf<TerminalRenameTarget?>(null) }
     var dock by remember { mutableStateOf<String?>(null) }
 
@@ -307,8 +310,13 @@ private fun workspacePaneInfo(
             }
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable(role = Role.Button,
-                        onClickLabel = if (expanded) "Collapse tab" else "Expand tab", onClick = onToggle)
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClickLabel = if (expanded) "Collapse tab" else "Expand tab",
+                        onLongClickLabel = "Tab actions for $title".takeIf { canLongPress },
+                        onLongClick = if (canLongPress) ({ tabMenuOpen = true }) else null,
+                        onClick = onToggle,
+                    )
                     .semantics {
                         val expansion = if (expanded) "Expanded" else "Collapsed"
                         stateDescription = if (sidebar && hasActivePane) "Current tab, ${expansion.lowercase()}" else expansion
@@ -322,19 +330,30 @@ private fun workspacePaneInfo(
                 Text(
                     title,
                     Modifier.weight(1f, fill = sidebar),
-                    style = SettingsType.detail.copy(fontWeight = if (hasActivePane) FontWeight.SemiBold else FontWeight.Medium),
-                    maxLines = 2,
+                    style = SettingsType.detail.copy(fontWeight = if (hasActivePane) FontWeight.SemiBold else FontWeight.Medium)
+                        .forWorkspaceSidebar(sidebar),
+                    maxLines = if (sidebar) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     color = if (hasActivePane) colors.onSurface else colors.onSurfaceVariant,
                 )
-                if (tab.panes.size > 1) {
-                    Text("· ${tab.panes.size}", style = SettingsType.detail.copy(fontSize = 12.sp),
-                        color = colors.onSurfaceVariant)
+                if (tab.panes.size > 1 && (!sidebar || !expanded)) {
+                    Text("· ${tab.panes.size}", style = SettingsType.detail.copy(fontSize = 12.sp).forWorkspaceSidebar(sidebar),
+                        color = colors.onSurfaceVariant, maxLines = 1)
                 }
-                if (window != null && !preview) {
+                if (window != null && !preview && !longPressMenus) {
                     WorkspaceTabActions(window, state.selectedSession, title, ready,
                         onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose)
                 }
+            }
+            if (window != null && canLongPress) {
+                val paneAnchor = window.visiblePanes().let { panes ->
+                    panes.firstOrNull { it.id == selected } ?: panes.firstOrNull() ?: window.blocks.firstOrNull()
+                }
+                WorkspaceTabMenu(
+                    window, state.selectedSession, title, tabMenuOpen, { tabMenuOpen = false },
+                    onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose,
+                    onNewPane = paneAnchor?.let { anchor -> { client.createPane(anchor.id) } },
+                )
             }
             if (expanded && !sidebar) Spacer(Modifier.height(4.dp))
         }
@@ -342,7 +361,7 @@ private fun workspacePaneInfo(
         if (list == null) {
             if (tab.panes.isEmpty()) {
                 Text("No panes", Modifier.padding(start = 40.dp, top = 4.dp, bottom = 8.dp),
-                    style = SettingsType.detail, color = colors.onSurfaceVariant)
+                    style = SettingsType.detail.forWorkspaceSidebar(), color = colors.onSurfaceVariant)
             } else {
                 Column(Modifier.fillMaxWidth().semantics { contentDescription = "Panes in $title" }) {
                     for (target in tab.panes) key(target.pane.block) {
@@ -363,7 +382,7 @@ private fun workspacePaneInfo(
                             actions = if (window != null && !preview) ({
                                 PaneActions(client, state, window, target, info.title, info.placement, ready,
                                     menuOpen, { menuOpen = it }, { onReorderPanes(target.pane.block) },
-                                    { rename = it }, { dock = target.pane.block }, onClose)
+                                    { rename = it }, { dock = target.pane.block }, onClose, longPressMenus)
                             }) else null,
                         )
                     }
@@ -472,19 +491,37 @@ private fun workspacePaneInfo(
     var menu by remember(ready, window.id) { mutableStateOf(false) }
     Box {
         ChromeButton(ChromeIcon.MORE, "Tab actions for $title", enabled = ready) { menu = true }
-        RaisedDropdownMenu(menu, { menu = false }) {
-            MenuAction("Rename tab", ChromeIcon.EDIT) {
-                menu = false
-                onRename(TerminalRenameTarget(window.id, window.id, true, window.label))
-            }
-            if (onReorder != null) MenuAction("Reorder tabs", ChromeIcon.MOVE) {
-                menu = false
-                onReorder()
-            }
-            MenuAction("Close tab", ChromeIcon.CLOSE, destructive = true) {
-                menu = false
-                onClose(TerminalCloseTarget(session, window.id, title, true, window.blocks.map { it.id }))
-            }
+        WorkspaceTabMenu(window, session, title, menu, { menu = false }, onReorder, onRename, onClose)
+    }
+}
+
+@Composable private fun WorkspaceTabMenu(
+    window: WindowItem,
+    session: String,
+    title: String,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onReorder: (() -> Unit)?,
+    onRename: (TerminalRenameTarget) -> Unit,
+    onClose: (TerminalCloseTarget) -> Unit,
+    onNewPane: (() -> Unit)? = null,
+) {
+    RaisedDropdownMenu(expanded, onDismiss) {
+        if (onNewPane != null) MenuAction("New pane", ChromeIcon.ADD) {
+            onDismiss()
+            onNewPane()
+        }
+        MenuAction("Rename tab", ChromeIcon.EDIT) {
+            onDismiss()
+            onRename(TerminalRenameTarget(window.id, window.id, true, window.label))
+        }
+        if (onReorder != null) MenuAction("Reorder tabs", ChromeIcon.MOVE) {
+            onDismiss()
+            onReorder()
+        }
+        MenuAction("Close tab", ChromeIcon.CLOSE, destructive = true) {
+            onDismiss()
+            onClose(TerminalCloseTarget(session, window.id, title, true, window.blocks.map { it.id }))
         }
     }
 }
@@ -731,13 +768,14 @@ private fun workspacePaneInfo(
     onRename: (TerminalRenameTarget) -> Unit,
     onDock: () -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
+    longPressMenu: Boolean = false,
 ) {
     val id = target.pane.block
     val session = target.session.id
     Box {
-        ChromeButton(ChromeIcon.MORE, "Pane actions for $title", enabled = ready) { onExpandedChange(true) }
+        if (!longPressMenu) ChromeButton(ChromeIcon.MORE, "Pane actions for $title", enabled = ready) { onExpandedChange(true) }
         RaisedDropdownMenu(expanded, { onExpandedChange(false) }) {
-            MenuAction("New pane", ChromeIcon.ADD) {
+            if (!longPressMenu) MenuAction("New pane", ChromeIcon.ADD) {
                 onExpandedChange(false)
                 client.createPane(id)
             }

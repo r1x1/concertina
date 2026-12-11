@@ -3,13 +3,20 @@ package io.github.r1x1.concertina
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -80,21 +87,24 @@ class WorkspaceSidebarTest {
         ui.onNode(hasText(firstPane.label) and isSelected()).assertIsDisplayed()
         ui.onNodeWithText("Working").assertIsDisplayed()
         ui.onNodeWithText("Remote shell").assertIsDisplayed()
+        ui.onNodeWithText("· 2").assertDoesNotExist()
         for (description in listOf("Session actions for Work", "Tab actions for Development", "Pane actions for Build logs")) {
-            val action = ui.onNodeWithContentDescription(description).getUnclippedBoundsInRoot()
-            assertTrue(action.right - action.left >= 47.9.dp)
+            ui.onNodeWithContentDescription(description).assertDoesNotExist()
         }
 
-        ui.onNodeWithContentDescription("Session actions for Work").performClick()
+        fun longPress(text: String) = ui.onNode(hasText(text) and hasClickAction()).performTouchInput { longClick() }
+        longPress("Work")
         ui.onNodeWithText("Reorder sessions").performClick()
         assertEquals("session", ordered)
-        ui.onNodeWithContentDescription("Tab actions for Development").performClick()
+        longPress("Development")
+        ui.onNodeWithText("New pane").assertIsDisplayed().assertHasClickAction()
         ui.onNodeWithText("Reorder tabs").performClick()
         assertEquals("tab", ordered)
-        ui.onNodeWithContentDescription("Pane actions for Build logs").performClick()
+        longPress("Build logs")
+        ui.onNodeWithText("New pane").assertDoesNotExist()
         ui.onNodeWithText("Reorder panes").performClick()
         assertEquals(secondPane.id, ordered)
-        ui.onNodeWithContentDescription("Pane actions for Build logs").performClick()
+        longPress("Build logs")
         ui.onNodeWithText("Close pane").performClick()
         assertEquals(TerminalCloseTarget(session.id, secondPane.id, secondPane.label, false, listOf(secondPane.id)), closed)
         assertNull(picked)
@@ -103,9 +113,67 @@ class WorkspaceSidebarTest {
 
         ui.onNodeWithText("Development").performClick()
         ui.onNodeWithText("Build logs").assertDoesNotExist()
+        ui.onNodeWithText("· 2").assertIsDisplayed()
         ui.onNodeWithText("Remote shell").assertIsDisplayed()
         ui.onNodeWithText("Work").performClick()
         ui.onNodeWithText("Remote shell").assertDoesNotExist()
         ui.runOnIdle { assertFalse(sampled) }
+    }
+
+    @Test fun longSidebarLabelsEllipsizeAndServerActivityShowsItsDot() {
+        val server = ServerProfile.create("Studio development server for shared infrastructure builds", "https://studio.example", "studio")
+        val session = SessionItem("work", "Development session for the long running infrastructure build")
+        val pane = BlockItem("logs", "Build output for the long running infrastructure build")
+        val window = WindowItem("build", "Continuous integration for the long running infrastructure build", listOf(pane))
+        val directory = "~/work/shared/infrastructure/continuous-integration/production/artifacts/build"
+        val state = AppState(
+            phase = "connected", selectedSession = session.id, selectedBlock = pane.id,
+            sessions = listOf(session), windows = listOf(window), directories = mapOf(pane.id to directory),
+            workingBlocks = setOf(pane.id), terminalProgress = mapOf(pane.id to TerminalProgress("set", 42)),
+            paneCatalog = PaneCatalogSnapshot(emptyList(), false, false),
+        )
+        var openedSettings = false
+        ui.setContent {
+            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                Surface(Modifier.width(260.dp), color = MaterialTheme.colorScheme.background) {
+                    WorkspaceBrowser(
+                        model, model.activeClient, state, state.windows, session.id, pane.id, session.label,
+                        ready = true, query = "", onQuery = {}, onPane = {}, onOpenCatalog = { false },
+                        onSelectSession = { false }, onServers = {}, onPreferences = { openedSettings = true },
+                        onForwards = {}, onNewSession = {}, onClose = {},
+                        sources = listOf(PaneCatalog.collect(server, state)), targets = listOf(SessionTarget(server, session)),
+                        activeServer = server, view = WorkspaceView.SIDEBAR,
+                    )
+                }
+            }
+        }
+
+        fun layout(text: String): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            ui.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(layouts)) }
+            return layouts.single()
+        }
+        for ((label, size) in listOf(server.label to 15, session.label to 15, window.label to 13, pane.label to 15, directory to 11)) {
+            val result = layout(label)
+            assertEquals(size.sp, result.layoutInput.style.fontSize)
+            assertEquals(1, result.lineCount)
+            assertTrue(label, result.isLineEllipsized(0))
+        }
+        assertEquals(21.sp, layout("Workspace").layoutInput.style.fontSize)
+        assertEquals(14.sp, layout("Search workspace").layoutInput.style.fontSize)
+
+        val serverRow = ui.onNode(hasText(server.label) and hasClickAction())
+        val serverBounds = serverRow.getUnclippedBoundsInRoot()
+        val activity = ui.onNodeWithText("Working", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val pixels = serverRow.captureToImage().toPixelMap()
+        val dotX = ((activity.left - serverBounds.left - 9.dp) / (serverBounds.right - serverBounds.left) * pixels.width).toInt()
+        val dotY = (((activity.top + activity.bottom) / 2 - serverBounds.top) / (serverBounds.bottom - serverBounds.top) * pixels.height).toInt()
+        assertTrue(pixels[dotX, dotY].luminance() > pixels[0, 0].luminance() + 0.05f)
+
+        ui.onNodeWithContentDescription("Workspace menu").assertDoesNotExist()
+        ui.onNodeWithText("Workspace").performTouchInput { longClick() }
+        ui.onNodeWithText("Settings").performClick()
+        ui.runOnIdle { assertTrue(openedSettings) }
     }
 }

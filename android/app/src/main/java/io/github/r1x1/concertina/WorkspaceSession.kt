@@ -4,7 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -176,6 +176,7 @@ internal fun Modifier.sessionBodyBorder(
     modifier: Modifier = Modifier,
     sidebar: Boolean = false,
     drillDown: Boolean = false,
+    longPressMenus: Boolean = sidebar,
 ) {
     var menu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
@@ -183,6 +184,7 @@ internal fun Modifier.sessionBodyBorder(
     val label = target.session.label
     val busy = target.key == model.closingSessionKey || target.key == model.renamingSessionKey
     val actionsReady = model.closingSessionKey.isBlank() && model.renamingSessionKey.isBlank()
+    val canLongPress = longPressMenus && !preview && !busy && actionsReady
     val colors = MaterialTheme.colorScheme
     val borderColor = sessionContainerBorderColor(current)
     val shape = if (hasBody) {
@@ -200,6 +202,15 @@ internal fun Modifier.sessionBodyBorder(
     val hasStatus = status.label.isNotBlank() || status.busy
     val statusColor = workspaceStatusColor(status.state, status.terminalProgress)
     val highlightStatus = status.state == ActivityState.BLOCKED || status.state == ActivityState.ERROR || status.unread > 0
+    val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 17.sp).forWorkspaceSidebar(sidebar)
+    val sessionMenu: @Composable () -> Unit = {
+        RaisedDropdownMenu(menu, { menu = false }) {
+            if (!current) MenuAction("Switch to session", ChromeIcon.RIGHT) { menu = false; onSelect() }
+            MenuAction("Rename session", ChromeIcon.EDIT) { menu = false; rename = true }
+            if (onReorder != null) MenuAction("Reorder sessions", ChromeIcon.MOVE) { menu = false; onReorder() }
+            MenuAction("Close session", ChromeIcon.CLOSE, destructive = true) { menu = false; close = true }
+        }
+    }
 
     Column(
         modifier
@@ -218,13 +229,15 @@ internal fun Modifier.sessionBodyBorder(
             Row(
                 Modifier
                     .weight(1f)
-                    .clickable(
+                    .combinedClickable(
                         role = Role.Button,
                         onClickLabel = when {
                             drillDown -> "Browse session"
                             expanded -> "Collapse session"
                             else -> "Expand session"
                         },
+                        onLongClickLabel = "Session actions for $label".takeIf { canLongPress },
+                        onLongClick = if (canLongPress) ({ menu = true }) else null,
                         onClick = onToggle,
                     )
                     .semantics {
@@ -260,9 +273,9 @@ internal fun Modifier.sessionBodyBorder(
                                 fontSize = 16.sp,
                                 lineHeight = 21.sp,
                                 fontWeight = FontWeight.SemiBold,
-                            ),
+                            ).forWorkspaceSidebar(sidebar),
                             color = colors.onSurface,
-                            maxLines = 2,
+                            maxLines = if (sidebar) 1 else 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (current && !sidebar) {
@@ -282,18 +295,18 @@ internal fun Modifier.sessionBodyBorder(
                         }
                     }
                     if (countText != null || hasStatus) {
-                        FlowRow(
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                        WorkspaceMetadataRow(sidebar, spacing = 8.dp) {
                             if (countText != null) {
                                 Text(
                                     countText,
-                                    style = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 17.sp),
+                                    style = detail,
                                     color = colors.onSurfaceVariant,
+                                    maxLines = if (sidebar) 1 else Int.MAX_VALUE,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             if (hasStatus) Row(verticalAlignment = Alignment.CenterVertically,
+                                modifier = if (sidebar) Modifier.weight(1f, fill = false) else Modifier,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                 CalmStatusDot(
                                     color = statusColor,
@@ -302,12 +315,12 @@ internal fun Modifier.sessionBodyBorder(
                                 )
                                 Text(
                                     status.label.ifBlank { "Working" },
-                                    style = SettingsType.detail.copy(
-                                        fontSize = 13.sp,
-                                        lineHeight = 17.sp,
+                                    style = detail.copy(
                                         fontWeight = if (highlightStatus) FontWeight.Medium else FontWeight.Normal,
                                     ),
                                     color = if (highlightStatus || status.state == ActivityState.WORKING) statusColor else colors.onSurfaceVariant,
+                                    maxLines = if (sidebar) 1 else Int.MAX_VALUE,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -322,19 +335,15 @@ internal fun Modifier.sessionBodyBorder(
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         OperationSpinner(size = 16.dp, strokeWidth = 1.6.dp, color = colors.onSurfaceVariant)
                     }
-                } else if (!preview) {
+                } else if (!preview && !longPressMenus) {
                     Box {
                         ChromeButton(ChromeIcon.MORE, "Session actions for $label", enabled = actionsReady) { menu = true }
-                        RaisedDropdownMenu(menu, { menu = false }) {
-                            if (!current) MenuAction("Switch to session", ChromeIcon.RIGHT) { menu = false; onSelect() }
-                            MenuAction("Rename session", ChromeIcon.EDIT) { menu = false; rename = true }
-                            if (onReorder != null) MenuAction("Reorder sessions", ChromeIcon.MOVE) { menu = false; onReorder() }
-                            MenuAction("Close session", ChromeIcon.CLOSE, destructive = true) { menu = false; close = true }
-                        }
+                        sessionMenu()
                     }
                 }
             }
         }
+        if (canLongPress) sessionMenu()
         if (hasBody && !sidebar) {
             HorizontalDivider(
                 thickness = 1.dp,

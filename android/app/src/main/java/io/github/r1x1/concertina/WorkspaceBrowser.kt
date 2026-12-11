@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -19,11 +20,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
@@ -155,7 +160,8 @@ internal fun mergeWorkspaceCatalog(
     val currentId = if (preview) "preview" else session
     val currentKey = sessionKey(server.id, currentId)
     val search = query.isNotBlank()
-    val textOutline = view == WorkspaceView.SIDEBAR || (view == WorkspaceView.FOCUS && search)
+    val sidebar = view == WorkspaceView.SIDEBAR
+    val textOutline = sidebar || (view == WorkspaceView.FOCUS && search)
     val focusView = view == WorkspaceView.FOCUS && !search
     val showPreviews = visibleToUser && !textOutline && !focusView
     val browseList = rememberLazyListState()
@@ -318,6 +324,8 @@ internal fun mergeWorkspaceCatalog(
                 expanded = open, sessionCount = fullGroup.sessions.size,
                 activity = if (connected) status?.label.orEmpty().ifBlank { if (working) "Working" else "" } else "",
                 activityState = status?.state ?: ActivityState.WORKING,
+                activityProgress = status?.terminalProgress,
+                activityPulsing = status?.takeIf { it.label.isNotBlank() }?.let { it.busy && it.progress == null } ?: working,
                 onToggle = onToggle,
                 onNewSession = if (canCreate) ({ onNewSession(group.server) }) else null,
                 onConnect = if (displayStatus.phase in listOf("disconnected", "error")) {
@@ -340,15 +348,24 @@ internal fun mergeWorkspaceCatalog(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ProgramIcon(currentPane.pane.program, Modifier.size(20.dp))
             Column(Modifier.weight(1f)) {
-                Text("Current pane · ${currentPane.title}", style = SettingsType.paneTitle,
+                Text("Current pane · ${currentPane.title}", style = SettingsType.paneTitle.forWorkspaceSidebar(sidebar),
                     color = colors.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(server.label, currentPane.session.label, currentTab.label).filter { it.isNotBlank() }.joinToString(" / "),
-                    style = SettingsType.detail, color = colors.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    style = SettingsType.detail.forWorkspaceSidebar(sidebar), color = colors.onPrimaryContainer,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             ChromeSymbol(ChromeIcon.RIGHT, Modifier.size(18.dp), colors.onPrimaryContainer)
         }
     }) else null
 
+    val haptics = LocalHapticFeedback.current
+    val workspaceMenu: @Composable () -> Unit = {
+        RaisedDropdownMenu(menu, { menu = false }) {
+            MenuAction("Servers", ChromeIcon.SERVER) { menu = false; onServers() }
+            MenuAction("Port forwarding", ChromeIcon.FORWARD) { menu = false; onForwards() }
+            MenuAction(PreferencesPage.INDEX.title, ChromeIcon.SETTINGS) { menu = false; onPreferences() }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -361,7 +378,20 @@ internal fun mergeWorkspaceCatalog(
                 val icon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) ChromeIcon.RIGHT else ChromeIcon.LEFT
                 ChromeButton(icon, "Return to terminal") { focus?.reset(); onReturnToTerminal() }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Column(
+                Modifier.weight(1f).then(if (sidebar) {
+                    Modifier.pointerInput(haptics) {
+                        detectTapGestures(onLongPress = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menu = true
+                        })
+                    }
+                        .semantics(mergeDescendants = true) {
+                            onLongClick(label = "Workspace menu") { menu = true; true }
+                        }
+                } else Modifier),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
                 Text(
                     "Workspace",
                     style = SettingsType.title.copy(
@@ -369,18 +399,20 @@ internal fun mergeWorkspaceCatalog(
                         lineHeight = 27.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.25).sp,
-                    ),
+                    ).forWorkspaceSidebar(sidebar),
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     subtitle,
-                    style = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 17.sp, lineBreak = LineBreak.Heading),
+                    style = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 17.sp, lineBreak = LineBreak.Heading)
+                        .forWorkspaceSidebar(sidebar),
                     color = colors.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = if (sidebar) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (sidebar) workspaceMenu()
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -400,13 +432,9 @@ internal fun mergeWorkspaceCatalog(
                         )
                     }
                 }
-                Box {
+                if (!sidebar) Box {
                     ChromeButton(ChromeIcon.MORE, "Workspace menu") { menu = true }
-                    RaisedDropdownMenu(menu, { menu = false }) {
-                        MenuAction("Servers", ChromeIcon.SERVER) { menu = false; onServers() }
-                        MenuAction("Port forwarding", ChromeIcon.FORWARD) { menu = false; onForwards() }
-                        MenuAction(PreferencesPage.INDEX.title, ChromeIcon.SETTINGS) { menu = false; onPreferences() }
-                    }
+                    workspaceMenu()
                 }
             }
         }
@@ -416,6 +444,7 @@ internal fun mergeWorkspaceCatalog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
+            sidebar = sidebar,
         )
         HorizontalDivider(
             Modifier.alpha(dividerAlpha),
@@ -472,13 +501,13 @@ internal fun mergeWorkspaceCatalog(
                         }
                         Text(
                             "No matching sessions, tabs or panes",
-                            style = SettingsType.paneTitle,
+                            style = SettingsType.paneTitle.forWorkspaceSidebar(sidebar),
                             color = colors.onSurface,
                             textAlign = TextAlign.Center,
                         )
                         Text(
                             "Try searching by server, session, tab, program, or directory.",
-                            style = SettingsType.detail,
+                            style = SettingsType.detail.forWorkspaceSidebar(sidebar),
                             color = colors.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
@@ -529,6 +558,7 @@ internal fun mergeWorkspaceCatalog(
                                 }
                             },
                             sidebar = textOutline,
+                            longPressMenus = sidebar,
                             modifier = if (textOutline) sessionAppearance.padding(start = 8.dp, end = 8.dp)
                                 else sessionAppearance.workspaceSessionGutter().padding(top = if (sessionIndex == 0) 8.dp else 4.dp),
                         )
@@ -550,7 +580,8 @@ internal fun mergeWorkspaceCatalog(
                                     ) {
                                         ChromeSymbol(ChromeIcon.ADD, Modifier.size(16.dp), LocalContentColor.current)
                                         Spacer(Modifier.width(6.dp))
-                                        Text("New tab", style = SettingsType.detail.copy(fontWeight = FontWeight.Medium))
+                                        Text("New tab", style = SettingsType.detail.copy(fontWeight = FontWeight.Medium)
+                                            .forWorkspaceSidebar(sidebar))
                                     }
                                 }
                             }
@@ -571,7 +602,7 @@ internal fun mergeWorkspaceCatalog(
                                     Text(
                                         if (source.incomplete) "Panes unavailable" else "No tabs",
                                         Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        style = SettingsType.detail,
+                                        style = SettingsType.detail.forWorkspaceSidebar(sidebar),
                                         color = colors.onSurfaceVariant,
                                     )
                                 }
@@ -613,6 +644,7 @@ internal fun mergeWorkspaceCatalog(
                                     onReorderPanes = { id -> orderParent = WorkspaceOrderParent(id, group.server, target.session.id, tab.id) },
                                     isFirst = isFirstTab,
                                     sidebar = textOutline,
+                                    longPressMenus = sidebar,
                                 )
                             }
                         }
@@ -652,7 +684,6 @@ internal fun mergeWorkspaceCatalog(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun ServerSectionHeader(
     server: ServerProfile,
     connection: ServerStatus,
@@ -661,6 +692,8 @@ internal fun mergeWorkspaceCatalog(
     sessionCount: Int,
     activity: String,
     activityState: ActivityState,
+    activityProgress: TerminalProgress?,
+    activityPulsing: Boolean,
     onToggle: (() -> Unit)?,
     onNewSession: (() -> Unit)?,
     onConnect: (() -> Unit)?,
@@ -685,19 +718,32 @@ internal fun mergeWorkspaceCatalog(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(server.label, Modifier.weight(1f, fill = false),
-                        style = SettingsType.paneTitle.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        style = SettingsType.paneTitle.copy(fontWeight = FontWeight.SemiBold).forWorkspaceSidebar(flat),
+                        maxLines = if (flat) 1 else 2, overflow = TextOverflow.Ellipsis)
                     if (canBrowse) ServerGlyph(server.icon, Modifier.size(16.dp), colors.onSurfaceVariant)
                 }
-                val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 18.sp)
+                val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 18.sp).forWorkspaceSidebar(flat)
                 val count = if (sessionCount == 1) "1 session" else "$sessionCount sessions"
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val maxLines = if (flat) 1 else Int.MAX_VALUE
+                WorkspaceMetadataRow(flat, spacing = 10.dp) {
                     if (connection.phase != "preview") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         CalmStatusDot(if (connection.connected) workspaceConnectedColor() else colors.onSurfaceVariant, pulsing = false, size = 6.dp)
-                        Text(if (waitingForNetwork) "Waiting for network" else connection.label, style = detail, color = colors.onSurfaceVariant)
+                        Text(if (waitingForNetwork) "Waiting for network" else connection.label,
+                            style = detail, color = colors.onSurfaceVariant, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
                     }
-                    if (sessionCount > 0) Text(count, style = detail, color = colors.onSurfaceVariant)
-                    if (activity.isNotBlank()) Text(activity, style = detail, color = workspaceStatusColor(activityState))
+                    if (sessionCount > 0) Text(count, style = detail, color = colors.onSurfaceVariant,
+                        maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+                    if (activity.isNotBlank()) {
+                        val activityColor = workspaceStatusColor(activityState, activityProgress)
+                        Row(
+                            modifier = if (flat) Modifier.weight(1f, fill = false) else Modifier,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            if (flat) CalmStatusDot(activityColor, pulsing = activityPulsing, size = 6.dp)
+                            Text(activity, style = detail, color = activityColor, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
                 if (!connection.connected && sessionCount == 0 && server.endpoint.isNotBlank()) {
                     Text(server.endpoint, style = detail.copy(fontFamily = MonoUi), color = colors.onSurfaceVariant,
@@ -707,10 +753,14 @@ internal fun mergeWorkspaceCatalog(
         }
         if (onConnect != null) {
             TextButton(onClick = onConnect, modifier = Modifier.padding(end = 6.dp).heightIn(min = 48.dp)
-                .semantics { contentDescription = "Connect to ${server.label}" }) { Text("Connect") }
+                .semantics { contentDescription = "Connect to ${server.label}" }) {
+                Text("Connect", style = LocalTextStyle.current.forWorkspaceSidebar(flat))
+            }
         } else if (onNewSession != null && sessionCount == 0) {
             TextButton(onClick = onNewSession, modifier = Modifier.padding(end = 6.dp)
-                .semantics { contentDescription = "New session on ${server.label}" }) { Text("New session") }
+                .semantics { contentDescription = "New session on ${server.label}" }) {
+                Text("New session", style = LocalTextStyle.current.forWorkspaceSidebar(flat))
+            }
         } else if (onNewSession != null) {
             ChromeButton(ChromeIcon.ADD, "New session on ${server.label}", onClick = onNewSession)
         }
