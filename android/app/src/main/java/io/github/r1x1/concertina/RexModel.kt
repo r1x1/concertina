@@ -19,6 +19,7 @@ internal val TerminalFontSizes=8f..20f
 internal const val TerminalFontSizeStep=1f
 private const val PORTRAIT_FONT_SIZE="font_size_portrait_sp"
 internal const val HIDE_KEYBOARD_AFTER_SENDING = "keyboard_hide_after_sending"
+private const val TERMINAL_VOICE_TYPING = "terminal_voice_typing"
 internal const val KEYBOARD_ENTER_SUBMITS = "keyboard_enter_submits"
 internal const val SEPARATE_SEND_AND_NEWLINE = "keyboard_separate_send_and_newline"
 
@@ -169,6 +170,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var toolbarSystemColors by mutableStateOf(preferences.getBoolean("keyboard_toolbar_system_colors",false))
         private set
     internal fun changeToolbarSystemColors(value: Boolean) {toolbarSystemColors=value;preferences.edit {putBoolean("keyboard_toolbar_system_colors",value)}}
+    internal var terminalVoiceTyping by mutableStateOf(preferences.getBoolean(TERMINAL_VOICE_TYPING, false))
+        private set
+    internal fun changeTerminalVoiceTyping(value: Boolean) {
+        terminalVoiceTyping = value
+        preferences.edit { putBoolean(TERMINAL_VOICE_TYPING, value) }
+    }
     internal var enterSubmits by mutableStateOf(preferences.getBoolean(KEYBOARD_ENTER_SUBMITS,false))
         private set
     internal fun changeEnterSubmits(value: Boolean) {enterSubmits=value;preferences.edit {putBoolean(KEYBOARD_ENTER_SUBMITS,value)}}

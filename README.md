@@ -25,7 +25,7 @@ components and their own release key. [Build instructions](BUILDING.md)
 ## Security defaults
 
 - Use HTTPS, WSS or SSH for remote Rex servers. Native cleartext connections are limited to numeric loopback for local fixtures. Custom Headscale control and browser sign-in use HTTPS.
-- Remote terminal clipboard writes start disabled. Enable them per server in **Preferences → Network**. The terminal asks the keyboard to disable personalized learning and suggestions.
+- Remote terminal clipboard writes start disabled. Enable them per server in **Preferences → Network**. Terminal input requests private keyboard mode and suppresses suggestions by default. To use the keyboard microphone, turn on **Preferences → Keyboard → Terminal voice typing**. This lets your keyboard apply its usual learning settings to terminal input.
 - SSH keys are encrypted individually using Android Keystore. The connection path unlocks the assigned key on demand. Delete a key in **SSH keys** to erase its stored copy.
 - Every new phone port forward requires confirmation. An open TCP listener is reachable by other apps on the phone. Use services with their own authentication and stop the forward when finished.
 - Downloads are limited to 256 MiB and the free space available above a 64 MiB staging reserve. The native stream enforces the byte limit even if a server misstates its size.

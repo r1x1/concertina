@@ -124,6 +124,9 @@ internal enum class PreferencesPage(val title: String) {
                 SettingsToggleRow("Hide keyboard after sending a prompt",checked=model.hideKeyboardAfterSending,
                     onChange=model::changeHideKeyboardAfterSending)
                 SettingsDivider(indented=false)
+                SettingsToggleRow("Terminal voice typing", "Turns off private keyboard mode. Your keyboard may learn from terminal input.",
+                    model.terminalVoiceTyping, onChange = model::changeTerminalVoiceTyping)
+                SettingsDivider(indented=false)
                 SettingsChoiceRow("Open Ctrl shortcuts with") {
                     PreferenceSegments(ControlShortcutGesture.entries,model.shortcutGesture,
                         {if(it==ControlShortcutGesture.HOLD) "Hold" else "Double tap"},

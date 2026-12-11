@@ -361,6 +361,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                                 onNotice = { model.notificationNotice = it },
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
                                 onOpenPane = ::focusPaneTarget,
+                                terminalVoiceTyping = model.terminalVoiceTyping,
                             )
                             OtherOwnerNotice(selected,state.otherOwner && !controlled,ready,client.screenDimensions,{client.takeControl(false)})
                         }

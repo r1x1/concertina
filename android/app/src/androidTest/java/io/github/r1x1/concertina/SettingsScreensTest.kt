@@ -88,6 +88,20 @@ class SettingsScreensTest {
         }
     }
 
+    @Test fun terminalVoiceTypingIsOffByDefaultAndRemembersOptIn() {
+        ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+            PreferencesForTest(model, page = PreferencesPage.KEYBOARD)
+        } }
+        ui.onNode(hasText("Terminal voice typing") and isToggleable())
+            .performScrollTo().assertIsOff().performClick().assertIsOn()
+        ui.runOnIdle {
+            Assert.assertTrue(model.terminalVoiceTyping)
+            val restored = RexModel(app, preferences)
+            store.put("restored", restored)
+            Assert.assertTrue(restored.terminalVoiceTyping)
+        }
+    }
+
     @Test fun keyboardBehaviorWritesThroughTheModel() {
         ui.setContent {ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
             PreferencesForTest(model,page=PreferencesPage.KEYBOARD)

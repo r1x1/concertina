@@ -58,6 +58,7 @@ import kotlin.math.abs
     onNotice: (String)->Unit = {},
     tabs: List<SwipeTab> = emptyList(),
     onOpenPane: ((String) -> Boolean)? = null,
+    terminalVoiceTyping: Boolean = false,
 ) {
     val layout by client.displayLayout.collectAsState()
     val palette = LocalTerminalPalette.current
@@ -222,6 +223,7 @@ import kotlin.math.abs
                             view.onDimensions = client::resize
                             view.keepAwakeMode = awake
                             view.interactive = acceptInput
+                            view.terminalVoiceTyping = terminalVoiceTyping
                             view.controlled = controlled && acceptInput
                             view.imeEnterSubmits = imeEnterSubmits
                             view.imageInputTarget = client::imageInputTarget

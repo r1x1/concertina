@@ -126,6 +126,14 @@ class TerminalView(context: Context) : View(context) {
     }
     /** The on-screen keyboard's Enter submits (CR) instead of inserting a newline (LF). */
     var imeEnterSubmits: Boolean = false
+    internal var terminalVoiceTyping: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (controlled && hasFocus()) {
+                context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+            }
+        }
     var controlled: Boolean = false
         set(value) {
             if (field != value) {
@@ -867,7 +875,9 @@ class TerminalView(context: Context) : View(context) {
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!controlled) return null
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_NONE
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_NONE
+        // Gboard disables its microphone when the editor requests private keyboard mode.
+        if (!terminalVoiceTyping) outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         outAttrs.contentMimeTypes=imageMimeTypes.copyOf()
         val imageTarget=imageInputTarget()
         val pending=composing.takeIf {composingTarget==imageTarget}.orEmpty()

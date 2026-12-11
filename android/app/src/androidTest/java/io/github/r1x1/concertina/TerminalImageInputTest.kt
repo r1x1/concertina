@@ -61,6 +61,36 @@ class TerminalImageInputTest {
             assertEquals(1, sent.count { it == "submit" })
         }
     }
+    @Test fun terminalVoiceTypingOptsOutOfPrivateModeAndCommitsTheFinalTranscriptOnce() {
+        instrumentation.runOnMainSync {
+            val sent = mutableListOf<String>()
+            val view = TerminalView(instrumentation.targetContext).apply { controlled = true; onInput = { sent += it } }
+            val privateMode = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            val before = EditorInfo()
+            view.onCreateInputConnection(before)
+            assertEquals(privateMode, before.imeOptions and privateMode)
+
+            view.terminalVoiceTyping = true
+            val voice = EditorInfo()
+            val input = view.onCreateInputConnection(voice)!!
+            assertEquals(before.imeOptions xor privateMode, voice.imeOptions)
+            assertEquals(before.inputType, voice.inputType)
+            input.setComposingText("list", 1)
+            input.setComposingText("list files", 1)
+            assertTrue(sent.isEmpty())
+            input.commitText("list files", 1)
+            input.finishComposingText()
+            assertEquals(listOf("list files"), sent)
+
+            view.terminalVoiceTyping = false
+            val after = EditorInfo()
+            view.onCreateInputConnection(after)
+            assertEquals(before.imeOptions, after.imeOptions)
+            assertFalse(input.commitText("late transcript", 1))
+            assertEquals(listOf("list files"), sent)
+        }
+    }
+
     @Test fun ordinaryTextInputAcceptsSuggestionsAndDictationWithoutDuplicateCommits() {
         instrumentation.runOnMainSync {
             val sent=mutableListOf<String>()
