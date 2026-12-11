@@ -163,6 +163,17 @@ class WorkspaceSidebarTest {
         assertEquals(21.sp, layout("Workspace").layoutInput.style.fontSize)
         assertEquals(14.sp, layout("Search workspace").layoutInput.style.fontSize)
 
+        val paneRow = ui.onNode(hasText(pane.label) and hasClickAction()).getUnclippedBoundsInRoot()
+        val paneTitle = ui.onNodeWithText(pane.label, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val cwd = ui.onNodeWithText(directory, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val paneStatus = "Working · 42%"
+        val statusBounds = ui.onNodeWithText(paneStatus, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(paneTitle.left, cwd.left)
+        assertEquals((cwd.top + cwd.bottom).value, (statusBounds.top + statusBounds.bottom).value, 1f)
+        assertTrue(cwd.right < statusBounds.left)
+        assertEquals((paneRow.right - 4.dp).value, statusBounds.right.value, 1f)
+        assertFalse(layout(paneStatus).isLineEllipsized(0))
+
         val serverRow = ui.onNode(hasText(server.label) and hasClickAction())
         val serverBounds = serverRow.getUnclippedBoundsInRoot()
         val activity = ui.onNodeWithText("Working", useUnmergedTree = true).getUnclippedBoundsInRoot()

@@ -98,29 +98,35 @@ internal fun TextStyle.forWorkspaceSidebar(sidebar: Boolean = true): TextStyle =
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (statusText.isNotBlank() || placementText.isNotBlank() || status.unread > 0) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (directory.isNotBlank() || statusText.isNotBlank() || placementText.isNotBlank() || status.unread > 0) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (directory.isNotBlank()) {
+                            Text(
+                                directory,
+                                Modifier.weight(1f),
+                                style = detail.copy(fontFamily = MonoUi),
+                                color = muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                            )
+                        } else Spacer(Modifier.weight(1f))
+                        if (placementText.isNotBlank()) Text(placementText, style = detail, color = muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (status.unread > 0) Text("${status.unread} unread", style = detail, color = colors.error,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (statusText.isNotBlank()) Row(
-                            Modifier.weight(1f, fill = false),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             CalmStatusDot(statusColor, pulsing = status.busy && status.progress == null, size = 6.dp)
                             Text(statusText, style = detail, color = statusColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (placementText.isNotBlank()) Text(placementText, style = detail, color = muted,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (status.unread > 0) Text("${status.unread} unread", style = detail, color = colors.error,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (directory.isNotBlank()) Text(
-                    directory,
-                    style = detail.copy(fontFamily = MonoUi),
-                    color = muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
-                )
             }
         }
         actions?.invoke()
