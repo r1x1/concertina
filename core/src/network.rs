@@ -4,6 +4,7 @@ use std::{ffi::{CString,CStr,c_char,c_int,c_void}, sync::{OnceLock,atomic::{Atom
 static BUILT_IN: AtomicBool=AtomicBool::new(false);
 pub static CONNECTION_KEY: OnceLock<fn(&str) -> Result<String>> = OnceLock::new();
 unsafe extern "C" {
+    pub fn rexnet_set_prompt_callback(callback: extern "C" fn());
     fn rexnet_command(request: *const c_char) -> *mut c_char;
     fn rexnet_dial(endpoint: *const c_char, key: *const c_char, milliseconds: c_int, error: *mut *mut c_char) -> c_int;
     fn rexnet_probe_dial(endpoint: *const c_char, options: *const c_char, milliseconds: c_int, error: *mut *mut c_char) -> c_int;
@@ -36,12 +37,12 @@ pub async fn connect(endpoint: String, timeout: std::time::Duration, probe_optio
             let options=CString::new(options)?;
             unsafe {rexnet_probe_dial(endpoint.as_ptr(),options.as_ptr(),timeout,&mut error)}
         } else {
-            let url=endpoint.to_str()?;
-            let key=if url.starts_with("ssh://") {
-                CONNECTION_KEY.get().context("SSH key provider is unavailable")?(url)?
-            } else { String::new() };
-            let key=CString::new(key)?;
-            unsafe {rexnet_dial(endpoint.as_ptr(),key.as_ptr(),timeout,&mut error)}
+            let descriptor=unsafe {rexnet_dial(endpoint.as_ptr(),std::ptr::null(),timeout,&mut error)};
+            if descriptor == -2 {
+                let key=CONNECTION_KEY.get().context("SSH key provider is unavailable")?(endpoint.to_str()?)?;
+                let key=CString::new(key)?;
+                unsafe {rexnet_dial(endpoint.as_ptr(),key.as_ptr(),timeout,&mut error)}
+            } else {descriptor}
         };
         if descriptor<0 {
             let message=if error.is_null() {"Connection failed".into()} else {

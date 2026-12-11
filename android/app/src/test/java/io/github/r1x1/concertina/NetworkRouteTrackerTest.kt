@@ -26,3 +26,17 @@ class NetworkRouteTrackerTest {
         assertTrue(connectionMessage("reconnecting",true)!!.contains("input paused"))
     }
 }
+
+class EndpointSettingsTest {
+    @Test fun changesAffectOnlyTheBoundRouteOrSshHost() {
+        val a="ssh://one@[::1]:2222"
+        val b="ssh://two@example.org"
+        val initial=org.json.JSONObject().put("routes",org.json.JSONObject().put(b,"builtin"))
+        val updated=org.json.JSONObject(initial.toString()).put("hostname","new-phone")
+        assertEquals(endpointSettings(initial,a), endpointSettings(updated,a))
+        assertNotEquals(endpointSettings(initial,b), endpointSettings(updated,b))
+        val trust=org.json.JSONObject(initial.toString()).put("trusted",org.json.JSONObject().put("[::1]:2222","new"))
+        assertNotEquals(endpointSettings(initial,a), endpointSettings(trust,a))
+        assertEquals(endpointSettings(initial,b), endpointSettings(trust,b))
+    }
+}

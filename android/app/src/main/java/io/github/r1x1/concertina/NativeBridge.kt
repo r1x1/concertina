@@ -2,6 +2,7 @@ package io.github.r1x1.concertina
 
 object NativeBridge {
     init { System.loadLibrary("concertina_android") }
+    @JvmStatic fun networkPromptsChanged() = NetworkSettings.promptsChanged()
     @JvmStatic fun connectionKey(endpoint: String): String = NetworkSettings.connectionKey(endpoint)
     @JvmStatic external fun create(): Long
     @JvmStatic external fun command(handle: Long, request: String): String
@@ -15,6 +16,7 @@ object NativeBridge {
     @JvmStatic external fun downloadPoll(handle: Long): String
     @JvmStatic external fun downloadDestroy(handle: Long)
     @JvmStatic external fun forwardCreate(request: String): Long
+    @JvmStatic external fun forwardAwait(handle: Long,after: Long): String
     @JvmStatic external fun forwardPoll(handle: Long): String
     @JvmStatic external fun forwardDestroy(handle: Long)
     @JvmStatic external fun networkCommand(request: String): String

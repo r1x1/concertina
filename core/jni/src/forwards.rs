@@ -4,14 +4,30 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, Condvar, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
 };
 use tokio::sync::oneshot;
+struct Status {
+    value: Mutex<Value>,
+    ready: Condvar,
+}
+impl Status {
+    fn set(&self, mut next: Value) {
+        let mut value=self.value.lock().unwrap();
+        let revision=value["revision"].as_u64().unwrap_or(0);
+        next["revision"]=json!(revision);
+        if *value!=next {
+            next["revision"]=json!(revision+1);
+            *value=next;
+            self.ready.notify_all();
+        }
+    }
+}
 struct Job {
-    state: Arc<Mutex<Value>>,
+    state: Arc<Status>,
     cancel: oneshot::Sender<()>,
 }
 static JOBS: OnceLock<Mutex<HashMap<u64, Job>>> = OnceLock::new();
@@ -47,7 +63,7 @@ pub fn create(value: Value) -> Result<u64> {
         "Forward address is too long"
     );
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let state = Arc::new(Mutex::new(json!({"phase":"connecting"})));
+    let state = Arc::new(Status {value:Mutex::new(json!({"phase":"connecting","revision":1})),ready:Condvar::new()});
     let shared = state.clone();
     let (cancel, rx) = oneshot::channel();
     let mut registry = jobs()
@@ -66,39 +82,38 @@ pub fn create(value: Value) -> Result<u64> {
                         .enable_all()
                         .build()?
                         .block_on(forward::run(request, rx, |value| {
-                            if let Ok(mut state) = shared.lock() {
-                                *state = value;
-                            }
+                            shared.set(value);
                         }))
                 }));
             let error: Option<String> = match result {
                 Ok(Ok(())) => None,
                 Ok(Err(e)) => {
                         let busy=e.chain().any(|cause|cause.downcast_ref::<std::io::Error>().is_some_and(|io|matches!(io.kind(),std::io::ErrorKind::AddrInUse|std::io::ErrorKind::PermissionDenied)));
-                        if let Ok(mut state)=shared.lock() {*state=json!({"phase":"failed","error":e.to_string(),"port_unavailable":busy});}
+                        shared.set(json!({"phase":"failed","error":e.to_string(),"port_unavailable":busy}));
                         return;
                     },
                 Err(_) => Some("Forward worker failed".into()),
             };
-            if let Some(error) = error && let Ok(mut state) = shared.lock() {
-                *state = json!({"phase":"failed","error":error});
+            if let Some(error) = error {
+                shared.set(json!({"phase":"failed","error":error}));
             }
         })?;
     registry.insert(id, Job { state, cancel });
     Ok(id)
 }
 pub fn poll(id: u64) -> Value {
-    jobs()
-        .lock()
-        .ok()
-        .and_then(|jobs| {
-            jobs.get(&id)
-                .and_then(|job| job.state.lock().ok().map(|v| v.clone()))
-        })
-        .unwrap_or_else(|| json!({"phase":"failed","error":"Forward is closed"}))
+    wait(id,0)
+}
+pub fn wait(id:u64,after:u64)->Value {
+    let state=jobs().lock().unwrap().get(&id).map(|job|job.state.clone());
+    let Some(state)=state else {return json!({"phase":"failed","error":"Forward is closed"})};
+    let value=state.value.lock().unwrap();
+    let value=state.ready.wait_while(value, |v| v["revision"].as_u64()==Some(after) && v["phase"]!="failed").unwrap();
+    value.clone()
 }
 pub fn destroy(id: u64) {
     if let Ok(mut jobs) = jobs().lock() && let Some(job) = jobs.remove(&id) {
+        job.state.set(json!({"phase":"failed","error":"Forward is closed"}));
         let _ = job.cancel.send(());
     }
 }

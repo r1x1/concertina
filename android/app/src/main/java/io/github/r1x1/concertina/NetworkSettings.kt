@@ -31,6 +31,20 @@ internal object NetworkSettings {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val mutex=Mutex()
     val status=MutableStateFlow(JSONObject())
+    val prompts=MutableStateFlow(JSONObject())
+    private val promptChanges=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private val applied=MutableStateFlow<JSONObject?>(null)
+    fun promptsChanged() { promptChanges.trySend(Unit) }
+    suspend fun observeConnectionChanges(onChange: ((String)->Boolean)->Unit) {
+        var previous=applied.value
+        applied.collect { next->
+            val old=previous
+            previous=next
+            if(old!=null && next!=null && old!==next) onChange { endpoint->
+                endpointSettings(old,endpoint)!=endpointSettings(next,endpoint)
+            }
+        }
+    }
     val revision=MutableStateFlow(0L)
     val sshKeys=MutableStateFlow<List<SshKeyInfo>>(emptyList())
     private val serverChecks=Dispatchers.IO.limitedParallelism(2)
@@ -112,6 +126,9 @@ internal object NetworkSettings {
         interfaces()
         configure()
         scope.launch {
+            for(signal in promptChanges) mutex.withLock { prompts.value=command("prompts") }
+        }
+        scope.launch {
             status.subscriptionCount.map {it>0}.distinctUntilChanged().collectLatest {observed->
                 if(observed) while(isActive) {
                     runCatching {refreshStatus()}
@@ -143,9 +160,9 @@ internal object NetworkSettings {
     private fun configure(): String? {
         val config=JSONObject().put("built_in",builtIn).put("control_url",controlUrl).put("hostname",hostname).put("directory",context.filesDir.resolve("tailscale").absolutePath)
             .put("built_in_suspended",preferences.getBoolean("tailscale_suspended",false)).put("built_in_enabled",tailscaleEnabled).put("routes",JSONObject(preferences.getString("routes","{}")!!))
-            .put("trusted",JSONObject(preferences.getString("trusted","{}")!!))
+            .put("trusted",JSONObject(preferences.getString("trusted","{}")!!)).put("bindings",JSONObject(sshKeyBindings.value))
         val error=command("configure",JSONObject().put("config",config)).optString("error").takeIf {it.isNotEmpty()}
-        if(error==null) revision.value=revision.value+1
+        if(error==null) {applied.value=config;revision.value=revision.value+1}
         return error
     }
     suspend fun save(enabled: Boolean,url: String): String? = withContext(Dispatchers.IO) {mutex.withLock {
@@ -247,6 +264,28 @@ internal object NetworkSettings {
         preferences.edit().apply { if(endpoint !in remaining) remove("clipboard:$endpoint") }.putString("trusted",trusted.toString()).putString("routes",routes.toString()).commit();configure()
     }}}
     suspend fun login(): String? = withContext(Dispatchers.IO) {command("login").optString("error").takeIf {it.isNotEmpty()}}
+}
+
+internal fun endpointSettings(config: JSONObject,endpoint: String): List<Any> {
+    val uri=runCatching { java.net.URI(endpoint) }.getOrNull()
+    val key=if(uri?.path=="/") endpoint.removeSuffix("/") else endpoint
+    val builtIn=when(config.optJSONObject("routes")?.optString(key)) {
+        "builtin"->true
+        "phone"->false
+        else->config.optBoolean("built_in")
+    }
+    return buildList {
+        add(builtIn)
+        if(builtIn) {
+            add(config.optBoolean("built_in_suspended"));add(config.optBoolean("built_in_enabled"))
+            add(config.optString("control_url"));add(config.optString("hostname"))
+        }
+        if(uri?.scheme=="ssh") {
+            val host=uri.host.orEmpty().lowercase()
+            add(config.optJSONObject("trusted")?.optString("$host:${if(uri.port<0) 22 else uri.port}").orEmpty())
+            add(config.optJSONObject("bindings")?.optString(key).orEmpty())
+        }
+    }
 }
 
 /** Validation for the built-in Tailscale device name: one DNS label, as Tailscale machine names are. */

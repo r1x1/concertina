@@ -157,6 +157,27 @@ func TestSSHTrustAuthenticationAndStream(t *testing.T) {
 			if _, err = io.ReadFull(conn, buffer); err != nil || string(buffer) != "hello" {
 				t.Fatalf("stream: %q %v", buffer, err)
 			}
+			config.Routes = map[string]string{"ssh://other@elsewhere": "phone"}
+			reset(t, config)
+			warm, err := dialWithKey(ctx, endpoint, nil)
+			if err != nil {
+				t.Fatalf("unrelated route forced reauthentication: %v", err)
+			}
+			warm.Close()
+			state.Lock()
+			cached := state.clients[endpoint]
+			state.Unlock()
+			cached.discovery.Lock()
+			if cached.path != "/tmp/rex test.sock" {
+				t.Fatal("discovered socket was not cached")
+			}
+			cached.path = "/stale.sock"
+			cached.discovery.Unlock()
+			warm, err = dialWithKey(ctx, endpoint, nil)
+			if err != nil {
+				t.Fatalf("could not rediscover rotated socket: %v", err)
+			}
+			warm.Close()
 			config.Trusted[hostIdentity(u)] = "SHA256:old"
 			reset(t, config)
 			if _, err = dial(ctx, endpoint, ""); err == nil {

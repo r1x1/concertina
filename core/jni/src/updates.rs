@@ -25,14 +25,14 @@ impl Updates {
         let Ok(state) = self.state.lock() else {
             return -1;
         };
-        let Ok((state, _)) =
-            self.ready
-                .wait_timeout_while(state, std::time::Duration::from_millis(ms), |s| {
-                    !s.1 && s.0 <= after
-                })
-        else {
-            return -1;
+        let pending = |s: &mut (u64,bool)| !s.1 && s.0 <= after;
+        let result = if ms == 0 {
+            self.ready.wait_while(state, pending)
+        } else {
+            self.ready.wait_timeout_while(state, std::time::Duration::from_millis(ms), pending)
+                .map(|(s,_)| s).map_err(|e| std::sync::PoisonError::new(e.into_inner().0))
         };
+        let Ok(state) = result else { return -1 };
         if state.1 { -1 } else { state.0 as i64 }
     }
 }
@@ -447,7 +447,7 @@ mod wire_tests {
     fn a_closed_notifier_wakes_a_blocked_reader() {
         let updates = Arc::new(Updates::default());
         let reader = updates.clone();
-        let thread = std::thread::spawn(move || reader.wait(0, 1000));
+        let thread = std::thread::spawn(move || reader.wait(0, 0));
         updates.close();
         assert_eq!(thread.join().unwrap(), -1);
     }

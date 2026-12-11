@@ -52,8 +52,10 @@ class PortForwardService: Service() {
             val handle=NativeBridge.forwardCreate(request.toString())
             check(handle!=0L) {"Could not start forward"}
             val job=scope.launch {
+                var revision=0L
                 while(isActive) {
-                    val state=withContext(Dispatchers.IO) {JSONObject(NativeBridge.forwardPoll(handle))}
+                    val state=withContext(Dispatchers.IO) {JSONObject(NativeBridge.forwardAwait(handle,revision))}
+                    revision=state.optLong("revision")
                     val current=PortForwards.items.firstOrNull {it.id==id} ?: break
                     if(current.generation!=item.generation) break
                     val next=current.copy(phase=state.optString("phase","failed"),address=state.optString("address"),error=state.optString("error"))
@@ -69,7 +71,6 @@ class PortForwardService: Service() {
                         else ongoing()
                         break
                     }
-                    delay(250)
                 }
             }
             workers[id]=Worker(handle,job,item.generation)

@@ -49,11 +49,15 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
                 app.getSystemService(android.os.PowerManager::class.java).isInteractive,app.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked)
             ActivityFocusPolicy.acknowledge(profile,state.activity,watched,active::isActivitySeen).takeIf {it.isNotEmpty()}?.let(active::markActivitySeen)
         }
+        if(publishesAlerts) BackgroundAlerts.workspaceFeeds.value=if(foreground) servers.mapNotNull {server->
+            connections[server.id]?.alertFeed()?.takeIf {it.endpoint==server.endpoint}?.let {server.id to it}
+        }.toMap() else emptyMap()
         activitySources=servers.mapNotNull {server->connections[server.id]?.state?.value?.let {state->
             if(state.phase in listOf("disconnected","preview")) null else ActivitySource(server,state.connected,state.activityLoading,
                 if(state.connected) state.activityError else "Connection interrupted",state.activityPartial,state.activity,state.activity.filter {connections[server.id]?.isActivitySeen(it)==true}.map {it.key}.toSet())
         }}
     }
+    private val publishesAlerts=preferenceName=="rex"
     private val preferences=application.getSharedPreferences(preferenceName,0)
     internal val workspaceOutline = SavedWorkspaceOutline(preferences)
     internal var newPaneDirection by mutableStateOf(PaneSplit.preferred(preferences))
@@ -268,7 +272,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal val activeConnectionRequested: Boolean get() = connectionRequested(activeServerId)
     val connectedCount: Int get()=serverStatuses.values.count {it.connected}
 
-    init {viewModelScope.launch {NetworkSettings.revision.drop(1).collect {connections.filterKeys {it in desired}.values.forEach {it.retryNow()}}};preferences.registerOnSharedPreferenceChangeListener(alertsListener);desired.toList().forEach {id->connectServer(id,select=false)}}
+    init {viewModelScope.launch {NetworkSettings.observeConnectionChanges {changed->connections.filterKeys {it in desired}.values.filter {changed(it.savedEndpoint)}.forEach {it.retryNow()}}};preferences.registerOnSharedPreferenceChangeListener(alertsListener);desired.toList().forEach {id->connectServer(id,select=false)}}
 
     private fun connection(profile: ServerProfile): RexConnection = connections.getOrPut(profile.id) {
         RexConnection(getApplication(),viewModelScope,profile.endpoint,preferences).also {client->
@@ -565,5 +569,5 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     fun changeAppearance(value: Appearance) {appearance=value;preferences.edit {putString("appearance",value.name)}}
     fun pause() {foreground=false;updateActivity();networkJob?.cancel();networkMonitor.stop();connections.values.forEach {it.pause()}}
     fun resume() {foreground=true;networkMonitor.start();connections.values.forEach {it.resume()};tryOpenAlert();BackgroundAlerts.reconcile(getApplication())}
-    override fun onCleared() {images.close();preferences.unregisterOnSharedPreferenceChangeListener(alertsListener);networkJob?.cancel();networkMonitor.stop();observers.values.forEach {it.cancel()};connections.values.forEach {it.close()}}
+    override fun onCleared() {if(publishesAlerts) BackgroundAlerts.workspaceFeeds.value=emptyMap();images.close();preferences.unregisterOnSharedPreferenceChangeListener(alertsListener);networkJob?.cancel();networkMonitor.stop();observers.values.forEach {it.cancel()};connections.values.forEach {it.close()}}
 }

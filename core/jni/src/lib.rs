@@ -125,7 +125,7 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_awaitUpdate(
 ) -> jlong {
     std::panic::catch_unwind(|| {
         let notifier=sessions().lock().ok().and_then(|s|s.get(&(handle as u64)).map(|s|s.updates.clone()));
-        notifier.map_or(-1,|n|n.wait(after.max(0) as u64,timeout_ms.clamp(1,1000) as u64))
+        notifier.map_or(-1,|n|n.wait(after.max(0) as u64,timeout_ms.clamp(0,1000) as u64))
     }).unwrap_or(-1)
 }
 #[unsafe(no_mangle)]
@@ -196,12 +196,27 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_forwardPoll(m
     string(&mut env,value.to_string())
 }
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_forwardAwait(mut env: JNIEnv,_class:JClass,id:jlong,after:jlong)->jstring {
+    let value=std::panic::catch_unwind(||forwards::wait(id as u64,after as u64)).unwrap_or_else(|_|serde_json::json!({"phase":"failed"}));
+    string(&mut env,value.to_string())
+}
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_forwardDestroy(_env: JNIEnv, _class: JClass, id: jlong) {
     let _=std::panic::catch_unwind(||forwards::destroy(id as u64));
 }
 
 #[cfg(target_os = "android")]
 static KEY_BRIDGE: OnceLock<(jni::JavaVM, jni::objects::GlobalRef)> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+extern "C" fn prompts_changed() {
+    if let Some((vm,bridge))=KEY_BRIDGE.get() && let Ok(mut env)=vm.attach_current_thread() {
+        let class: &JClass=bridge.as_obj().into();
+        if env.call_static_method(class,"networkPromptsChanged","()V",&[]).is_err() {
+            let _=env.exception_clear();
+        }
+    }
+}
 
 #[cfg(target_os = "android")]
 fn connection_key(endpoint: &str) -> anyhow::Result<String> {
@@ -226,6 +241,7 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_networkComman
         {
             if KEY_BRIDGE.get().is_none() {
                 let _ = KEY_BRIDGE.set((env.get_java_vm()?, env.new_global_ref(&_class)?));
+                unsafe { concertina_core::network::rexnet_set_prompt_callback(prompts_changed); }
             }
             let _ = concertina_core::network::CONNECTION_KEY.set(connection_key);
             return concertina_core::network::command(&request);

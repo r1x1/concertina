@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt, stream::FuturesUnordered};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::{
@@ -179,25 +179,49 @@ async fn serve(
     block: &str,
 ) -> Result<()> {
     let mut connections = JoinSet::new();
-    let mut heartbeat = tokio::time::interval(Duration::from_secs(10));
+    let mut tickets = FuturesUnordered::new();
+    let mut verified = tokio::time::Instant::now();
     loop {
+        let active = !tickets.is_empty() || !connections.is_empty();
+        let interval = Duration::from_secs(if active {10} else {60});
+        let changed = control.events.drain(..).any(|message| ownership_event(&message, &request.session));
+        if changed || verified.elapsed() >= interval {
+            verify_owner(control, &request.session, block).await?;
+            verified = tokio::time::Instant::now();
+            continue;
+        }
         tokio::select! {
-            accepted = listener.accept(), if connections.len() < 32 => {
+            accepted = listener.accept(), if tickets.len()<8 && tickets.len()+connections.len()<32 => {
                 let (socket, _) = accepted?;
-                let reference = connection_ref()?;
-                let ticket = control.call("data.connect", json!({"session_id":request.session,"block_id":block,
-                    "data_ref_id":reference,"subprotocol":BYTES})).await?;
+                if verified.elapsed() >= Duration::from_secs(10) {
+                    verify_owner(control, &request.session, block).await?;
+                    verified = tokio::time::Instant::now();
+                }
+                let pending = control.start_call("data.connect", json!({"session_id":request.session,"block_id":block,
+                    "data_ref_id":connection_ref()?,"subprotocol":BYTES})).await?;
+                tickets.push(async move {(socket,pending.receive().await)});
+            }
+            Some((socket,result)) = tickets.next(), if !tickets.is_empty() => {
+                let ticket = result?;
                 let endpoint = request.endpoint.clone();
                 connections.spawn(async move { let _ = relay(endpoint, ticket, socket).await; });
             }
             _ = connections.join_next(), if !connections.is_empty() => (),
-            message = control.next_message() => { message?; },
-            _ = heartbeat.tick() => {
-                let info = control.call("com.superlogical.tunnel.info", json!({"session_id":request.session,"block_id":block,"args":{}})).await?;
-                ensure!(info["last_owner"].as_str() == control.client_id(), "Tunnel ownership changed");
-            }
+            message = control.pump() => message?,
+            _ = tokio::time::sleep_until(verified + interval) => (),
         }
     }
+}
+fn ownership_event(message: &Value, session: &str) -> bool {
+    let event = &message["payload"];
+    event["payload"]["session_id"] == session &&
+        (event["type"] == "session_destroyed" ||
+        matches!(event["payload"]["event"]["type"].as_str(),Some("block_owner_changed" | "block_closed")))
+}
+async fn verify_owner(control: &mut Control, session: &str, block: &str) -> Result<()> {
+    let info = control.call("com.superlogical.tunnel.info",json!({"session_id":session,"block_id":block,"args":{}})).await?;
+    ensure!(control.client_id().is_some() && info["last_owner"].as_str()==control.client_id(),"Tunnel ownership changed");
+    Ok(())
 }
 fn connection_ref() -> Result<String> {
     let mut bytes = [0u8; 16];

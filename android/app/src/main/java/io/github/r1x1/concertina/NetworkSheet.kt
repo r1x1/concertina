@@ -227,7 +227,7 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun NetworkPrompts() {
-    val prompts by remember {NetworkSettings.status.map {sshPrompts(it)}}
+    val prompts by remember {NetworkSettings.prompts.map {sshPrompts(it)}}
         .collectAsStateWithLifecycle(SshPrompts(null,emptyMap()))
     val scope=rememberCoroutineScope();val context=LocalContext.current
     val signature=prompts.host

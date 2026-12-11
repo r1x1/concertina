@@ -3,6 +3,8 @@ package main
 
 /*
 #include <stdlib.h>
+typedef void (*prompt_callback)(void);
+static inline void notify_prompt(prompt_callback callback) { callback(); }
 */
 import "C"
 
@@ -16,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -41,6 +44,7 @@ type configuration struct {
 	ControlURL string            `json:"control_url"`
 	Hostname   string            `json:"hostname"`
 	Directory  string            `json:"directory"`
+	Bindings   map[string]string `json:"bindings"`
 	Trusted    map[string]string `json:"trusted"`
 }
 
@@ -101,8 +105,17 @@ func dismissHostPrompt(host, fingerprint string, id uint64) error {
 		return errors.New("the SSH host fingerprint changed; review the current fingerprint")
 	}
 	delete(state.prompts, host)
+	promptsChanged()
 	return nil
 }
+
+type cachedSSH struct {
+	*ssh.Client
+	discovery sync.Mutex
+	path      string
+}
+
+var needSSHKey = errors.New("SSH authentication key lookup required")
 
 var state = struct {
 	sync.Mutex
@@ -110,10 +123,11 @@ var state = struct {
 	interfaces []interfaceInfo
 	prompts    map[string]hostPrompt
 	banners    map[string]string
-	clients    map[string]*ssh.Client
-	generation uint64
-	promptID   uint64
-}{prompts: map[string]hostPrompt{}, banners: map[string]string{}, clients: map[string]*ssh.Client{}}
+	clients    map[string]*cachedSSH
+	notify     C.prompt_callback
+
+	promptID uint64
+}{prompts: map[string]hostPrompt{}, banners: map[string]string{}, clients: map[string]*cachedSSH{}}
 var tail = struct {
 	sync.Mutex
 	server *tsnet.Server
@@ -153,6 +167,33 @@ func (entry interfaceInfo) netmonInterface() netmon.Interface {
 
 var configureMutex sync.Mutex
 
+func tailChanged(a, b configuration) bool {
+	return a.tailscaleEnabled() != b.tailscaleEnabled() || a.Hostname != b.Hostname || a.ControlURL != b.ControlURL || a.Directory != b.Directory
+}
+
+func (a configuration) changesEndpoint(b configuration, endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return true
+	}
+	return a.builtInFor(endpoint) != b.builtInFor(endpoint) || (b.builtInFor(endpoint) && tailChanged(a, b)) ||
+		a.Trusted[hostIdentity(u)] != b.Trusted[hostIdentity(u)] || a.Bindings[endpoint] != b.Bindings[endpoint]
+}
+
+// Called under state.Lock. The Java callback only schedules a local status read.
+func promptsChanged() {
+	if state.notify != nil {
+		C.notify_prompt(state.notify)
+	}
+}
+
+//export rexnet_set_prompt_callback
+func rexnet_set_prompt_callback(callback C.prompt_callback) {
+	state.Lock()
+	state.notify = callback
+	state.Unlock()
+}
+
 func configure(next configuration) error {
 	configureMutex.Lock()
 	defer configureMutex.Unlock()
@@ -176,17 +217,34 @@ func configure(next configuration) error {
 	}
 	state.Lock()
 	previous := state.config
+	next.Trusted = maps.Clone(next.Trusted)
+	next.Routes = maps.Clone(next.Routes)
+	next.Bindings = maps.Clone(next.Bindings)
 	state.config = next
-	state.generation++
-	clients := state.clients
-	state.clients = map[string]*ssh.Client{}
-	state.prompts = map[string]hostPrompt{}
-	state.banners = map[string]string{}
+
+	var clients []*cachedSSH
+	for endpoint, client := range state.clients {
+		if previous.changesEndpoint(next, endpoint) {
+			clients = append(clients, client)
+			delete(state.clients, endpoint)
+		}
+	}
+	for host := range state.prompts {
+		if previous.Trusted[host] != next.Trusted[host] {
+			delete(state.prompts, host)
+		}
+	}
+	for endpoint := range state.banners {
+		if previous.changesEndpoint(next, endpoint) {
+			delete(state.banners, endpoint)
+		}
+	}
+	promptsChanged()
 	state.Unlock()
 	for _, client := range clients {
 		client.Close()
 	}
-	if previous.tailscaleEnabled() != next.tailscaleEnabled() || previous.ControlURL != next.ControlURL || previous.Hostname != next.Hostname || previous.Directory != next.Directory {
+	if tailChanged(previous, next) {
 		tail.Lock()
 		old := tail.server
 		tail.server = nil
@@ -326,14 +384,17 @@ func hostIdentity(u *url.URL) string {
 	}
 	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
-func sshClient(ctx context.Context, u *url.URL, key string) (*ssh.Client, error) {
+func sshClient(ctx context.Context, u *url.URL, key *string) (*cachedSSH, error) {
 	endpoint := u.String()
 	state.Lock()
 	cached := state.clients[endpoint]
-	generation := state.generation
+	config := state.config
 	state.Unlock()
 	if cached != nil {
 		return cached, nil
+	}
+	if key == nil {
+		return nil, needSSHKey
 	}
 	identity := hostIdentity(u)
 	hostKey := func(_ string, _ net.Addr, key ssh.PublicKey) error {
@@ -342,7 +403,10 @@ func sshClient(ctx context.Context, u *url.URL, key string) (*ssh.Client, error)
 		defer state.Unlock()
 		trusted := state.config.Trusted[identity]
 		if trusted == fingerprint {
-			delete(state.prompts, identity)
+			if _, ok := state.prompts[identity]; ok {
+				delete(state.prompts, identity)
+				promptsChanged()
+			}
 			return nil
 		}
 		prompt := state.prompts[identity]
@@ -351,22 +415,24 @@ func sshClient(ctx context.Context, u *url.URL, key string) (*ssh.Client, error)
 			prompt.ID = state.promptID
 		}
 		state.prompts[identity] = hostPrompt{ID: prompt.ID, Host: identity, Fingerprint: fingerprint, Previous: trusted, Type: key.Type()}
+		promptsChanged()
 		return errors.New("review the SSH host fingerprint in Concertina")
 	}
 	banner := func(message string) error {
 		state.Lock()
 		state.banners[endpoint] = message
+		promptsChanged()
 		state.Unlock()
 		return nil
 	}
-	client, err := openSSH(ctx, u, key, hostKey, banner, func(ctx context.Context, address string) (net.Conn, error) {
+	client, err := openSSH(ctx, u, *key, hostKey, banner, func(ctx context.Context, address string) (net.Conn, error) {
 		return networkDial(ctx, endpoint, address)
 	})
 	if err != nil {
 		return nil, err
 	}
 	state.Lock()
-	if generation != state.generation {
+	if config.changesEndpoint(state.config, endpoint) {
 		state.Unlock()
 		client.Close()
 		return nil, errors.New("SSH settings changed")
@@ -376,10 +442,22 @@ func sshClient(ctx context.Context, u *url.URL, key string) (*ssh.Client, error)
 		client.Close()
 		return existing, nil
 	}
-	state.clients[endpoint] = client
-	delete(state.banners, endpoint)
+	cached = &cachedSSH{Client: client}
+	state.clients[endpoint] = cached
+	if _, ok := state.banners[endpoint]; ok {
+		delete(state.banners, endpoint)
+		promptsChanged()
+	}
 	state.Unlock()
-	return client, nil
+	go func() {
+		client.Wait()
+		state.Lock()
+		if state.clients[endpoint] == cached {
+			delete(state.clients, endpoint)
+		}
+		state.Unlock()
+	}()
+	return cached, nil
 }
 func openSSH(ctx context.Context, u *url.URL, key string, hostKey ssh.HostKeyCallback, banner ssh.BannerCallback,
 	dial func(context.Context, string) (net.Conn, error)) (*ssh.Client, error) {
@@ -484,7 +562,24 @@ func rexSocket(ctx context.Context, client *ssh.Client, u *url.URL, probe bool) 
 	}
 	return remote.Path, nil
 }
+func (c *cachedSSH) socket(ctx context.Context, u *url.URL, stale string) (string, error) {
+	if u.Path != "" && u.Path != "/" {
+		return u.Path, nil
+	}
+	c.discovery.Lock()
+	defer c.discovery.Unlock()
+	if c.path != "" && c.path != stale {
+		return c.path, nil
+	}
+	path, err := rexSocket(ctx, c.Client, u, false)
+	c.path = path
+	return path, err
+}
+
 func dial(ctx context.Context, endpoint, key string) (net.Conn, error) {
+	return dialWithKey(ctx, endpoint, &key)
+}
+func dialWithKey(ctx context.Context, endpoint string, key *string) (net.Conn, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil {
 		return nil, err
@@ -494,12 +589,19 @@ func dial(ctx context.Context, endpoint, key string) (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		path, err := rexSocket(ctx, client, u, false)
+		path, err := client.socket(ctx, u, "")
 		if err == nil {
 			var conn net.Conn
 			conn, err = client.DialContext(ctx, "unix", path)
 			if err == nil {
 				return conn, nil
+			}
+			var rejected *ssh.OpenChannelError
+			if (u.Path == "" || u.Path == "/") && errors.As(err, &rejected) && ctx.Err() == nil {
+				path, err = client.socket(ctx, u, path)
+				if err == nil {
+					return client.DialContext(ctx, "unix", path)
+				}
 			}
 		}
 		state.Lock()
@@ -582,7 +684,7 @@ func dialProbe(ctx context.Context, endpoint string, options probeOptions) (net.
 	return nil, err
 }
 
-func status() map[string]any {
+func status(peers bool) map[string]any {
 	state.Lock()
 	builtIn := state.config.tailscaleEnabled()
 	prompts := make([]hostPrompt, 0, len(state.prompts))
@@ -595,7 +697,7 @@ func status() map[string]any {
 	}
 	state.Unlock()
 	value := map[string]any{"built_in": builtIn, "hosts": prompts, "banners": banners}
-	if builtIn {
+	if peers && builtIn {
 		server, err := tailServer()
 		if err != nil {
 			value["error"] = err.Error()
@@ -670,7 +772,9 @@ func rexnet_command(raw *C.char) *C.char {
 			}
 			tail.Unlock()
 		case "status":
-			result = status()
+			result = status(true)
+		case "prompts":
+			result = status(false)
 		case "login":
 			var server *tsnet.Server
 			server, err = tailServer()
@@ -704,7 +808,15 @@ func rexnet_command(raw *C.char) *C.char {
 func rexnet_dial(raw, key *C.char, milliseconds C.int, errorOut **C.char) C.int {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(milliseconds)*time.Millisecond)
 	defer cancel()
-	connection, err := dial(ctx, C.GoString(raw), C.GoString(key))
+	var assigned *string
+	if key != nil {
+		value := C.GoString(key)
+		assigned = &value
+	}
+	connection, err := dialWithKey(ctx, C.GoString(raw), assigned)
+	if errors.Is(err, needSSHKey) {
+		return -2
+	}
 	return relay(connection, err, errorOut)
 }
 

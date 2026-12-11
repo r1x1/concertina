@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -221,7 +222,10 @@ internal class RexConnection(application: Application, private val scope: Corout
     private var handle = 0L
     private var resizeJob: Job? = null
     private var lastSize = 0 to 0
-    @Volatile private var foreground = true
+    private val foregroundState=MutableStateFlow(true)
+    private var foreground: Boolean
+        get()=foregroundState.value
+        set(value) {foregroundState.value=value}
     @Volatile private var closed = false
     @Volatile var visible = true
         set(value) {if(field!=value){field=value;if(!value) {pendingTabOrder=null;pendingPaneOrder=null;cancelDisplay();resetModifiers();cancelKeyRepeats();resizeJob?.cancel()} else {activation.navigate();queueDisplay(state.value)};command("visibility","visible" to value)}}
@@ -235,8 +239,8 @@ internal class RexConnection(application: Application, private val scope: Corout
             pollJob = scope.launch(Dispatchers.IO) {
                 val decoder=TerminalUpdates()
                 while (!closed) {
-                    if (!foreground) { delay(500); continue }
-                    val update=NativeBridge.awaitUpdate(handle,decoder.revision,250)
+                    if (!foreground) foregroundState.first {it}
+                    val update=NativeBridge.awaitUpdate(handle,decoder.revision,0)
                     if(update<0) break
                     if(update>decoder.revision) {
                         try {
@@ -323,6 +327,9 @@ internal class RexConnection(application: Application, private val scope: Corout
         }
     }
     private var rawActivityState: AppState?=null
+    fun alertFeed(): BackgroundAlerts.Feed? = rawActivityState?.takeIf {
+        it.connected && !it.activityLoading && it.activityError.isBlank()
+    }?.let { BackgroundAlerts.Feed(savedEndpoint,it.activity,!it.activityPartial) }
     private var policyInput: List<ActivityRecord>?=null
     private var policyOutput: List<ActivityRecord> = emptyList()
     private var policyEnabled=false

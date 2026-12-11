@@ -68,6 +68,8 @@ internal object BackgroundAlerts {
     const val ENABLED="background_alerts"
     const val MONITOR_CHANNEL="background_monitor"
     const val ATTENTION_CHANNEL="attention"
+    data class Feed(val endpoint: String,val records: List<ActivityRecord>,val complete: Boolean)
+    val workspaceFeeds=kotlinx.coroutines.flow.MutableStateFlow<Map<String,Feed>>(emptyMap())
     val foreground=kotlinx.coroutines.flow.MutableStateFlow(false)
     fun preferences(context: Context)=context.getSharedPreferences("rex",0)
     fun allowed(context: Context): Boolean {

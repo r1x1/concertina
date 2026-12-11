@@ -18,7 +18,7 @@ class BackgroundMonitorService: Service() {
     private val notifications by lazy {getSystemService(NotificationManager::class.java)}
     private val ledger by lazy {AttentionLedger(preferences.getString("attention_ledger",null))}
     private val destinations by lazy {AlertDestinations(preferences)}
-    private class Monitor(var profile: ServerProfile) {var job: Job?=null;@Volatile var handle=0L;var phase="connecting";var records: List<ActivityRecord> = emptyList();var complete=false}
+    private class Monitor(var profile: ServerProfile) {var job: Job?=null;@Volatile var handle=0L;var feed: BackgroundAlerts.Feed?=null;var phase="connecting";var records: List<ActivityRecord> = emptyList();var complete=false}
     private val monitors=mutableMapOf<String,Monitor>()
     private val posted=linkedMapOf<String,Pair<ServerProfile,ActivityRecord>>()
     private var running=false
@@ -28,13 +28,13 @@ class BackgroundMonitorService: Service() {
         else if(key?.startsWith("activity_seen:")==true) cancelSeen()
         else if(key==CodexAttentionPolicy.ENABLED) monitors.values.forEach {accept(it,it.records,it.complete)}
     }}
-    private val screenReceiver=object:BroadcastReceiver() {override fun onReceive(context: Context,intent: Intent) {if(!background()) clearAlerts()}}
+    private val screenReceiver=object:BroadcastReceiver() {override fun onReceive(context: Context,intent: Intent) {if(!background()) clearAlerts();refresh()}}
     private val network by lazy {NetworkMonitor(this) {change->scope.launch {
         monitors.values.forEach {monitor->if(monitor.handle!=0L) NativeBridge.command(monitor.handle,JSONObject().put("type","network").put("online",change.available).put("force",change.reroute).toString())}
     }}}
     override fun onCreate() {
         super.onCreate()
-        scope.launch {NetworkSettings.revision.drop(1).collectLatest {monitors.values.forEach {monitor->if(monitor.handle!=0L) NativeBridge.command(monitor.handle,"{\"type\":\"retry\"}")}}}
+        scope.launch {NetworkSettings.observeConnectionChanges {changed->monitors.values.filter {changed(it.profile.endpoint)}.forEach {monitor->if(monitor.handle!=0L) NativeBridge.command(monitor.handle,"{\"type\":\"retry\"}")}}}
         notifications.createNotificationChannel(NotificationChannel(BackgroundAlerts.MONITOR_CHANNEL,"Background monitoring",NotificationManager.IMPORTANCE_LOW).apply {
             description="Keeps your connected servers available for attention alerts";setShowBadge(false);setSound(null,null)
         })
@@ -44,7 +44,8 @@ class BackgroundMonitorService: Service() {
         preferences.registerOnSharedPreferenceChangeListener(listener)
         val filter=IntentFilter().apply {addAction(Intent.ACTION_SCREEN_OFF);addAction(Intent.ACTION_USER_PRESENT)}
         if(Build.VERSION.SDK_INT>=33) registerReceiver(screenReceiver,filter,RECEIVER_NOT_EXPORTED) else registerReceiver(screenReceiver,filter)
-        scope.launch {BackgroundAlerts.foreground.collectLatest {if(!background()) clearAlerts()}}
+        scope.launch {BackgroundAlerts.workspaceFeeds.collect {refresh()} }
+        scope.launch {BackgroundAlerts.foreground.collectLatest {if(!background()) clearAlerts();refresh()}}
     }
     override fun onStartCommand(intent: Intent?,flags: Int,startId: Int): Int {
         if(intent?.action==STOP) {
@@ -68,21 +69,41 @@ class BackgroundMonitorService: Service() {
         monitors.keys.toList().forEach {id->
             val monitor=monitors.getValue(id)
             if(profiles.none {it.id==id && it.endpoint==monitor.profile.endpoint}) {
-                monitors.remove(id);monitor.job?.cancel();cancelServer(monitor.profile)
+                monitors.remove(id);stopPassive(monitor);cancelServer(monitor.profile)
             }
         }
-        profiles.forEach {profile->if(profile.id in monitors) monitors.getValue(profile.id).profile=profile else {
-            val monitor=Monitor(profile);monitors[profile.id]=monitor
-            monitor.job=scope.launch(Dispatchers.IO) {
+        profiles.forEach {profile->
+            val monitor=monitors.getOrPut(profile.id) {Monitor(profile)}
+            monitor.profile=profile
+            val feed=BackgroundAlerts.workspaceFeeds.value[profile.id]?.takeIf {it.endpoint==profile.endpoint && !background()}
+            if(feed!=null) {
+                stopPassive(monitor)
+                if(monitor.feed!=feed) accept(monitor,feed.records,feed.complete)
+                monitor.feed=feed;monitor.phase="connected"
+            } else if(monitor.job==null) {
+                monitor.feed=null;monitor.phase="connecting"
+                startPassive(monitor)
+            }
+        }
+        updateOngoing()
+    }
+    private fun stopPassive(monitor: Monitor) {
+        monitor.job?.cancel();monitor.job=null
+        if(monitor.handle!=0L) {NativeBridge.destroy(monitor.handle);monitor.handle=0}
+    }
+    private fun startPassive(monitor: Monitor) {
+        val profile=monitor.profile
+        monitor.job=scope.launch(Dispatchers.IO) {
                 while(isActive) {
                 var handle=0L
                 try {
-                    handle=NativeBridge.create();check(handle!=0L);monitor.handle=handle
+                    handle=NativeBridge.create();check(handle!=0L)
+                    withContext(Dispatchers.Main.immediate) {monitor.handle=handle}
                     NativeBridge.command(handle,"{\"type\":\"monitor\"}")
                     NativeBridge.command(handle,JSONObject().put("type","connect").put("server",profile.endpoint).toString())
                     var revision=0L
                     while(isActive) {
-                        val next=NativeBridge.awaitUpdate(handle,revision,250)
+                        val next=NativeBridge.awaitUpdate(handle,revision,0)
                         check(next>=0) {"Monitor closed"}
                         if(next<=revision) continue
                         val raw=NativeBridge.poll(handle,revision);if(raw.isBlank()) continue
@@ -100,12 +121,15 @@ class BackgroundMonitorService: Service() {
                 } catch(cancelled: CancellationException) {throw cancelled}
                 catch(_: Exception) {
                     withContext(Dispatchers.Main.immediate) {if(monitors[profile.id]===monitor) {monitor.phase="reconnecting";updateOngoing()}}
-                } finally {monitor.handle=0;if(handle!=0L) NativeBridge.destroy(handle)}
+                } finally {
+                    if(handle!=0L) {
+                        NativeBridge.destroy(handle)
+                        withContext(NonCancellable+Dispatchers.Main.immediate) {if(monitor.handle==handle) monitor.handle=0}
+                    }
+                }
                 delay(5000)
                 }
-            }
-        }}
-        updateOngoing()
+        }
     }
     private fun background()=!BackgroundAlerts.foreground.value || !getSystemService(PowerManager::class.java).isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked
     private fun seen(profile: ServerProfile,record: ActivityRecord): Boolean = record.attentionKey.isNotBlank() && runCatching {
@@ -162,7 +186,7 @@ class BackgroundMonitorService: Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {stopSelf()}
     override fun onDestroy() {
         running=false;preferences.unregisterOnSharedPreferenceChangeListener(listener);unregisterReceiver(screenReceiver);network.stop()
-        monitors.clear();scope.cancel();clearAlerts();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()
+        monitors.values.forEach(::stopPassive);monitors.clear();scope.cancel();clearAlerts();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder?=null
     companion object {const val STOP="io.github.r1x1.concertina.STOP_MONITOR";const val ONGOING_ID=7100;const val ATTENTION_ID=7101}
