@@ -200,4 +200,15 @@ class NotificationPresentationTest {
         assertEquals(NotificationAccents.AMBER, multi.accentColor)
         assertEquals(2, multi.lines.size)
     }
+
+    @Test fun transferByteFormattingProducesReadableSizesAndClampsProgress() {
+        assertEquals("0 B", formatTransferBytes(0L))
+        assertEquals("512 B", formatTransferBytes(512L))
+        assertEquals("16 KB", formatTransferBytes(16L * 1024L))
+        assertEquals("1.5 MB", formatTransferBytes(1536L * 1024L))
+        assertEquals("1.50 GB", formatTransferBytes(1536L * 1024L * 1024L))
+        assertEquals("1.4 MB / 3.3 MB", formatTransferProgress(1_468_006L, 3_460_301L))
+        assertEquals("2.0 MB / 2.0 MB", formatTransferProgress(3_000_000L, 2L * 1024L * 1024L))
+        assertEquals("", formatTransferProgress(0L, 0L))
+    }
 }

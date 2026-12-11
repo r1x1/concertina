@@ -15,7 +15,8 @@ internal data class ImageTarget(val server: String,val endpoint: String,val sess
 internal enum class ImagePhase { PREPARING, UPLOADING, FINISHING, SUCCESS, FAILED }
 internal data class ImageUploadStatus(val target: ImageTarget,val phase: ImagePhase,
     val progress: Float=0f,val error: String="",val retrySafe: Boolean=true,
-    val fileNumber: Int=1,val totalFiles: Int=1)
+    val fileNumber: Int=1,val totalFiles: Int=1,
+    val fileName: String="",val bytesSent: Long=0L,val bytesTotal: Long=0L)
 internal data class StagedImage(val file: File,val name: String)
 internal const val MAX_IMAGE_BYTES=100L*1024*1024
 internal val imageMimeTypes=arrayOf("image/png","image/jpeg","image/webp","image/gif")
@@ -73,7 +74,7 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
                 if(files.size>1) backend=native.beginSelection()
                 val current = checkNotNull(state)
                 for (index in (current.fileNumber - 1)..files.lastIndex) {
-                    state = current.copy(phase = ImagePhase.PREPARING, error = "", progress = 0f, fileNumber = index + 1)
+                    state = current.copy(phase = ImagePhase.PREPARING, error = "", progress = 0f, fileNumber = index + 1, fileName = "", bytesSent = 0L, bytesTotal = 0L)
                     if (staged == null) {
                         val uri = files[index]
                         val file = File(directory, UUID.randomUUID().toString())
@@ -81,11 +82,15 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
                         staged = withContext(Dispatchers.IO) { stage(uri, file, release) }
                         preparing = null
                     }
+                    staged?.let { ready ->
+                        val size = ready.file.length().coerceAtLeast(0L)
+                        state = state?.copy(fileName = ready.name, bytesTotal = size, bytesSent = 0L)
+                    }
                     if (!upload(id,backend)) return@launch
                     discardStagedFiles()
                 }
-                state = state?.copy(phase = ImagePhase.SUCCESS, progress = 1f)
-                delay(750)
+                state = state?.copy(phase = ImagePhase.SUCCESS, progress = 1f, bytesSent = state?.bytesTotal ?: 0L)
+                delay(1_600)
                 if (id == operation) clear()
             } catch (error: CancellationException) {
                 throw error
@@ -121,8 +126,14 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
     private suspend fun upload(id: Long,backend: RexUploadBackend): Boolean {
         val current=checkNotNull(state)
         val image=staged ?: error("Choose the file again to retry")
+        val totalBytes = image.file.length().coerceAtLeast(0L)
         val result=backend.upload(current.target,image) {phase,progress->
-            if(id==operation) state=state?.copy(phase=when(phase) {"preparing"->ImagePhase.PREPARING;"finishing"->ImagePhase.FINISHING;else->ImagePhase.UPLOADING},progress=progress)
+            if(id==operation) {
+                val clamped = progress.coerceIn(0f, 1f)
+                val nextPhase = when(phase) {"preparing"->ImagePhase.PREPARING;"finishing"->ImagePhase.FINISHING;else->ImagePhase.UPLOADING}
+                val sent = if (nextPhase == ImagePhase.FINISHING) totalBytes else (totalBytes * clamped).toLong()
+                state=state?.copy(phase=nextPhase,progress=progress,fileName=image.name,bytesTotal=totalBytes,bytesSent=sent)
+            }
         }
         if(id!=operation) return false
         when(result.phase) {

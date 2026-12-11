@@ -1,22 +1,23 @@
 package io.github.r1x1.concertina
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,13 @@ internal data class FileDownloadTarget(val server: ServerProfile,val session: St
     val name=path.substringAfterLast('/').takeUnless {it.isBlank() || it=="." || it==".."} ?: "Download"
 }
 
+internal data class CompletedDownload(
+    val target: FileDownloadTarget,
+    val destination: Uri,
+    val mimeType: String,
+    val bytesTotal: Long,
+)
+
 internal class FileDownloads(private val context: Context,private val scope: CoroutineScope) {
     var prompt by mutableStateOf<FileDownloadTarget?>(null)
     var pendingSave: FileDownloadTarget?=null
@@ -44,6 +52,11 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
         private set
     var fraction by mutableStateOf<Float?>(null)
         private set
+    var bytesReceived by mutableStateOf(0L)
+        private set
+    var bytesTotal by mutableStateOf(0L)
+        private set
+    var completed by mutableStateOf<CompletedDownload?>(null)
     private var job: Job?=null
 
     fun offer(target: FileDownloadTarget) {
@@ -53,22 +66,58 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
 
     fun cancel() {job?.cancel()}
 
+    fun dismissCompleted(item: CompletedDownload) {
+        if(completed==item) {
+            completed=null
+            if(notice=="Saved ${item.target.name}") notice=""
+        }
+    }
+
+    fun openCompleted(item: CompletedDownload) {
+        val intent=Intent(Intent.ACTION_VIEW)
+            .setDataAndType(item.destination,item.mimeType)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching {context.startActivity(intent)}.onFailure {error->
+            completed=null
+            notice=if(error is ActivityNotFoundException) "No app can open ${item.target.name}." else "Could not open ${item.target.name}."
+        }
+    }
+
+    fun shareCompleted(item: CompletedDownload) {
+        val send=Intent(Intent.ACTION_SEND)
+            .setType(item.mimeType)
+            .putExtra(Intent.EXTRA_STREAM,item.destination)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val chooser=Intent.createChooser(send,"Share ${item.target.name}")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching {context.startActivity(chooser)}.onFailure {
+            completed=null
+            notice="No app can share ${item.target.name}."
+        }
+    }
+
     fun forget(serverId: String) {
         var canceled=false
         if(prompt?.server?.id==serverId) {prompt=null;canceled=true}
         if(pendingSave?.server?.id==serverId) {pendingSave=null;canceled=true}
         if(active?.server?.id==serverId) {job?.cancel();canceled=true}
+        if(completed?.target?.server?.id==serverId) completed=null
         if(canceled) notice="The download was canceled because the server changed or was removed."
     }
 
     fun start(target: FileDownloadTarget,destination: Uri) {
         if(active!=null) return
+        val mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(target.name.substringAfterLast('.',"").lowercase()) ?: "application/octet-stream"
         active=target
+        completed=null
         fraction=null
+        bytesReceived=0L
+        bytesTotal=0L
         job=scope.launch {
             try {
-                withContext(Dispatchers.IO) {saveFile(target,destination)}
+                val savedBytes=withContext(Dispatchers.IO) {saveFile(target,destination)}
                 notice="Saved ${target.name}"
+                completed=CompletedDownload(target,destination,mime,savedBytes)
             } catch(canceled: CancellationException) {
                 throw canceled
             } catch(error: Exception) {
@@ -76,12 +125,14 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
             } finally {
                 active=null
                 fraction=null
+                bytesReceived=0L
+                bytesTotal=0L
                 job=null
             }
         }
     }
 
-    private suspend fun saveFile(target: FileDownloadTarget,destination: Uri) {
+    private suspend fun saveFile(target: FileDownloadTarget,destination: Uri): Long {
         val staged=File.createTempFile("rex-download-",".part",context.cacheDir)
         try {
             val request=JSONObject().put("endpoint",target.server.endpoint)
@@ -102,6 +153,8 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                         "receiving" -> {
                             val total=status.optLong("total")
                             val received=status.optLong("sent")
+                            bytesReceived=received.coerceAtLeast(0L)
+                            bytesTotal=total.coerceAtLeast(0L)
                             if(total>0) fraction=(received.toDouble()/total).toFloat().coerceIn(0f,1f)
                         }
                     }
@@ -109,6 +162,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
             } finally {NativeBridge.downloadDestroy(handle)}
 
             currentCoroutineContext().ensureActive()
+            val stagedBytes=staged.length().coerceAtLeast(0L)
             // Once the selected document is opened, finish replacing it even if
             // cancellation arrives; stopping mid-copy can corrupt an existing file.
             withContext(NonCancellable) {
@@ -125,6 +179,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                     }
                 }
             }
+            return stagedBytes
         } finally {staged.delete()}
     }
 }
@@ -137,11 +192,87 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
         if(result.resultCode==android.app.Activity.RESULT_OK && target!=null && destination!=null) downloads.start(target,destination)
     }
     val active=downloads.active
+    val completed=downloads.completed
     val prompt=downloads.prompt
+    val scheme=MaterialTheme.colorScheme
     if (active != null) FloatingNotice(active, timeout = null) {
-        val percent = downloads.fraction?.let { " · ${(it * 100).roundToInt()}%" }.orEmpty()
-        NoticeLine("Downloading ${active.name}$percent", ChromeIcon.FILE, busy = true) {
-            TextButton(onClick = downloads::cancel) { Text("Cancel") }
+        val fullWidth=LocalNoticeFillsWidth.current
+        val width=if(fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max=320.dp)
+        val determinate=downloads.fraction!=null
+        val sizeDetail=formatTransferProgress(downloads.bytesReceived,downloads.bytesTotal)
+        val detail=listOf(active.server.label,sizeDetail).filter {it.isNotBlank()}.joinToString(" · ")
+        Row(
+            width.semantics {paneTitle="File download"}.floatingTransferPadding(fullWidth)
+                .then(if(fullWidth) Modifier.padding(start=14.dp,end=2.dp,top=6.dp,bottom=6.dp) else Modifier),
+            horizontalArrangement=Arrangement.spacedBy(8.dp),
+            verticalAlignment=Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(18.dp),contentAlignment=Alignment.Center) {
+                TransferProgressRing(
+                    progress=downloads.fraction ?: 0f,
+                    indeterminate=!determinate,
+                    color=scheme.primary,
+                    success=false,
+                )
+            }
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
+                    Text("Downloading",style=SettingsType.paneTitle,color=scheme.onSurface)
+                    downloads.fraction?.let {TransferPercentage((it.coerceIn(0f,1f)*100).roundToInt())}
+                }
+                Text(active.name,style=SettingsType.detail.copy(fontFamily=MonoUi),color=scheme.onSurfaceVariant,
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(detail.isNotBlank()) Text(detail,style=SettingsType.detail,color=scheme.onSurfaceVariant,
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            TextButton(onClick=downloads::cancel,modifier=Modifier.heightIn(min=48.dp)) {Text("Cancel")}
+        }
+    }
+    if (prompt == null && completed != null) FloatingNotice(
+        completed,
+        timeout=10_000L,
+        onDismiss={downloads.dismissCompleted(completed)},
+    ) {
+        val fullWidth=LocalNoticeFillsWidth.current
+        val width=if(fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max=320.dp)
+        val accent=workspaceConnectedColor()
+        val detail=listOf(
+            completed.bytesTotal.takeIf {it>0L}?.let(::formatTransferBytes).orEmpty(),
+            completed.target.server.label,
+        ).filter {it.isNotBlank()}.joinToString(" · ")
+        Column(width.floatingTransferPadding(fullWidth)) {
+            Row(
+                modifier=if(fullWidth) Modifier.padding(start=14.dp,end=14.dp,top=12.dp) else Modifier,
+                horizontalArrangement=Arrangement.spacedBy(10.dp),
+                verticalAlignment=Alignment.Top,
+            ) {
+                Box(
+                    Modifier.size(30.dp).background(accent.copy(alpha=.14f),RoundedCornerShape(10.dp)),
+                    contentAlignment=Alignment.Center,
+                ) {
+                    ChromeSymbol(ChromeIcon.CHECK,Modifier.size(16.dp),accent)
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    Text("Saved ${completed.target.name}",style=SettingsType.paneTitle,color=scheme.onSurface,
+                        maxLines=2,overflow=TextOverflow.Ellipsis)
+                    if(detail.isNotBlank()) Text(detail,style=SettingsType.detail,color=scheme.onSurfaceVariant,
+                        maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+            }
+            FlowRow(
+                Modifier.align(Alignment.End).inlineTransferActions(fullWidth),
+                horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End),
+            ) {
+                TextButton(
+                    onClick={downloads.shareCompleted(completed)},
+                    modifier=Modifier.heightIn(min=48.dp).semantics {contentDescription="Share downloaded file"},
+                ) {Text("Share")}
+                FilledTonalButton(
+                    onClick={downloads.openCompleted(completed)},
+                    modifier=Modifier.heightIn(min=48.dp).semantics {contentDescription="Open downloaded file"},
+                    contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),
+                ) {Text("Open")}
+            }
         }
     }
     if (prompt != null) {
@@ -170,5 +301,5 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
             }) {Text("Save as…")}},
             dismissButton={TextButton(onClick={downloads.prompt=null}) {Text("Cancel")}})
     }
-    if (prompt == null) MessageNotice(downloads.notice) { downloads.notice = "" }
+    if (prompt == null && completed == null) MessageNotice(downloads.notice) { downloads.notice = "" }
 }
