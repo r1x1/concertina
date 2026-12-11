@@ -64,11 +64,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         backDescription = "Finish reordering servers",
         subtitle = if (order != null) "Drag the grips to reorder" else subtitle,
         headerActions = {
-        if (model.servers.size > 1) TextButton(onClick = { reordering = !reordering }) {
-            Text(if (order == null) "Reorder" else "Done", style = SettingsType.row)
-        }
-        if (order == null) ChromeButton(ChromeIcon.ADD,"Add server") {onEditor(null)}
-    }) {
+            if (model.servers.size > 1) TextButton(onClick = { reordering = !reordering }) {
+                Text(if (order == null) "Reorder" else "Done", style = SettingsType.row)
+            }
+            if (order == null) ChromeButton(ChromeIcon.ADD, "Add server") { onEditor(null) }
+        },
+    ) {
         InlineNotices {
             MessageNotice("The list changed. Try moving the item again.".takeIf { order?.failed == true }, error = true)
         }

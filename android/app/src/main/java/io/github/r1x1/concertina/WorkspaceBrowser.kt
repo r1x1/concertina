@@ -1,5 +1,6 @@
 package io.github.r1x1.concertina
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -9,6 +10,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -23,6 +26,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -165,6 +169,17 @@ internal fun mergeWorkspaceCatalog(
         lastQuery = query
     }
     var orderParent by remember { mutableStateOf<WorkspaceOrderParent?>(null) }
+    var orderFocus by remember { mutableStateOf<String?>(null) }
+    val focusManager = LocalFocusManager.current
+    fun beginReorder(parent: WorkspaceOrderParent, id: String) {
+        focusManager.clearFocus()
+        orderFocus = parent.rowKey(id)
+        orderParent = parent
+    }
+    fun finishReorder() {
+        orderParent = null
+        orderFocus = null
+    }
     var collapsedResults by rememberSaveable(query) { mutableStateOf<List<String>>(emptyList()) }
     var missedPane by remember(query) { mutableStateOf(false) }
     val loading = !preview && sources.any { it.loading }
@@ -200,9 +215,32 @@ internal fun mergeWorkspaceCatalog(
             ?.find { tab -> tab.panes.any { it.pane.block == selected } }
     }
     val currentPane = currentTab?.panes?.find { it.pane.block == selected }
-    val groups = remember(catalog, query, allGroups) {
+    val filteredGroups = remember(catalog, query, allGroups) {
         if (query.isBlank()) allGroups else PaneCatalog.groups(catalog.first, catalog.second, query)
     }
+    val availableParent = orderParent?.takeIf {
+        visibleToUser && !preview && (it.session == null ||
+            (ready && it.server.id == server.id && it.server.endpoint == server.endpoint && it.session == currentId))
+    }
+    val workspaceOrder = remember(availableParent, allGroups) { availableParent?.resolve(allGroups) }
+    val order = rememberInlineReorder(list, workspaceOrder?.idsByKey?.keys.orEmpty().toList()) { key, before ->
+        val target = workspaceOrder ?: return@rememberInlineReorder false
+        val parent = target.parent
+        val id = target.idsByKey.getValue(key)
+        val beforeId = before?.let(target.idsByKey::getValue)
+        when {
+            parent.session == null -> model.moveSession(parent.server, id, beforeId)
+            client.state.value.selectedSession != parent.session -> false
+            parent.tab == null -> client.moveTab(id, beforeId)
+            else -> client.movePane(parent.tab, id, beforeId)
+        }
+    }
+    val activeOrder = workspaceOrder?.takeIf { order != null }
+    LaunchedEffect(orderParent, activeOrder != null) { if (activeOrder == null) finishReorder() }
+    BackHandler(enabled = activeOrder != null) { finishReorder() }
+    val groups = if (activeOrder != null && order != null) {
+        activeOrder.reveal(filteredGroups, order.drag.displayOrder(order.keys))
+    } else filteredGroups
     val sessionStatus = remember(model.activitySources) {
         model.activitySources.filter { it.connected }.associate { source ->
             (source.server.id to source.server.endpoint) to source.items.distinctBy { it.key }.groupBy { it.session }
@@ -329,12 +367,12 @@ internal fun mergeWorkspaceCatalog(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (onReturnToTerminal != null) {
+            if (onReturnToTerminal != null && activeOrder == null) {
                 val icon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) ChromeIcon.RIGHT else ChromeIcon.LEFT
                 ChromeButton(icon, "Return to terminal", onClick = onReturnToTerminal)
             }
             Column(
-                Modifier.weight(1f).observeWorkspaceMenuPress(menuPress)
+                Modifier.weight(1f).then(if (activeOrder == null) Modifier.observeWorkspaceMenuPress(menuPress)
                     .pointerInput(haptics, menuPress) {
                         detectTapGestures(onLongPress = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -344,11 +382,11 @@ internal fun mergeWorkspaceCatalog(
                     }
                     .semantics(mergeDescendants = true) {
                         onLongClick(label = "Workspace menu") { menuPress.capture(); menu = true; true }
-                    },
+                    } else Modifier),
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 Text(
-                    "Workspace",
+                    activeOrder?.title ?: "Workspace",
                     style = SettingsType.title.copy(
                         fontSize = 22.sp,
                         lineHeight = 27.sp,
@@ -360,7 +398,7 @@ internal fun mergeWorkspaceCatalog(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    subtitle,
+                    activeOrder?.context ?: subtitle,
                     style = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 17.sp, lineBreak = LineBreak.Heading)
                         .forWorkspaceSidebar(),
                     color = colors.onSurfaceVariant,
@@ -368,7 +406,9 @@ internal fun mergeWorkspaceCatalog(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(
+            if (activeOrder != null) TextButton(onClick = ::finishReorder) {
+                Text("Done", style = SettingsType.row.forWorkspaceSidebar())
+            } else Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -402,6 +442,7 @@ internal fun mergeWorkspaceCatalog(
         WorkspaceSearch(
             query = query,
             onQuery = onQuery,
+            enabled = activeOrder == null,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -419,12 +460,12 @@ internal fun mergeWorkspaceCatalog(
             MessageNotice("That pane is unavailable. Refresh to update the list.".takeIf { missedPane }, error = true) {
                 missedPane = false
             }
+            MessageNotice("The list changed. Try moving the item again.".takeIf { order?.failed == true }, error = true)
         }
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            state = list,
-            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-        ) {
+        val outline = buildList {
+            fun item(key: String, contentType: String? = null, content: @Composable LazyItemScope.() -> Unit) {
+                add(WorkspaceOutlineItem(key, contentType, content))
+            }
             if (resume != null) item(key = "resume-pane") { resume() }
             if (groups.isEmpty() && !loading) {
                 item(key = "empty-search") {
@@ -463,11 +504,17 @@ internal fun mergeWorkspaceCatalog(
                 val local = group.server.id == server.id && group.server.endpoint == server.endpoint
                 val connected = connectionFor(group).connected
                 val keys = WorkspaceOutlineKeys(group.server, preview && local)
+                val orderedParent = activeOrder?.parent?.takeIf {
+                    it.server.id == group.server.id && it.server.endpoint == group.server.endpoint
+                }
                 val serverKey = keys.server
                 val fullGroup = byServer.getValue(group.server.id)
-                val open = branchOpen(serverKey)
+                val open = orderedParent != null || branchOpen(serverKey)
                 item(key = serverKey, contentType = "server") {
-                    serverRow(group, open, { setOpen(serverKey, !open) },
+                    serverRow(group, open, {
+                        if (orderedParent != null) finishReorder()
+                        setOpen(serverKey, !open)
+                    },
                         Modifier.padding(start = 4.dp, end = WorkspaceOutlineEndPadding,
                             top = if (groupIndex == 0) 0.dp else 12.dp))
                 }
@@ -477,31 +524,39 @@ internal fun mergeWorkspaceCatalog(
                     val target = section.target
                     val current = local && target.session.id == currentId
                     val sectionKey = keys.session(target.session.id)
-                    val expanded = branchOpen(sectionKey)
+                    val reorderSessions = orderedParent != null && orderedParent.session == null
+                    val orderedSection = orderedParent?.takeIf { it.session == target.session.id }
+                    val expanded = !reorderSessions && (orderedSection != null || branchOpen(sectionKey))
                     val showNewTab = current && section.tabs.isEmpty() && !search && ready
                     val showRemoteEmpty = !current && section.tabs.isEmpty() && !search
-                    item(key = "session/${target.key}", contentType = "session") {
-                        WorkspaceSession(
-                            model = model,
-                            target = target,
-                            current = current,
-                            expanded = expanded,
-                            preview = preview && current,
-                            status = sessionStatus[group.server.id to group.server.endpoint]?.get(target.session.id)
-                                ?: SessionRowStatus(),
-                            canCreateTab = current && ready && !preview && !(expanded && showNewTab),
-                            onNewTab = client::createTab,
-                            onReorder = if (fullGroup.sessions.size > 1) ({
-                                orderParent = WorkspaceOrderParent(target.session.id, group.server)
-                            }) else null,
-                            onToggle = { setOpen(sectionKey, !expanded) },
-                            onSelect = {
-                                if (onSelectSession(target.key)) {
-                                    setOpen(sectionKey, true)
-                                }
-                            },
-                            modifier = sessionAppearance.padding(start = 8.dp, end = WorkspaceOutlineEndPadding),
-                        )
+                    item(key = sectionKey, contentType = "session") {
+                        InlineReorderRow(order, sectionKey, target.session.label) {
+                            WorkspaceSession(
+                                model = model,
+                                target = target,
+                                current = current,
+                                expanded = expanded,
+                                preview = preview && current,
+                                status = sessionStatus[group.server.id to group.server.endpoint]?.get(target.session.id)
+                                    ?: SessionRowStatus(),
+                                canCreateTab = current && ready && !preview && !(expanded && showNewTab),
+                                onNewTab = client::createTab,
+                                onReorder = if (activeOrder == null && fullGroup.sessions.size > 1) ({
+                                    beginReorder(WorkspaceOrderParent(group.server), target.session.id)
+                                }) else null,
+                                onToggle = {
+                                    if (orderedSection != null) finishReorder()
+                                    setOpen(sectionKey, !expanded)
+                                },
+                                onSelect = {
+                                    if (onSelectSession(target.key)) {
+                                        setOpen(sectionKey, true)
+                                    }
+                                },
+                                modifier = sessionAppearance.padding(start = 8.dp, end = WorkspaceOutlineEndPadding),
+                                reordering = reorderSessions,
+                            )
+                        }
                     }
                     if (!expanded) continue
                     if (showNewTab) {
@@ -538,39 +593,88 @@ internal fun mergeWorkspaceCatalog(
                     }
                     for (tab in section.tabs) {
                         val tabKey = keys.tab(target.session.id, tab.id)
+                        val reorderTabs = orderedSection != null && orderedSection.tab == null
+                        val reorderPanes = orderedSection?.tab == tab.id
+                        val window = if (current) windows.firstOrNull { it.id == tab.id } else null
                         item(key = tabKey, contentType = "tab") {
-                            val window = if (current) windows.firstOrNull { it.id == tab.id } else null
-                            WorkspaceBranchBody(sessionAppearance) {
-                                WorkspaceTab(
-                                    tab = tab,
-                                    window = window,
-                                    windows = windows,
-                                    client = client,
-                                    state = state,
-                                    selected = selected,
-                                    ready = ready && current,
-                                    preview = preview && current,
-                                    badges = badges,
-                                    activity = activity,
-                                    onOpen = { pane -> if (window != null) onPane(pane.pane.block) else missedPane = !onOpenCatalog(pane) },
-                                    onClose = onClose,
-                                    onCreatePane = client::createPane,
-                                    expanded = branchOpen(tabKey),
-                                    onToggle = { setOpen(tabKey, !branchOpen(tabKey)) },
-                                    onReorderTabs = { orderParent = WorkspaceOrderParent(tab.id, group.server, target.session.id) },
-                                    onReorderPanes = { id -> orderParent = WorkspaceOrderParent(id, group.server, target.session.id, tab.id) },
-                                )
+                            InlineReorderRow(order, tabKey, tab.label.ifBlank { "Panes" }) {
+                                WorkspaceBranchBody(sessionAppearance) {
+                                    WorkspaceTab(
+                                        tab = tab,
+                                        window = window,
+                                        windows = windows,
+                                        client = client,
+                                        state = state,
+                                        selected = selected,
+                                        ready = ready && current,
+                                        preview = preview && current,
+                                        badges = badges,
+                                        activity = activity,
+                                        onOpen = { pane ->
+                                            if (window != null) onPane(pane.pane.block)
+                                            else missedPane = !onOpenCatalog(pane)
+                                        },
+                                        onClose = onClose,
+                                        onCreatePane = client::createPane,
+                                        expanded = !reorderTabs && (reorderPanes || branchOpen(tabKey)),
+                                        onToggle = {
+                                            if (reorderPanes) finishReorder()
+                                            setOpen(tabKey, !reorderPanes && !branchOpen(tabKey))
+                                        },
+                                        onReorderTabs = {
+                                            beginReorder(WorkspaceOrderParent(group.server, target.session.id), tab.id)
+                                        },
+                                        onReorderPanes = { id ->
+                                            beginReorder(WorkspaceOrderParent(group.server, target.session.id, tab.id), id)
+                                        },
+                                        reordering = reorderTabs,
+                                        separatePanes = reorderPanes,
+                                    )
+                                }
+                            }
+                        }
+                        if (reorderPanes) {
+                            for (pane in tab.panes) {
+                                val paneKey = keys.pane(target.session.id, tab.id, pane.pane.block)
+                                item(key = paneKey, contentType = "pane") {
+                                    InlineReorderRow(order, paneKey, pane.title) {
+                                        WorkspaceBranchBody(sessionAppearance) {
+                                            WorkspaceReorderPane(pane, window, state, selected, badges, activity)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
-    orderParent?.let { parent ->
-        WorkspaceOrderSheet(parent, model, client, allGroups, server, currentId, ready && !preview) { orderParent = null }
+        LaunchedEffect(orderFocus, list) {
+            val focus = orderFocus ?: return@LaunchedEffect
+            val index = outline.indexOfFirst { it.key == focus }
+            if (index < 0) return@LaunchedEffect
+            withFrameNanos { }
+            val layout = list.layoutInfo
+            if (layout.visibleItemsInfo.none {
+                    it.key == focus && it.index == index &&
+                        it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
+                }) list.scrollToItem(index)
+        }
+        LazyColumn(
+            Modifier.fillMaxSize().inlineReorderGestures(order),
+            state = list,
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        ) {
+            items(outline, key = { it.key }, contentType = { it.contentType }) { it.content(this) }
+        }
     }
 }
+
+private data class WorkspaceOutlineItem(
+    val key: String,
+    val contentType: String?,
+    val content: @Composable LazyItemScope.() -> Unit,
+)
 
 private val WorkspaceOutlineEndPadding = 8.dp
 

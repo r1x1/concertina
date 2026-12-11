@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
     query: String,
     onQuery: (String) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
         BasicTextField(
             value = query,
             onValueChange = onQuery,
+            enabled = enabled,
             modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 46.dp)
@@ -99,7 +101,7 @@ import androidx.compose.ui.unit.sp
             },
         )
         AnimatedVisibility(
-            visible = query.isNotEmpty(),
+            visible = enabled && query.isNotEmpty(),
             enter = fadeIn(tween(140)),
             exit = fadeOut(tween(120)),
         ) {

@@ -1,8 +1,15 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
@@ -12,28 +19,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-class SiblingOrderSheetTest {
+class InlineReorderTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test fun draggingAReorderRowMovesOnlyThatSibling() {
+    @Composable private fun ReorderList(ids: List<String>, onMove: (String, String?) -> Boolean) {
+        val list = rememberLazyListState()
+        val order = rememberInlineReorder(list, ids, onMove)
+        LazyColumn(Modifier.heightIn(max = 360.dp).inlineReorderGestures(order), state = list) {
+            item { Text("Group above") }
+            items(order?.displayOrder(ids) { it } ?: ids, key = { it }) { id ->
+                InlineReorderRow(order, id, id) { Text(id) }
+            }
+            item { Text("Group below") }
+        }
+    }
+
+    @Test fun draggingAGripMovesOnlyThatSibling() {
         var ids by mutableStateOf(listOf("First", "Second", "Third"))
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
-            SiblingOrderSheet("Reorder sessions", "Workspace", ids.map { it to it }, "First",
-                onMove = { id, before ->
-                    ids = requireNotNull(moveTabBefore(ids, id, before))
-                    true
-                }, onDismiss = {})
+            ReorderList(ids) { id, before ->
+                ids = requireNotNull(moveTabBefore(ids, id, before))
+                true
+            }
         } }
-        val first = ui.onNodeWithText("First")
-        val last = ui.onNodeWithText("Third")
+        val first = ui.onNodeWithContentDescription("Reorder First")
+        val last = ui.onNodeWithContentDescription("Reorder Third")
         val distance = last.fetchSemanticsNode().boundsInRoot.center.y - first.fetchSemanticsNode().boundsInRoot.center.y
         first.performTouchInput {
             down(center)
-            advanceEventTime(700)
             moveBy(Offset(0f, distance + 2f))
             up()
         }
         ui.runOnIdle { assertEquals(listOf("Second", "Third", "First"), ids) }
+        ui.onNodeWithContentDescription("Reorder Group above").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Reorder Group below").assertDoesNotExist()
     }
 
     @Test fun reorderGripsDragImmediatelyInBothDirectionsInRtl() {
@@ -41,12 +60,11 @@ class SiblingOrderSheetTest {
         val moves = mutableListOf<Pair<String, String?>>()
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                SiblingOrderSheet("Reorder sessions", "Workspace", ids.map { it to it }, "First",
-                    onMove = { id, before ->
-                        moves += id to before
-                        ids = requireNotNull(moveTabBefore(ids, id, before))
-                        true
-                    }, onDismiss = {})
+                ReorderList(ids) { id, before ->
+                    moves += id to before
+                    ids = requireNotNull(moveTabBefore(ids, id, before))
+                    true
+                }
             }
         } }
         val grip = ui.onNodeWithTag("Reorder handle First", useUnmergedTree = true)
@@ -54,7 +72,7 @@ class SiblingOrderSheetTest {
         val fourth = ui.onNodeWithTag("Reorder handle Fourth", useUnmergedTree = true)
         val gripBounds = grip.getUnclippedBoundsInRoot()
         assertTrue(gripBounds.right - gripBounds.left >= 47.5.dp)
-        assertTrue(gripBounds.left >= ui.onNodeWithText("First", useUnmergedTree = true).getUnclippedBoundsInRoot().right)
+        assertTrue(gripBounds.right <= ui.onNodeWithText("First", useUnmergedTree = true).getUnclippedBoundsInRoot().left)
 
         fun dragTo(target: SemanticsNodeInteraction, beyond: Float) {
             val distance = target.fetchSemanticsNode().boundsInRoot.center.y - grip.fetchSemanticsNode().boundsInRoot.center.y
@@ -72,7 +90,48 @@ class SiblingOrderSheetTest {
             assertEquals(listOf("First", "Second", "Third", "Fourth"), ids)
             assertEquals(listOf("First" to null, "First" to "Second"), moves)
         }
-        ui.onNodeWithText("Done").assertIsDisplayed()
+    }
+
+    @Test fun theGripOffersAccessibleMovesForItsPosition() {
+        var ids by mutableStateOf(listOf("First", "Second", "Third"))
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
+            ReorderList(ids) { id, before ->
+                ids = requireNotNull(moveTabBefore(ids, id, before))
+                true
+            }
+        } }
+        val grip = ui.onNodeWithContentDescription("Reorder First")
+        val actions = grip.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Move down"), actions.map { it.label })
+        ui.runOnIdle { assertTrue(actions.single().action()) }
+        ui.runOnIdle { assertEquals(listOf("Second", "First", "Third"), ids) }
+        assertEquals(listOf("Move up", "Move down"),
+            grip.fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label })
+    }
+
+    @Test fun movingDownKeepsTheGripVisibleAtTheViewportEdge() {
+        var ids by mutableStateOf((1..40).map { "Item $it" })
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
+            ReorderList(ids) { id, before ->
+                ids = requireNotNull(moveTabBefore(ids, id, before))
+                true
+            }
+        } }
+        val list = ui.onNode(hasScrollToIndexAction())
+        val bottom = list.getUnclippedBoundsInRoot().bottom
+        val lastVisible = (1..39).last { number ->
+            val grip = ui.onAllNodesWithContentDescription("Reorder Item $number")
+            grip.fetchSemanticsNodes().isNotEmpty() && grip[0].getUnclippedBoundsInRoot().bottom <= bottom
+        }
+        val name = "Item $lastVisible"
+        val grip = ui.onNodeWithContentDescription("Reorder $name")
+        repeat(2) { step ->
+            val down = grip.fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "Move down" }
+            ui.runOnIdle { assertTrue(down.action()) }
+            grip.assertIsDisplayed()
+            assertTrue(grip.getUnclippedBoundsInRoot().bottom <= bottom)
+            ui.runOnIdle { assertEquals(lastVisible + step, ids.indexOf(name)) }
+        }
     }
 
     @Test fun holdingAtTheReorderListEdgeScrollsAndDropsBeyondTheInitiallyVisibleRows() {
@@ -80,12 +139,11 @@ class SiblingOrderSheetTest {
         var ids by mutableStateOf(original)
         var moves = 0
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
-            SiblingOrderSheet("Reorder panes", "Workspace", ids.map { it to it }, null,
-                onMove = { id, before ->
-                    ids = requireNotNull(moveTabBefore(ids, id, before))
-                    moves++
-                    true
-                }, onDismiss = {})
+            ReorderList(ids) { id, before ->
+                ids = requireNotNull(moveTabBefore(ids, id, before))
+                moves++
+                true
+            }
         } }
         val list = ui.onNode(hasScrollToIndexAction())
         val grip = ui.onNodeWithTag("Reorder handle Item 1", useUnmergedTree = true)
@@ -115,6 +173,5 @@ class SiblingOrderSheetTest {
                 ids.indexOf(original.first()) >= initialLast)
             assertEquals(original.drop(1), ids.filterNot { it == original.first() })
         }
-        ui.onNodeWithText("Done").assertIsDisplayed()
     }
 }

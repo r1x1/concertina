@@ -115,11 +115,13 @@ private fun workspacePaneInfo(
     onToggle: () -> Unit,
     onReorderTabs: () -> Unit,
     onReorderPanes: (String) -> Unit,
+    reordering: Boolean = false,
+    separatePanes: Boolean = false,
 ) {
     val title = tab.label.ifBlank { "Panes" }
     val hasActivePane = window != null && tab.panes.any { it.pane.block == selected }
     val colors = MaterialTheme.colorScheme
-    val canLongPress = window != null && !preview && ready
+    val canLongPress = !reordering && !separatePanes && window != null && !preview && ready
     val paneAnchor = window?.takeIf { canLongPress }?.let {
         val visiblePanes = it.visiblePanes()
         visiblePanes.firstOrNull { pane -> pane.id == selected } ?: visiblePanes.firstOrNull() ?: it.blocks.firstOrNull()
@@ -136,6 +138,7 @@ private fun workspacePaneInfo(
                 Modifier.weight(1f)
                     .observeWorkspaceMenuPress(tabMenuPress.takeIf { canLongPress })
                     .combinedClickable(
+                        enabled = !reordering,
                         role = Role.Button,
                         onClickLabel = if (expanded) "Collapse tab" else "Expand tab",
                         onLongClickLabel = "Tab actions for $title".takeIf { canLongPress },
@@ -178,7 +181,7 @@ private fun workspacePaneInfo(
                 anchor = tabMenuPress.anchor,
             )
         }
-        if (!expanded) return@Column
+        if (!expanded || separatePanes) return@Column
         if (tab.panes.isEmpty()) {
             Text("No panes", Modifier.padding(start = 40.dp, top = 4.dp, bottom = 8.dp),
                 style = SettingsType.detail.forWorkspaceSidebar(), color = colors.onSurfaceVariant)
@@ -186,23 +189,14 @@ private fun workspacePaneInfo(
             Column(Modifier.fillMaxWidth().semantics { contentDescription = "Panes in $title" }) {
                 for (target in tab.panes) key(target.pane.block) {
                     val info = workspacePaneInfo(target, window, state, selected, badges, activity)
-                    var menuOpen by remember(ready) { mutableStateOf(false) }
-                    val menuPress = remember(ready) { WorkspaceMenuPress() }.takeIf { canLongPress }
-                    WorkspacePaneRow(
-                        title = info.title,
-                        program = info.program,
-                        status = info.status,
-                        directory = target.pane.directory,
-                        current = info.current,
-                        placement = info.placement,
+                    WorkspaceCatalogPane(
+                        target, info, modifier = Modifier.padding(start = 36.dp),
                         enabled = window == null || ready || preview,
                         onOpen = { onOpen(target) },
-                        modifier = Modifier.padding(start = 36.dp).observeWorkspaceMenuPress(menuPress),
-                        onLongClick = if (menuPress != null) ({ menuPress.capture(); menuOpen = true }) else null,
-                        actions = if (window != null && menuPress != null) ({
-                            PaneActions(client, state, window, target, info.title, info.placement,
-                                menuOpen, { menuOpen = false }, { onReorderPanes(target.pane.block) },
-                                { rename = it }, { dock = target.pane.block }, onClose, menuPress.anchor)
+                        menu = if (window != null && canLongPress) ({ open, dismiss, anchor ->
+                            PaneActions(client, state, window, target, info.title, info.placement, open, dismiss,
+                                { onReorderPanes(target.pane.block) }, { rename = it }, { dock = target.pane.block },
+                                onClose, anchor)
                         }) else null,
                     )
                 }
@@ -245,6 +239,43 @@ private fun workspacePaneInfo(
             onClose = { dock = null },
         )
     }
+}
+
+@Composable internal fun WorkspaceReorderPane(
+    target: PaneCatalogTarget,
+    window: WindowItem?,
+    state: AppState,
+    selected: String,
+    badges: ActivityBadges,
+    activity: Map<String, ActivityRecord>,
+) {
+    WorkspaceCatalogPane(target, workspacePaneInfo(target, window, state, selected, badges, activity),
+        modifier = Modifier.padding(start = 36.dp), enabled = false, onOpen = {})
+}
+
+@Composable private fun WorkspaceCatalogPane(
+    target: PaneCatalogTarget,
+    info: WorkspacePaneInfo,
+    modifier: Modifier,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+    menu: (@Composable (Boolean, () -> Unit, Offset?) -> Unit)? = null,
+) {
+    var menuOpen by remember(menu != null) { mutableStateOf(false) }
+    val press = remember { WorkspaceMenuPress() }.takeIf { menu != null }
+    WorkspacePaneRow(
+        title = info.title,
+        program = info.program,
+        status = info.status,
+        directory = target.pane.directory,
+        current = info.current,
+        placement = info.placement,
+        enabled = enabled,
+        onOpen = onOpen,
+        modifier = modifier.observeWorkspaceMenuPress(press),
+        onLongClick = if (press != null) ({ press.capture(); menuOpen = true }) else null,
+        actions = if (menu != null) ({ menu(menuOpen, { menuOpen = false }, press?.anchor) }) else null,
+    )
 }
 
 @Composable private fun WorkspaceTabMenu(

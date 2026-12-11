@@ -83,6 +83,7 @@ internal fun sessionCountLabel(detail: SessionDetail): String {
     onToggle: () -> Unit,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
+    reordering: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
@@ -90,7 +91,7 @@ internal fun sessionCountLabel(detail: SessionDetail): String {
     val label = target.session.label
     val busy = target.key == model.closingSessionKey || target.key == model.renamingSessionKey
     val actionsReady = model.closingSessionKey.isBlank() && model.renamingSessionKey.isBlank()
-    val canLongPress = !preview && actionsReady
+    val canLongPress = !reordering && !preview && actionsReady
     val menuPress = remember(canLongPress) { WorkspaceMenuPress() }
     val colors = MaterialTheme.colorScheme
     val headerBg = if (current) colors.surfaceVariant.copy(alpha = 0.4f) else Color.Transparent
@@ -123,6 +124,7 @@ internal fun sessionCountLabel(detail: SessionDetail): String {
                     .weight(1f)
                     .observeWorkspaceMenuPress(menuPress.takeIf { canLongPress })
                     .combinedClickable(
+                        enabled = !reordering,
                         role = Role.Button,
                         onClickLabel = if (expanded) "Collapse session" else "Expand session",
                         onLongClickLabel = "Session actions for $label".takeIf { canLongPress },
@@ -187,7 +189,7 @@ internal fun sessionCountLabel(detail: SessionDetail): String {
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (current && !preview && canCreateTab) {
+                if (!reordering && current && !preview && canCreateTab) {
                     ChromeButton(ChromeIcon.ADD, "New tab in $label", onClick = onNewTab)
                 }
                 if (busy) {

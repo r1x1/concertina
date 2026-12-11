@@ -30,7 +30,7 @@ import kotlin.math.abs
 private val ReorderHandleSize = 48.dp
 internal val ReorderRowShape = RoundedCornerShape(10.dp)
 
-internal class ReorderDrag(val list: LazyListState) {
+internal class ReorderDrag(val list: LazyListState, private val stopAtGroupEdge: Boolean = false) {
     var id by mutableStateOf<String?>(null)
         private set
     private var original = emptyList<String>()
@@ -104,6 +104,12 @@ internal class ReorderDrag(val list: LazyListState) {
         if (edge <= 0f) return 0f
         val fromTop = pointer - layout.viewportStartOffset
         val fromBottom = layout.viewportEndOffset - pointer
+        if (stopAtGroupEdge) {
+            val first = layout.visibleItemsInfo.firstOrNull { it.key == order.firstOrNull() }
+            val last = layout.visibleItemsInfo.firstOrNull { it.key == order.lastOrNull() }
+            if (fromTop < edge && first != null && first.offset >= layout.viewportStartOffset) return 0f
+            if (fromBottom < edge && last != null && last.offset + last.size <= layout.viewportEndOffset) return 0f
+        }
         return when {
             fromTop < edge -> -(1f - fromTop / edge).coerceAtMost(1f)
             fromBottom < edge -> (1f - fromBottom / edge).coerceAtMost(1f)

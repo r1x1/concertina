@@ -12,6 +12,7 @@ internal class WorkspaceOutlineKeys(profile: ServerProfile, preview: Boolean = f
     val server = scope + if (preview) "preview/" else "server/"
     fun session(id: String) = server + "session/" + id
     fun tab(sessionId: String, tabId: String) = server + "tab/" + sessionKey(sessionId, tabId)
+    fun pane(sessionId: String, tabId: String, paneId: String) = server + "pane/" + sessionKey(sessionId, sessionKey(tabId, paneId))
 }
 
 internal class SavedWorkspaceOutline(private val preferences: SharedPreferences) {

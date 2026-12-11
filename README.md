@@ -38,7 +38,7 @@ components and their own release key. [Build instructions](BUILDING.md)
   optional built-in Tailscale and custom Headscale control servers. [Connection setup](docs/connections.md)
 - **Servers and sessions** — connect to multiple Rex servers, create and rename
   sessions, and restore your last session, tab and pane.
-- **Workspace browser** — the four-window button opens the Workspace sidebar beside the terminal. Expand servers, sessions, and tabs to browse panes, or search to find matching panes and see where they belong. Long-press a session, tab, or pane to open its actions menu and reorder its siblings. To reorder servers, open **⋮ → Servers → Reorder**. Drag a row or tap its arrows. Server and session order is saved on this device. Tab and pane moves update the active Rex session.
+- **Workspace browser** — the four-window button opens the Workspace sidebar beside the terminal. Expand servers, sessions, and tabs to browse panes, or search to find matching panes and see where they belong. Long-press a session, tab, or pane and choose its **Reorder** action. To reorder servers, open **⋮ → Servers → Reorder**. Drag the inline grips or tap a grip for **Move up** and **Move down**. Moves save as you go. Tap **Done** to return to browsing. Server and session order is saved on this device. Tab and pane moves update the active Rex session.
 - **Automatic pane takeover** — opening a pane takes control and resizes its
   terminal to fit your screen, letting terminal applications reflow their text.
 - **Kitty graphics** — display terminal images through libghostty, including

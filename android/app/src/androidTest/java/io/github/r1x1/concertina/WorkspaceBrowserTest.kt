@@ -736,80 +736,58 @@ class WorkspaceBrowserTest {
         } }
         ui.onNodeWithContentDescription("Server Server 20").assertIsDisplayed()
         ui.onNodeWithText("Reorder").performClick()
-        ui.onNodeWithContentDescription("Reorder Server 20").assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("Reorder Server 20").assertIsDisplayed().performTouchInput { click() }
         ui.onNodeWithText("Move up").assertIsDisplayed()
         ui.onNodeWithContentDescription("Reorder Server 1").assertDoesNotExist()
     }
 
     @Test fun contextMenusReorderFullSiblingListsFromSearch() {
         val other = SessionItem("other","Other session")
-        val source = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Opened from this item")
         val search = ui.onNodeWithContentDescription("Search workspace")
+        val done = ui.onNodeWithText("Done")
         show(current={ state.copy(sessions=listOf(session,other)) },
             sessions=targets + SessionTarget(mac,other))
         search.performTextReplacement("Build shell")
         openActions("Work")
         ui.onNodeWithText("Reorder sessions").performClick()
-        ui.onNode(hasText("Work") and source).assertIsDisplayed()
-        ui.onNodeWithContentDescription("Move Other session up").assertIsEnabled()
-        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithContentDescription("Reorder Work").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Reorder Other session").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Reorder Deployments").assertDoesNotExist()
+        ui.onNodeWithText("Tasks").assertDoesNotExist()
+        done.performClick()
+        ui.onNodeWithText("Other session").assertDoesNotExist()
         openActions("Tasks")
         ui.onNodeWithText("Reorder tabs").performClick()
-        ui.onNode(hasText("Tasks") and source).assertIsDisplayed()
-        ui.onNodeWithContentDescription("Move Tab 1 down").assertIsEnabled()
-        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithContentDescription("Reorder Tasks").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Reorder Tab 1").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Reorder Work").assertDoesNotExist()
+        done.performClick()
+        ui.onNodeWithText("Tab 1").assertDoesNotExist()
         openActions("Build shell")
         ui.onNodeWithText("Reorder panes").performClick()
-        val paneRow = ui.onNode(hasText("Build shell") and source).assertIsDisplayed()
-        val done = ui.onNodeWithText("Done")
-        assertTrue(done.getUnclippedBoundsInRoot().top - paneRow.getUnclippedBoundsInRoot().bottom >= 7.5.dp)
-        ui.onNodeWithContentDescription("Move Logs down").assertIsEnabled()
-        ui.onNodeWithContentDescription("Move Pane 1 down").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Reorder Build shell").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Reorder Logs").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Reorder Pane 1").assertDoesNotExist()
         done.performClick()
+        ui.onNodeWithText("Logs").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Reorder Build shell").assertDoesNotExist()
         search.assertTextContains("Build shell")
         assertNull(opened)
         assertNull(switched)
     }
 
-    @Test fun arrowMovesKeepTheSameRowVisibleAtTheBottomOfAReorderList() {
-        var ids by mutableStateOf((1..40).map { "Item $it" })
-        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
-            SiblingOrderSheet("Reorder panes", "Test Mac", ids.map { it to it }, "Item 1",
-                onMove = { id, before ->
-                    ids = requireNotNull(moveTabBefore(ids, id, before))
-                    true
-                }, onDismiss = {})
-        } }
-        val list = ui.onNode(hasScrollToIndexAction())
-        val lastVisible = (1..39).last { number ->
-            val action = ui.onAllNodesWithContentDescription("Move Item $number down")
-            action.fetchSemanticsNodes().isNotEmpty() &&
-                action[0].getUnclippedBoundsInRoot().bottom <= list.getUnclippedBoundsInRoot().bottom
-        }
-        val label = "Item $lastVisible"
-        val down = ui.onNodeWithContentDescription("Move $label down")
-        repeat(3) { offset ->
-            down.assertIsDisplayed().performClick()
-            assertTrue(down.getUnclippedBoundsInRoot().bottom <= list.getUnclippedBoundsInRoot().bottom)
-            ui.runOnIdle { assertEquals(lastVisible + offset, ids.indexOf(label)) }
-        }
-    }
-
-    @Test fun reorderArrowsDistinguishRowsWithTheSameLabel() {
-        var ids by mutableStateOf(listOf("first", "second", "third"))
-        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
-            SiblingOrderSheet("Reorder tabs", "Test Mac", ids.map { it to "Shell" }, "second",
-                onMove = { id, before ->
-                    ids = requireNotNull(moveTabBefore(ids, id, before))
-                    true
-                }, onDismiss = {})
-        } }
-        ui.onNodeWithContentDescription("Move Shell down, position 1 of 3").assertIsEnabled()
-        ui.onNodeWithContentDescription("Move Shell down, position 2 of 3").performClick()
-        ui.runOnIdle { assertEquals(listOf("first", "third", "second"), ids) }
-        val source = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Opened from this item")
-        ui.onNode(hasParent(source) and hasContentDescription("Move Shell down, position 3 of 3"))
-            .assertIsNotEnabled()
+    @Test fun reorderFromSearchKeepsTheChosenPaneVisibleInALongBranch() {
+        val panes = (1..40).map { BlockItem("p$it", "Pane $it") } + BlockItem("focus", "Chosen pane")
+        val wide = state.copy(windows = listOf(WindowItem("tab-a", "Tasks", panes)))
+        show(current = { wide }, sessions = targets.take(1), catalog = sources.take(1))
+        val search = ui.onNodeWithContentDescription("Search workspace")
+        search.performTextReplacement("Chosen pane")
+        openActions("Chosen pane")
+        ui.onNodeWithText("Reorder panes").performClick()
+        ui.onNodeWithContentDescription("Reorder Chosen pane").assertIsDisplayed()
+        ui.onNodeWithText("Done").performClick()
+        search.assertTextContains("Chosen pane")
+        ui.onNodeWithText("Chosen pane").assertIsDisplayed()
     }
 
     @Test fun workspaceMenuGroupsAppDestinationsAndKeepsPaneActionsInTheTerminal() {
