@@ -66,6 +66,9 @@ android {
         sourceSets.getByName(variant).setRoot("src/benchmarkTarget")
     }
 }
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    variant.packaging.jniLibs.useLegacyPackaging.set(true)
+}
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.08.01"))

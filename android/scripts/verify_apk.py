@@ -45,6 +45,7 @@ def main():
     label = re.search(r"(?m)^application-label:'([^']*)'$", badging).group(1)
     assert label == "Concertina", label
     expected = {f"Java_io_github_r1x1_concertina_NativeBridge_{name}" for name in ["create", "command", "poll", "awaitUpdate", "readUpdate", "destroy", "uploadCreate", "uploadPoll", "uploadDestroy", "downloadCreate", "downloadPoll", "downloadDestroy", "probeServer", "forwardCreate", "forwardPoll", "forwardDestroy", "networkCommand"]}
+    expected_compression = zipfile.ZIP_DEFLATED if args.require_release else zipfile.ZIP_STORED
     libraries = []
     profiles = []
     with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory(prefix="rex-apk-") as temporary:
@@ -55,23 +56,23 @@ def main():
             path = Path(temporary) / Path(name).name
             path.write_bytes(archive.read(name))
             assert "AArch64" in run([tools / "llvm-readelf", "-h", path]), name
-            headers = run([tools / "llvm-readelf", "-lW", path])
+            headers = run([tools / "llvm-readelf", "-lWd", path])
             alignments = [int(line.split()[-1], 16) for line in headers.splitlines() if line.strip().startswith("LOAD ")]
             assert alignments and all(value >= 16384 for value in alignments), (name, alignments)
+            assert not re.search(r"\(NEEDED\).*\[libc\+\+_shared\.so\]", headers), f"Unexpected C++ runtime dependency: {name}"
             if name.endswith("libconcertina_android.so"):
                 symbols = run([tools / "llvm-nm", "-D", "--defined-only", path])
                 assert all(symbol in symbols for symbol in expected), "missing JNI export"
             if args.require_release and name.endswith("libconcertina_network.so"):
                 build_info = run(["go", "version", "-m", path]).splitlines()
                 assert any(line.strip() == "build\t-tags=ts_omit_logtail" for line in build_info), "Go log uploads must be compiled out"
-            assert archive.getinfo(name).compress_type == zipfile.ZIP_STORED, name
+            assert archive.getinfo(name).compress_type == expected_compression, f"Unexpected native library compression: {name}"
             libraries.append({"name": name, "bytes": path.stat().st_size, "load_alignment": min(alignments)})
     if args.require_release:
         assert {Path(item["name"]).name for item in libraries} == {
-            "libandroidx.graphics.path.so", "libc++_shared.so", "libconcertina_android.so", "libconcertina_network.so",
+            "libandroidx.graphics.path.so", "libconcertina_android.so", "libconcertina_network.so",
         }, libraries
     assert any(item["name"].endswith("libconcertina_android.so") for item in libraries)
-    assert any(item["name"].endswith("libc++_shared.so") for item in libraries)
     assert any(item["name"].endswith("libconcertina_network.so") for item in libraries)
     analyzers = sorted((sdk / "cmdline-tools").glob("*/bin/apkanalyzer"))
     manifest = run([analyzers[-1], "manifest", "print", apk])
@@ -81,6 +82,8 @@ def main():
         assert 'android:allowBackup="false"' in manifest
         android = "{http://schemas.android.com/apk/res/android}"
         root = ET.fromstring(manifest)
+        application = root.find("application")
+        assert application.get(android + "extractNativeLibs", "true") == "true", "Release installer must extract the compressed native libraries"
         expected_permissions = {
             "android.permission." + name for name in (
                 "INTERNET", "ACCESS_LOCAL_NETWORK", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS",
@@ -97,7 +100,7 @@ def main():
 
         public_components = {
             (n.tag, component_class(n.attrib[android + "name"]), n.get(android + "permission"))
-            for n in root.find("application") if n.get(android + "exported") == "true"
+            for n in application if n.get(android + "exported") == "true"
         }
         assert public_components == {
             ("activity", "io.github.r1x1.concertina.MainActivity", None),

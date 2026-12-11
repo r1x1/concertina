@@ -108,7 +108,8 @@ def main():
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / f".build/rust/{TARGET}/release/libconcertina_android.so", destination / "libconcertina_android.so")
     shutil.copyfile(network_prefix / "libconcertina_network.so", destination / "libconcertina_network.so")
-    shutil.copyfile(compiler_root / "sysroot/usr/lib/aarch64-linux-android/libc++_shared.so", destination / "libc++_shared.so")
+    # Remove the generated copy left by older builds.
+    (destination / "libc++_shared.so").unlink(missing_ok=True)
     print(f"Android arm64 JNI libraries built in {destination}")
 
 

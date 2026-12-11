@@ -40,7 +40,6 @@ fn main() {
         let network = std::env::var("CONCERTINA_NETWORK_PREFIX").expect("network library must be built for Android");
         println!("cargo:rustc-link-search=native={network}");
         println!("cargo:rustc-link-lib=dylib=concertina_network");
-        println!("cargo:rustc-link-lib=c++_shared");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-lib=c++");

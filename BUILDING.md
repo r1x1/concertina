@@ -27,7 +27,7 @@ Signing material lives in `$XDG_DATA_HOME/concertina/signing`, defaulting to `~/
 
 The Concertina release certificate has SHA-256 fingerprint `35a5e300d46da8245c4d27aabd60df15a2981d19dedf9674ff341f25c065d013`. Compare it with the certificate digest printed by `apksigner verify --print-certs` when checking a distributed copy. A newly initialized signing identity will have its own fingerprint.
 
-About displays the source revision and UTC build date. Set `SOURCE_DATE_EPOCH` to select a particular build date. Release verification checks the APK signature against the local public certificate, package identity, manifest permissions and exported components, release flags, native libraries, JNI exports, log-upload build tag and 16 KiB alignment.
+About displays the source revision and UTC build date. Set `SOURCE_DATE_EPOCH` to select a particular build date. The release APK compresses native libraries for download. Android extracts them during installation, which uses additional device storage. Release verification checks the APK signature against the local public certificate, package identity, manifest permissions and exported components, release flags, native library compression and extraction, JNI exports, log-upload build tag and 16 KiB ELF load alignment.
 
 ## Publish the development APK
 
