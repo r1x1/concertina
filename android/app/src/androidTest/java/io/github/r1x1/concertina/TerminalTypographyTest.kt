@@ -27,17 +27,19 @@ class TerminalTypographyTest {
         }
     }
     @Test fun nerdIconsArePresentAndUseTheSameSingleCellAdvanceAsText() {
-        val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val fonts=TerminalFonts(context)
-        val paint=Paint()
-        val glyphs=listOf(0xe0a0,0xe0b0,0xf07b,0xf120,0xe7a8,0xf031d).map {String(Character.toChars(it))}
-        for(size in listOf(8f,10f,10.5f,11.5f,12f,14f,16f,18f,20f)) {
-            val grid=fonts.configure(paint,size)
-            for(style in listOf(fonts.regular,fonts.bold,fonts.italic,fonts.boldItalic)) {
-                paint.typeface=style
-                for(glyph in glyphs) {
-                    assertTrue("Missing Nerd Font glyph ${glyph.codePointAt(0).toString(16)}",paint.hasGlyph(glyph))
-                    assertEquals("Nerd glyph advance at $size sp",grid.cellWidth,paint.measureText(glyph),.03f)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val paint = Paint()
+        val glyphs = listOf(0xe0a0, 0xe0b0, 0xf07b, 0xf120, 0xe7a8, 0xf031d).map { String(Character.toChars(it)) }
+        for (composite in listOf(true, false)) {
+            val fonts = TerminalFonts(context, composite)
+            for (size in listOf(8f, 10f, 10.5f, 11.5f, 12f, 14f, 16f, 18f, 20f)) {
+                val grid = fonts.configure(paint, size)
+                for (glyph in glyphs) {
+                    for (style in 0..3) {
+                        paint.typeface = fonts.typefaceFor(style, glyph)
+                        assertTrue("Missing Nerd Font glyph ${glyph.codePointAt(0).toString(16)}, style=$style, composite=$composite", paint.hasGlyph(glyph))
+                        assertEquals("Nerd glyph advance at $size sp", grid.cellWidth, paint.measureText(glyph), 0.03f)
+                    }
                 }
             }
         }

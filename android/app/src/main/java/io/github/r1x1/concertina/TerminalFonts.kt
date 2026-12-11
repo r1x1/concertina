@@ -15,14 +15,22 @@ import kotlin.math.roundToInt
 
 data class TerminalMetrics(val cellWidth: Float, val cellHeight: Float, val baseline: Float)
 
+private val terminalTextFonts = listOf(
+    R.font.concertina_terminal_regular,
+    R.font.concertina_terminal_bold,
+    R.font.concertina_terminal_italic,
+    R.font.concertina_terminal_bold_italic,
+)
+
 /** Nerd Font Mono keeps icon glyphs and text on the same fixed grid on every device. */
 class TerminalFonts(private val context: Context,private val compositeFallback: Boolean=Build.VERSION.SDK_INT>=29) {
     private val faces=if(compositeFallback && Build.VERSION.SDK_INT>=29) Api29.faces(context.resources)
-        else listOf(R.font.jetbrains_nerd_regular,R.font.jetbrains_nerd_bold,R.font.jetbrains_nerd_italic,R.font.jetbrains_nerd_bold_italic).map(context.resources::getFont)
+        else terminalTextFonts.map(context.resources::getFont)
     val regular: Typeface get()=faces[0]
     val bold: Typeface get()=faces[1]
     val italic: Typeface get()=faces[2]
     val boldItalic: Typeface get()=faces[3]
+    private val icons by lazy { context.resources.getFont(R.font.concertina_terminal_icons) }
     private val symbols by lazy {context.resources.getFont(R.font.noto_sans_symbols2)}
     private val probe by lazy {Paint().apply {textSize=32f}}
     private val fallback=object: LinkedHashMap<Pair<Int,String>,Typeface>(64,.75f,true) {
@@ -33,6 +41,10 @@ class TerminalFonts(private val context: Context,private val compositeFallback: 
         val primary=faces[style and 3]
         if(compositeFallback && Build.VERSION.SDK_INT>=29 || text.all {it in ' '..'~'}) return primary
         return fallback.getOrPut((style and 3) to text) {
+            if (Character.getType(text.codePointAt(0)) == Character.PRIVATE_USE.toInt()) {
+                probe.typeface = icons
+                if (probe.hasGlyph(text)) return@getOrPut icons
+            }
             probe.typeface=primary
             if(probe.hasGlyph(text)) primary else {
                 probe.typeface=symbols
@@ -46,14 +58,35 @@ class TerminalFonts(private val context: Context,private val compositeFallback: 
         @Volatile private var cached: List<Typeface>?=null
         fun faces(resources: Resources): List<Typeface> = cached ?: synchronized(this) {
             cached ?: run {
-                val ids=listOf(R.font.jetbrains_nerd_regular,R.font.jetbrains_nerd_bold,R.font.jetbrains_nerd_italic,R.font.jetbrains_nerd_bold_italic)
-                fun style(index: Int)=FontStyle(if(index and 1!=0) 700 else 400,if(index and 2!=0) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT)
-                fun font(index: Int)=Font.Builder(resources,ids[index]).setWeight(if(index and 1!=0) 700 else 400).setSlant(style(index).slant).build()
-                val builder=FontFamily.Builder(font(0));for(index in 1..3) builder.addFont(font(index))
-                val primary=builder.build()
-                val symbols=FontFamily.Builder(Font.Builder(resources,R.font.noto_sans_symbols2).build()).build()
-                List(4) {index->Typeface.CustomFallbackBuilder(primary).addCustomFallback(symbols).setSystemFallback("monospace").setStyle(style(index)).build()}
-                    .also {cached=it}
+                val styles = terminalTextFonts.indices.map { index ->
+                    FontStyle(
+                        if (index and 1 != 0) 700 else 400,
+                        if (index and 2 != 0) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT,
+                    )
+                }
+                val textFaces = terminalTextFonts.zip(styles) { id, style ->
+                    Font.Builder(resources, id).setWeight(style.weight).setSlant(style.slant).build()
+                }
+                val textFamily = FontFamily.Builder(textFaces.first())
+                textFaces.drop(1).forEach(textFamily::addFont)
+                val primary = textFamily.build()
+
+                val icon = Font.Builder(resources, R.font.concertina_terminal_icons).build()
+                val iconFamily = FontFamily.Builder(icon)
+                // Match every text style so Android draws the icons without synthetic bold or italic.
+                for (style in styles.drop(1)) {
+                    iconFamily.addFont(Font.Builder(icon.buffer.duplicate()).setWeight(style.weight).setSlant(style.slant).build())
+                }
+                val icons = iconFamily.build()
+                val symbols = FontFamily.Builder(Font.Builder(resources, R.font.noto_sans_symbols2).build()).build()
+                styles.map { style ->
+                    Typeface.CustomFallbackBuilder(primary)
+                        .addCustomFallback(icons)
+                        .addCustomFallback(symbols)
+                        .setSystemFallback("monospace")
+                        .setStyle(style)
+                        .build()
+                }.also { cached = it }
             }
         }
     }

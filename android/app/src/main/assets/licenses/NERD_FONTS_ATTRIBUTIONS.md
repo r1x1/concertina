@@ -1,6 +1,10 @@
 # Nerd Fonts
 
-This is an archived font from the Nerd Fonts release v3.5.1.
+The Concertina Terminal fonts are subsets of JetBrainsMonoNL Nerd Font Mono
+from Nerd Fonts v3.5.1. The four text styles share a single private-use icon font.
+The original archive and checksums are listed in `NERD_FONTS_SOURCE.json`.
+Regenerate the subsets from the pinned archive with
+`uv run --script android/scripts/subset_terminal_fonts.py JetBrainsMono.tar.xz`.
 
 For more information see:
 * https://github.com/ryanoasis/nerd-fonts/
