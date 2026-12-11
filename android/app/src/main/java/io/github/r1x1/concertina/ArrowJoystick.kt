@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.HorizontalDivider
@@ -16,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -172,7 +174,10 @@ private fun joystickDirection(delta: Offset,deadZone: Float,previous: String?): 
 @Composable private fun ArrowJoystickFace(direction: String?,displacement: Offset,diameter: Dp,neutralRadius: Dp) {
     val scheme=MaterialTheme.colorScheme
     val accent=scheme.primary
-    Box(Modifier.size(diameter).semantics {contentDescription="Arrow joystick";stateDescription=direction ?: "Neutral"}) {
+    Box(Modifier.size(diameter).shadow(4.dp, CircleShape, clip = false).semantics {
+        contentDescription = "Arrow joystick"
+        stateDescription = direction ?: "Neutral"
+    }) {
         Canvas(Modifier.fillMaxSize()) {
             val r=size.minDimension/2
             val rimStroke=2.5.dp.toPx()

@@ -79,7 +79,7 @@ import androidx.compose.ui.unit.dp
                             HorizontalDivider(Modifier.padding(start = 60.dp), color = colors.outlineVariant.copy(alpha = .55f))
                         }
                         Row(Modifier.fillMaxWidth()
-                            .then(if (active) Modifier.clip(ReorderRowShape).background(colors.secondaryContainer) else Modifier)
+                            .then(if (active) Modifier.background(colors.secondaryContainer) else Modifier)
                             .clickable(role = Role.Button) { editing = at }
                             .semantics {
                                 contentDescription = "Edit Ctrl shortcut ${item.label}"

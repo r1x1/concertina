@@ -28,7 +28,7 @@ import androidx.compose.ui.zIndex
 import kotlin.math.abs
 
 private val ReorderHandleSize = 48.dp
-internal val ReorderRowShape = RoundedCornerShape(10.dp)
+private val ReorderRowShape = RoundedCornerShape(10.dp)
 
 internal class ReorderDrag(val list: LazyListState, private val stopAtGroupEdge: Boolean = false) {
     var id by mutableStateOf<String?>(null)
@@ -217,6 +217,7 @@ internal fun LazyItemScope.reorderItem(drag: ReorderDrag, id: String): Modifier 
         translationY = drag.translation(id)
         shadowElevation = 3.dp.toPx()
         shape = ReorderRowShape
+        clip = true
     }
     else Modifier.animateItem(fadeInSpec = null, placementSpec = tween(FeedbackMillis), fadeOutSpec = null)
 

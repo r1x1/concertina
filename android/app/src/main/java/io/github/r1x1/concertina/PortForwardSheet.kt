@@ -184,7 +184,8 @@ private enum class ForwardError(val message: String) {
                     placeholder={Text("Choose server",style=SettingsType.detail)},
                     leadingIcon={server?.let {ServerGlyph(it.profile.icon,Modifier.size(20.dp))}},
                     trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(serverMenu)})
-                ExposedDropdownMenu(serverMenu,{serverMenu=false}) {
+                ExposedDropdownMenu(serverMenu, { serverMenu = false }, shape = RaisedMenuShape,
+                    containerColor = colors.surfaceContainerHigh, border = colors.raisedMenuBorder()) {
                     servers.forEach {target->
                         val available=target.connected && target.session.isNotBlank()
                         DropdownMenuItem(text={Text(target.profile.label+if(available) "" else " · connect first",style=SettingsType.row)},

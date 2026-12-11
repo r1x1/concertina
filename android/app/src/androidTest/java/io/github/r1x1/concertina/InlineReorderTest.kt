@@ -1,14 +1,22 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -18,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class InlineReorderTest {
     @get:Rule val ui = createComposeRule()
@@ -53,6 +62,34 @@ class InlineReorderTest {
         ui.runOnIdle { assertEquals(listOf("Second", "Third", "First"), ids) }
         ui.onNodeWithContentDescription("Reorder Group above").assertDoesNotExist()
         ui.onNodeWithContentDescription("Reorder Group below").assertDoesNotExist()
+    }
+
+    @Test fun theDraggedFillFollowsTheRoundedShadowOutline() {
+        ui.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(surfaceContainerHighest = Color.Red)) {
+                Box(Modifier.width(200.dp).background(Color.White).testTag("reorder backdrop")) {
+                    ReorderList(listOf("First", "Second")) { _, _ -> true }
+                }
+            }
+        }
+        val backdrop = ui.onNodeWithTag("reorder backdrop")
+        val grip = ui.onNodeWithContentDescription("Reorder First")
+        grip.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 12.dp.toPx()))
+        }
+        try {
+            val bounds = grip.fetchSemanticsNode().boundsInRoot
+            val origin = backdrop.fetchSemanticsNode().boundsInRoot.topLeft
+            val top = (bounds.top - origin.y).roundToInt()
+            val inset = with(ui.density) { 1.dp.roundToPx() }
+            val pixels = backdrop.captureToImage().toPixelMap()
+            val center = pixels[pixels.width / 2, (bounds.center.y - origin.y).roundToInt()]
+            assertTrue("The dragged row has the red fill", center.red > .9f && center.green < .1f)
+            assertTrue("The rounded corner leaves the backdrop visible", pixels[inset, top + inset].green > .3f)
+        } finally {
+            grip.performTouchInput { up() }
+        }
     }
 
     @Test fun reorderGripsDragImmediatelyInBothDirectionsInRtl() {
