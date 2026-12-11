@@ -74,8 +74,8 @@ internal class ReorderDrag(val list: LazyListState) {
             val index = order.indexOf(item.key)
             if (index < 0) continue
             val itemCenter = item.offset + item.size / 2f
-            if (direction > 0f && index > target && center > itemCenter ||
-                direction < 0f && index < target && center < itemCenter) {
+            if (direction > 0f && index > target && center >= itemCenter ||
+                direction < 0f && index < target && center <= itemCenter) {
                 target = index
             }
         }
@@ -125,6 +125,7 @@ internal class ReorderDrag(val list: LazyListState) {
 @Composable internal fun Modifier.reorderGestures(
     ids: List<String>,
     drag: ReorderDrag,
+    handleOnly: Boolean = false,
     onDrop: (String, String?) -> Unit,
 ): Modifier {
     val density = LocalDensity.current
@@ -152,11 +153,12 @@ internal class ReorderDrag(val list: LazyListState) {
         }
     }
     if (ids.size < 2) return this
-    return pointerInput(ids, drag, handleWidth, rtl, haptics) {
+    return pointerInput(ids, drag, handleWidth, rtl, haptics, handleOnly) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val fromStart = if (rtl) size.width - down.position.x else down.position.x
             val onHandle = fromStart >= 0f && fromStart < handleWidth
+            if (handleOnly && !onHandle) return@awaitEachGesture
             val start = if (onHandle) {
                 down
             } else {
@@ -205,8 +207,8 @@ internal fun LazyItemScope.reorderItem(drag: ReorderDrag, id: String): Modifier 
     }
     else Modifier.animateItem(fadeInSpec = null, placementSpec = tween(FeedbackMillis), fadeOutSpec = null)
 
-@Composable internal fun ReorderHandle(id: String, color: Color, enabled: Boolean = true) {
-    Box(Modifier.size(ReorderHandleSize).testTag("Reorder handle $id"), contentAlignment = Alignment.Center) {
+@Composable internal fun ReorderHandle(id: String, color: Color, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    Box(modifier.size(ReorderHandleSize).testTag("Reorder handle $id"), contentAlignment = Alignment.Center) {
         if (enabled) ChromeSymbol(ChromeIcon.MOVE, Modifier.size(20.dp), color)
     }
 }

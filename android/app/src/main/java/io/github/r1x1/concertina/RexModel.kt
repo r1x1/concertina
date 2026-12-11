@@ -3,6 +3,7 @@ package io.github.r1x1.concertina
 import android.app.Application
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -175,11 +176,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val items=ControlShortcutConfig.parse(text)
         controlItems=items;preferences.edit {putString("control_shortcut_items",ControlShortcutConfig.editorText(items))}
     }.exceptionOrNull()?.message
-    internal var toolbarKeys by mutableStateOf(ToolbarLayout.decode(preferences.getString("keyboard_toolbar",null)))
+    internal var toolbarRows by mutableStateOf(ToolbarLayout.decode(preferences.getString("keyboard_toolbar",null)))
         private set
-    internal fun changeToolbar(keys: List<ToolbarKey>) {
-        toolbarKeys=ToolbarLayout.normalize(keys)
-        preferences.edit {putString("keyboard_toolbar",ToolbarLayout.encode(toolbarKeys))}
+    internal fun changeToolbar(rows: List<ToolbarRow>) {
+        toolbarRows = ToolbarLayout.normalize(rows)
+        preferences.edit { putString("keyboard_toolbar", ToolbarLayout.encode(toolbarRows)) }
     }
     internal var hiddenFnKeys by mutableStateOf(preferences.getStringSet("hidden_fn_keys", null).orEmpty().toSet())
         private set
@@ -189,6 +190,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     internal var fnMacros by mutableStateOf(FnMacroConfig.restore(preferences.getString("fn_macros", null)))
         private set
+    internal val toolbarButtons by derivedStateOf { ToolbarLayout.catalog(controlItems, fnMacros) }
     internal fun saveFnMacros(macros: List<FnMacro>) {
         fnMacros = macros
         preferences.edit { putString("fn_macros", FnMacroConfig.encode(macros)) }

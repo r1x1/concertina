@@ -19,17 +19,40 @@ class ToolbarLayoutTest {
     }
 
     @Test fun oldInstallKeepsItsToolbarAndEmptyIsExplicit() {
-        assertEquals(7,ToolbarLayout.decode(null).size)
-        assertEquals(ToolbarLayout.defaults,ToolbarLayout.decode(null))
-        assertEquals(emptyList<ToolbarKey>(),ToolbarLayout.decode(""))
-        assertEquals(ToolbarLayout.defaults,ToolbarLayout.decode("unknown"))
+        assertEquals(ToolbarLayout.defaultRows, ToolbarLayout.decode(null))
+        assertTrue(ToolbarLayout.decode("").single().buttons.isEmpty())
+        assertEquals(ToolbarLayout.defaultRows, ToolbarLayout.decode("unknown"))
+        assertEquals(ToolbarLayout.defaultRows, ToolbarLayout.decode("[invalid"))
     }
-    @Test fun persistenceFiltersUnknownDuplicateAndExcessKeys() {
-        val all=ToolbarKey.entries
-        assertEquals(all.take(7),ToolbarLayout.decode(all.joinToString(",") {it.id}+",escape,unknown"))
-        val custom=listOf(ToolbarKey.PASTE,ToolbarKey.ENTER,ToolbarKey.CTRL_C)
-        assertEquals(custom,ToolbarLayout.decode(ToolbarLayout.encode(custom)))
-        assertEquals(listOf(ToolbarKey.PASTE),ToolbarLayout.decode("paste,unknown,paste"))
+
+    @Test fun legacyMigrationFiltersUnknownDuplicateAndExcessKeys() {
+        val all = ToolbarKey.entries.map { it.id }
+        assertEquals(all.take(7), ToolbarLayout.decode(all.joinToString(",") + ",escape,unknown").single().buttons)
+        assertEquals(listOf(ToolbarKey.PASTE.id), ToolbarLayout.decode("paste,unknown,paste").single().buttons)
+    }
+
+    @Test fun mixedRowsRoundTripInOrderWithEmptyRowsAndRepeatedButtonsAcrossRows() {
+        val shortcut = ToolbarButton.Shortcut(ControlShortcut("Switch, \"next\"", "w + n"))
+        val macro = ToolbarButton.Macro(FnMacro("build", "Build", "task build<Enter>"))
+        val catalog = ToolbarLayout.catalog(listOf(shortcut.shortcut), listOf(macro.macro))
+        val rows = listOf(
+            ToolbarRow("new"),
+            ToolbarRow("mixed", listOf(ToolbarKey.ESCAPE.id, shortcut.id, macro.id)),
+            ToolbarLayout.defaultRows.single(),
+        )
+        val reordered = ToolbarLayout.move(rows, 1, 1)
+        val restored = ToolbarLayout.decode(ToolbarLayout.encode(reordered))
+        assertEquals(listOf(rows[0], rows[2], rows[1]), restored)
+        assertEquals(listOf(ToolbarKey.ESCAPE, shortcut, macro), restored.last().buttons.map(catalog::get))
+    }
+
+    @Test fun savedRowsEnforceTheSlotLimitIndependently() {
+        val all = ToolbarKey.entries.map { it.id }
+        val rows = listOf(ToolbarRow("top", listOf(all.first()) + all), ToolbarRow("bottom", all.reversed()))
+        assertEquals(
+            listOf(all.take(7), all.reversed().take(7)),
+            ToolbarLayout.decode(ToolbarLayout.encode(rows)).map { it.buttons },
+        )
     }
     @Test fun replacingWithAnExistingKeySwapsWithoutLosingAnotherKey() {
         val before=listOf(ToolbarKey.ESCAPE,ToolbarKey.TAB,ToolbarKey.ENTER)

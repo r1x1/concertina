@@ -26,8 +26,9 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
 - Typing uses Rex’s ordered key-event stream with up to eight requests in flight.
   Delayed acknowledgments no longer stop terminal output or rendering. Adjacent
   queued plain text can be combined without delaying the first keystroke.
-- The one-row keyboard dock offers modifiers, a hold-and-slide arrow joystick, a dedicated Enter key,
-  hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12.
+- The keyboard dock offers modifiers, a hold-and-slide arrow joystick, a dedicated Enter key,
+  hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12. In **Settings → Keyboard → Keyboard toolbar**,
+  add rows of keys, Ctrl shortcuts or macros. New rows start at the top. Drag the grip beside a row to move it.
 - In **Settings → Display → Appearance**, choose **Light**, **Dark**, or **System**. Appearance shows the palettes for the active brightness. Tap a palette to preview it immediately. The light and dark selections are saved separately, and **System** follows the device. Both selections default to **Device colors**, which uses Android’s dynamic colors on Android 12 and later and standard Material colors on earlier versions. The terminal uses Graphite’s dark ANSI colors and Folio’s light ANSI colors.
 - Reconnect notices expose input-paused state and Retry now. Network changes
   trigger a retry. Check the pane before resending input whose delivery is uncertain.

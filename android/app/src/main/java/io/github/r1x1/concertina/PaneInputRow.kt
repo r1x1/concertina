@@ -93,98 +93,84 @@ private val FnSections = listOf(
     )
     KeyboardToolbarTheme(model.toolbarSystemColors) {
         val colors = MaterialTheme.colorScheme
-        Column(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
-            HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
-            Row(
-                Modifier.toolbarRow(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(ToolbarActionGap),
-            ) {
-                if (model.toolbarKeys.isNotEmpty()) {
-                    ShortcutKeyRail(
-                        keys = model.toolbarKeys,
-                        target = target,
-                        controlled = controlled,
-                        visualControlled = visualControlled,
-                        visualReady = visualReady,
-                        keyboard = keyboard,
-                        enterAction = action,
-                        controlActive = client.controlModifier,
-                        altActive = client.altModifier,
-                        shiftActive = client.shiftModifier,
-                        shortcutGesture = model.shortcutGesture,
-                        controlItems = model.controlItems,
-                        arrowJoystickEnabled = model.arrowJoystickEnabled,
-                        onToggleControl = client::toggleControl,
-                        onControlShortcut = { client.controlShortcut(it, target) },
-                        onToggleShift = client::toggleShift,
-                        onPressShift = client::pressShift,
-                        onReleaseShift = client::releaseShift,
-                        onToggleAlt = client::toggleAlt,
-                        onArrowKey = { client.keyForTarget(it, target) },
-                        onPrompt = client::scrollPrompt.takeIf { client.hasSemanticPrompts },
-                        onPaste = { paste() },
-                        onEnter = { client.toolbarEnter(action, target) },
-                        onKey = { item ->
-                            if (item.controlLetter.isNotBlank()) client.controlShortcut(item.controlLetter, target)
-                            else client.keyForTarget(item.terminal, target)
-                        },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
+        val catalog = model.toolbarButtons
+        val rows = remember(model.toolbarRows, catalog) {
+            model.toolbarRows.map { row -> row.id to row.buttons.mapNotNull(catalog::get) }
+                .filter { (_, buttons) -> buttons.isNotEmpty() }
+        }
+        val topRows = rows.dropLast(1)
+        BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
+            val extraHeight = maxOf(ToolbarRowHeight, maxHeight * .45f - ToolbarRowHeight)
+            Column {
+                HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
+                if (topRows.isNotEmpty()) {
+                    Column(Modifier.heightIn(max = extraHeight).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
+                        topRows.forEach { (id, buttons) ->
+                            key(id) {
+                                Row(Modifier.toolbarRow()) {
+                                    ShortcutKeyRail(
+                                        buttons, model, client, target, controlled, visualControlled, visualReady,
+                                        keyboard, action, paste, Modifier.weight(1f).fillMaxHeight(),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                ExtraKeysButton(
-                    controlled = controlled,
-                    enterAction = action.takeUnless { ToolbarKey.ENTER in model.toolbarKeys },
-                    target = target,
-                    hiddenKeys = model.hiddenFnKeys,
-                    onToggleKey = model::toggleFnKey,
-                    onKey = { client.keyForTarget(it, target) },
-                    onEnter = { client.toolbarEnter(action, target) },
-                    macros = model.fnMacros,
-                    onMacro = { client.macroForTarget(it, target) },
-                )
-                TerminalKeyboardButton(
-                    controlled = controlled,
-                    enabled = ready,
-                    keyboardVisible = keyboard,
-                    readable = visualReady,
-                    inputKey = target,
-                    onSettings = onKeyboardSettings,
-                    onClick = onKeyboard,
-                )
+                Row(
+                    Modifier.toolbarRow(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ToolbarActionGap),
+                ) {
+                    val lastRow = rows.lastOrNull()
+                    if (lastRow != null) {
+                        key(lastRow.first) {
+                            ShortcutKeyRail(
+                                lastRow.second, model, client, target, controlled, visualControlled, visualReady,
+                                keyboard, action, paste, Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    ExtraKeysButton(
+                        controlled = controlled,
+                        enterAction = action.takeUnless { rows.any { (_, buttons) -> ToolbarKey.ENTER in buttons } },
+                        target = target,
+                        hiddenKeys = model.hiddenFnKeys,
+                        onToggleKey = model::toggleFnKey,
+                        onKey = { client.keyForTarget(it, target) },
+                        onEnter = { client.toolbarEnter(action, target) },
+                        macros = model.fnMacros,
+                        onMacro = { client.macroForTarget(it, target) },
+                    )
+                    TerminalKeyboardButton(
+                        controlled = controlled,
+                        enabled = ready,
+                        keyboardVisible = keyboard,
+                        readable = visualReady,
+                        inputKey = target,
+                        onSettings = onKeyboardSettings,
+                        onClick = onKeyboard,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable private fun ShortcutKeyRail(
-    keys: List<ToolbarKey>,
+    keys: List<ToolbarButton>,
+    model: RexModel,
+    client: RexConnection,
     target: String,
     controlled: Boolean,
     visualControlled: Boolean,
     visualReady: Boolean,
     keyboard: Boolean,
     enterAction: ToolbarEnterAction,
-    controlActive: Boolean,
-    altActive: Boolean,
-    shiftActive: Boolean,
-    shortcutGesture: ControlShortcutGesture,
-    controlItems: List<ControlShortcut>,
-    arrowJoystickEnabled: Boolean,
-    onToggleControl: () -> Unit,
-    onControlShortcut: (String) -> Unit,
-    onToggleShift: () -> Unit,
-    onPressShift: () -> Unit,
-    onReleaseShift: (Boolean) -> Unit,
-    onToggleAlt: () -> Unit,
-    onArrowKey: (String) -> Unit,
-    onPrompt: ((Int) -> Unit)?,
-    onPaste: () -> Unit,
-    onEnter: () -> Unit,
-    onKey: (ToolbarKey) -> Unit,
-    modifier: Modifier = Modifier,
+    paste: () -> Boolean,
+    modifier: Modifier,
 ) {
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(modifier) {
@@ -212,43 +198,43 @@ private val FnSections = listOf(
                     when (item) {
                         ToolbarKey.CONTROL -> ControlDockKey(
                             enabled = controlled,
-                            active = controlActive,
+                            active = client.controlModifier,
                             readable = visualReady,
                             modifier = itemModifier,
-                            onToggle = onToggleControl,
-                            onShortcut = onControlShortcut,
-                            gesture = shortcutGesture,
-                            shortcuts = controlItems,
+                            onToggle = client::toggleControl,
+                            onShortcut = { client.controlShortcut(it, target) },
+                            gesture = model.shortcutGesture,
+                            shortcuts = model.controlItems,
                             inputKey = target,
                         )
                         ToolbarKey.SHIFT -> ShiftDockKey(
                             enabled = controlled,
-                            active = shiftActive,
+                            active = client.shiftModifier,
                             modifier = itemModifier,
-                            onToggle = onToggleShift,
-                            onPress = onPressShift,
-                            onRelease = onReleaseShift,
+                            onToggle = client::toggleShift,
+                            onPress = client::pressShift,
+                            onRelease = client::releaseShift,
                             readable = visualControlled,
                             inputKey = target,
                         )
                         ToolbarKey.ALT -> DockKey(
                             label = item.keyCap,
                             enabled = controlled,
-                            active = altActive,
+                            active = client.altModifier,
                             description = item.label,
                             modifier = itemModifier,
                             readable = visualControlled,
-                            onClick = onToggleAlt,
+                            onClick = client::toggleAlt,
                         )
                         ToolbarKey.ARROWS -> ArrowJoystickDockKey(
                             enabled = controlled,
                             modifier = itemModifier,
-                            onKey = onArrowKey,
+                            onKey = { client.keyForTarget(it, target) },
                             readable = visualReady,
                             inputKey = target,
                             keyboardVisible = keyboard,
-                            useJoystick = arrowJoystickEnabled,
-                            onPrompt = onPrompt,
+                            useJoystick = model.arrowJoystickEnabled,
+                            onPrompt = client::scrollPrompt.takeIf { client.hasSemanticPrompts },
                         )
                         ToolbarKey.PASTE -> DockKey(
                             label = item.keyCap,
@@ -257,7 +243,7 @@ private val FnSections = listOf(
                             modifier = itemModifier,
                             icon = item.icon,
                             readable = visualControlled,
-                            onClick = onPaste,
+                            onClick = { paste() },
                         )
                         ToolbarKey.ENTER -> DockKey(
                             label = enterAction.label,
@@ -267,7 +253,7 @@ private val FnSections = listOf(
                             icon = enterAction.icon,
                             readable = visualControlled,
                             accented = enterAction == ToolbarEnterAction.SEND,
-                            onClick = onEnter,
+                            onClick = { client.toolbarEnter(enterAction, target) },
                         )
                         else -> DockKey(
                             label = item.keyCap,
@@ -278,7 +264,16 @@ private val FnSections = listOf(
                             readable = visualControlled,
                             inputKey = target,
                             repeat = item in RepeatToolbarKeys,
-                            onClick = { onKey(item) },
+                            onClick = {
+                                when (item) {
+                                    is ToolbarButton.Shortcut -> client.controlShortcut(item.shortcut.keys, target)
+                                    is ToolbarButton.Macro -> client.macroForTarget(item.macro, target)
+                                    is ToolbarKey -> {
+                                        if (item.controlLetter.isNotBlank()) client.controlShortcut(item.controlLetter, target)
+                                        else client.keyForTarget(item.terminal, target)
+                                    }
+                                }
+                            },
                         )
                     }
                 }

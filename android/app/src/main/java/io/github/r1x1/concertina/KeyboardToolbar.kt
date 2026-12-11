@@ -1,5 +1,9 @@
 package io.github.r1x1.concertina
 
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
 internal enum class ToolbarEnterAction(val label: String, val icon: ChromeIcon) {
     ENTER("Enter", ChromeIcon.ENTER),
     NEWLINE("Insert newline", ChromeIcon.ENTER),
@@ -19,16 +23,34 @@ internal enum class ToolbarEnterAction(val label: String, val icon: ChromeIcon) 
     }
 }
 
+internal sealed interface ToolbarButton {
+    val id: String
+    val label: String
+    val icon: ChromeIcon? get() = null
+    val keyCap: String get() = label
+    val showsIcon: Boolean get() = false
+
+    data class Shortcut(val shortcut: ControlShortcut) : ToolbarButton {
+        override val id get() = "shortcut:${shortcut.label}"
+        override val label get() = shortcut.label
+    }
+
+    data class Macro(val macro: FnMacro) : ToolbarButton {
+        override val id get() = "macro:${macro.id}"
+        override val label get() = macro.label
+    }
+}
+
 /** Stable preference IDs; terminal input behavior remains owned by KeyboardBar. */
 internal enum class ToolbarKey(
-    val id: String,
-    val label: String,
-    val icon: ChromeIcon? = null,
+    override val id: String,
+    override val label: String,
+    override val icon: ChromeIcon? = null,
     val terminal: String = "",
     val controlLetter: String = "",
-    val keyCap: String = label,
+    override val keyCap: String = label,
     val preferTextCap: Boolean = false,
-) {
+) : ToolbarButton {
     ESCAPE("escape", "Escape", ChromeIcon.ESCAPE, "esc", keyCap = "Esc", preferTextCap = true),
     CONTROL("control", "Ctrl", ChromeIcon.CONTROL, keyCap = "Ctrl", preferTextCap = true),
     ALT("alt", "Alt", ChromeIcon.ALT, keyCap = "Alt", preferTextCap = true),
@@ -66,7 +88,7 @@ internal enum class ToolbarKey(
     F11("f11", "F11", terminal = "f11"),
     F12("f12", "F12", terminal = "f12");
 
-    val showsIcon: Boolean get() = icon != null && !preferTextCap
+    override val showsIcon: Boolean get() = icon != null && !preferTextCap
 }
 
 internal data class ToolbarRailPlan(val scrollable: Boolean, val gapDp: Float)
@@ -75,10 +97,11 @@ internal object ToolbarRailLayout {
     const val FIT_GAP_DP = 4f
     const val SCROLL_GAP_DP = 5f
 
-    fun minKeyWidthDp(key: ToolbarKey, fontScale: Float = 1f): Float {
+    fun minKeyWidthDp(key: ToolbarButton, fontScale: Float = 1f): Float {
         if (key.showsIcon) return 33f // 19 dp icon with 7 dp on each side
         val scale = fontScale.coerceIn(1f, 1.5f)
         val base = when {
+            key !is ToolbarKey -> (key.keyCap.length.coerceAtMost(12) * 7f + 14f).coerceAtLeast(35f)
             key.keyCap.length >= 4 -> 40f
             key.keyCap.length == 3 -> 37f
             else -> 35f
@@ -86,15 +109,20 @@ internal object ToolbarRailLayout {
         return base * scale
     }
 
-    fun scrollKeyWidthDp(key: ToolbarKey, fontScale: Float = 1f): Float =
+    fun scrollKeyWidthDp(key: ToolbarButton, fontScale: Float = 1f): Float =
         maxOf(42f, minKeyWidthDp(key, fontScale) + 6f)
 
     /** Fill all available rail width evenly when every key fits; scroll only on overflow. */
-    fun plan(keys: List<ToolbarKey>, availableWidthDp: Float, fontScale: Float = 1f): ToolbarRailPlan {
+    fun plan(keys: List<ToolbarButton>, availableWidthDp: Float, fontScale: Float = 1f): ToolbarRailPlan {
         if (keys.isEmpty()) return ToolbarRailPlan(scrollable = false, gapDp = FIT_GAP_DP)
-        val minTotal = keys.sumOf { minKeyWidthDp(it, fontScale).toDouble() }.toFloat() +
+        val minTotal = if (keys.all { it is ToolbarKey }) {
+            keys.sumOf { minKeyWidthDp(it, fontScale).toDouble() }.toFloat()
+        } else {
+            keys.maxOf { minKeyWidthDp(it, fontScale) } * keys.size
+        }
+        val fitWidth = minTotal +
             FIT_GAP_DP * (keys.size - 1)
-        return if (minTotal <= availableWidthDp) {
+        return if (fitWidth <= availableWidthDp) {
             ToolbarRailPlan(scrollable = false, gapDp = FIT_GAP_DP)
         } else {
             ToolbarRailPlan(scrollable = true, gapDp = SCROLL_GAP_DP)
@@ -102,32 +130,61 @@ internal object ToolbarRailLayout {
     }
 }
 
+internal data class ToolbarRow(val id: String, val buttons: List<String> = emptyList())
+
 internal object ToolbarLayout {
     const val MAX_KEYS=7
     val defaults=listOf(ToolbarKey.ESCAPE,ToolbarKey.CONTROL,ToolbarKey.ALT,ToolbarKey.SHIFT,ToolbarKey.TAB,ToolbarKey.ARROWS,ToolbarKey.ENTER)
-    fun normalize(keys: List<ToolbarKey>)=keys.distinct().take(MAX_KEYS)
-    fun encode(keys: List<ToolbarKey>)=normalize(keys).joinToString(",") {it.id}
-    fun decode(raw: String?): List<ToolbarKey> {
-        if(raw==null) return defaults
-        if(raw.isEmpty()) return emptyList()
-        val keys=raw.split(',').mapNotNull {id->ToolbarKey.entries.firstOrNull {it.id==id}}
-        return normalize(keys).ifEmpty {defaults}
+    private val keysById = ToolbarKey.entries.associateBy { it.id }
+    val defaultRows = listOf(ToolbarRow("default", defaults.map { it.id }))
+
+    fun catalog(shortcuts: List<ControlShortcut>, macros: List<FnMacro>): Map<String, ToolbarButton> =
+        (ToolbarKey.entries + shortcuts.map { ToolbarButton.Shortcut(it) } + macros.map { ToolbarButton.Macro(it) })
+            .associateBy { it.id }
+
+    fun normalize(rows: List<ToolbarRow>): List<ToolbarRow> = rows.distinctBy { it.id }
+        .map { it.copy(buttons = it.buttons.distinct().take(MAX_KEYS)) }
+        .ifEmpty { listOf(ToolbarRow("default")) }
+
+    fun encode(rows: List<ToolbarRow>): String = JSONArray().apply {
+        normalize(rows).forEach { row ->
+            put(JSONObject().put("id", row.id).put("buttons", JSONArray(row.buttons)))
+        }
+    }.toString()
+
+    fun decode(raw: String?): List<ToolbarRow> {
+        if (raw == null) return defaultRows
+        if (!raw.startsWith("[")) {
+            val buttons = raw.split(',').filter { it in keysById }
+            return if (buttons.isEmpty() && raw.isNotEmpty()) defaultRows
+            else normalize(listOf(ToolbarRow("default", buttons)))
+        }
+        val saved = try {
+            JSONArray(raw)
+        } catch (_: JSONException) {
+            return defaultRows
+        }
+        return normalize(saved.objects { entry ->
+            val row = entry as? JSONObject ?: return@objects null
+            val id = row.optString("id").takeIf { it.isNotBlank() } ?: return@objects null
+            ToolbarRow(id, row.optJSONArray("buttons").objects { it as? String }.filterNotNull())
+        }.filterNotNull())
     }
-    fun assign(keys: List<ToolbarKey>,index: Int,key: ToolbarKey): List<ToolbarKey> {
+    fun <T> assign(keys: List<T>,index: Int,key: T): List<T> {
         if(index !in keys.indices) return if(keys.size<MAX_KEYS && key !in keys) keys+key else keys
         val result=keys.toMutableList();val previous=result.indexOf(key)
         if(previous>=0) result[previous]=result[index]
         result[index]=key
         return result
     }
-    fun drop(keys: List<ToolbarKey>,key: ToolbarKey,index: Int): List<ToolbarKey> {
+    fun <T> drop(keys: List<T>,key: T,index: Int): List<T> {
         val existing=keys.indexOf(key)
         val target=index.coerceIn(0,keys.lastIndex.coerceAtLeast(0))
         if(existing>=0) return keys.toMutableList().apply {removeAt(existing);add(target.coerceAtMost(size),key)}
         if(keys.size==MAX_KEYS) return assign(keys,target,key)
         return keys.toMutableList().apply {add(index.coerceIn(0,size),key)}
     }
-    fun move(keys: List<ToolbarKey>,index: Int,step: Int): List<ToolbarKey> {
+    fun <T> move(keys: List<T>,index: Int,step: Int): List<T> {
         val to=index+step
         if(index !in keys.indices || to !in keys.indices) return keys
         return keys.toMutableList().apply {add(to,removeAt(index))}

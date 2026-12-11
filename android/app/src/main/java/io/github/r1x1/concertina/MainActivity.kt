@@ -511,7 +511,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             Page.FONT -> FontSizeDialog(model.fontSize,model::changeFontSize,onClose=::back)
             Page.CTRL -> ControlShortcutsSheet(model.controlItems,model::saveControlShortcuts,onClose=::back)
             Page.FN_MACROS -> FnMacrosSheet(model.fnMacros,model::saveFnMacros,onClose=::back)
-            Page.KEYBOARD -> KeyboardToolbarSheet(model.toolbarKeys,model::changeToolbar,onClose=::back)
+            Page.KEYBOARD -> KeyboardToolbarSheet(model.toolbarRows, model.toolbarButtons, model::changeToolbar, onClose = ::back)
             Page.NETWORK -> NetworkSheet(model.activeServer,state.connected,onClose=::back)
             Page.SSH -> SshKeysSheet(onClose=::back)
             Page.ABOUT -> AboutSheet(onClose=::back, onNotice={model.notificationNotice=it})

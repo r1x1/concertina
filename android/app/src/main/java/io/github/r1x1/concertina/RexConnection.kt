@@ -182,7 +182,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         if(target==keyTarget()) type(TerminalInput.key(name))
     }
     internal fun macroForTarget(macro: FnMacro, target: String) {
-        if (target != keyTarget() || !macro.enabled) return
+        if (target != keyTarget()) return
         val input = FnMacroConfig.terminalInput(macro.sequence) ?: return
         sendInput(input, applyModifiers = false)
     }

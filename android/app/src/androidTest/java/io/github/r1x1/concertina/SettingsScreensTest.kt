@@ -130,7 +130,7 @@ class SettingsScreensTest {
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
             SettingsWindow(depth=if(editingToolbar) 2 else 0,
                 backDescription="Back to keyboard".takeIf {editingToolbar}) {
-                if(editingToolbar) KeyboardToolbarSheet(model.toolbarKeys,model::changeToolbar,onClose={editingToolbar=false})
+                if(editingToolbar) KeyboardToolbarSheet(model.toolbarRows,model.toolbarButtons,model::changeToolbar,onClose={editingToolbar=false})
                 else PreferencesForTest(model,page=page,onPage={page=it},onToolbar={editingToolbar=true})
             }
         }}

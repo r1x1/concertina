@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -21,7 +22,7 @@ class PaneInputRowTest {
         ui.runOnIdle {
             model=RexModel(application,preferences)
             store.put("model",model)
-            model.changeToolbar(listOf(ToolbarKey.ENTER))
+            model.changeToolbar(listOf(ToolbarRow("enter", listOf(ToolbarKey.ENTER.id))))
             model.changeSeparateSendAndNewline(true)
             model.changeEnterSubmits(true)
         }
@@ -61,7 +62,7 @@ class PaneInputRowTest {
         ui.runOnIdle {
             model=RexModel(application,preferences)
             store.put("model",model)
-            model.changeToolbar(listOf(ToolbarKey.ESCAPE,ToolbarKey.ENTER))
+            model.changeToolbar(listOf(ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id, ToolbarKey.ENTER.id))))
             model.changeSeparateSendAndNewline(true)
             model.changeEnterSubmits(false)
         }
@@ -80,6 +81,50 @@ class PaneInputRowTest {
             assertEquals(buttonFill("More terminal keys"), buttonFill("Show keyboard"))
         } finally {
             ui.runOnIdle {store.clear()}
+            application.deleteSharedPreferences(preferences)
+        }
+    }
+
+    @Test fun savedToolbarRowsShowKeysShortcutsAndMacrosAboveTheFixedControls() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = "pane-input-rows-${System.nanoTime()}"
+        val store = ViewModelStore()
+        val shortcut = ToolbarButton.Shortcut(ControlShortcut("Switch pane", "w + w"))
+        val macro = ToolbarButton.Macro(FnMacro("status", "Status", "git status<Enter>"))
+        lateinit var model: RexModel
+        ui.runOnIdle {
+            val initial = RexModel(application, preferences)
+            store.put("initial", initial)
+            initial.saveControlShortcuts(ControlShortcutConfig.editorText(listOf(shortcut.shortcut)))
+            initial.saveFnMacros(listOf(macro.macro))
+            initial.changeToolbar(listOf(
+                ToolbarRow("mixed", listOf(ToolbarKey.TAB.id, shortcut.id, macro.id)),
+                ToolbarRow("empty"),
+                ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id)),
+            ))
+            model = RexModel(application, preferences)
+            store.put("model", model)
+        }
+        try {
+            ui.setContent {
+                ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+                    PaneInputRow(model, model.activeClient, AppState(), controlled = true, ready = true, keyboard = false,
+                        onKeyboard = {}, paste = { false }, onKeyboardSettings = {})
+                }
+            }
+            fun bounds(description: String) = ui.onNodeWithContentDescription(description)
+                .assertIsDisplayed().getUnclippedBoundsInRoot()
+            val tab = bounds("Tab")
+            val shortcutBounds = bounds("Switch pane")
+            val macroBounds = bounds("Status")
+            val escape = bounds("Escape")
+            assertEquals(tab.top, shortcutBounds.top)
+            assertEquals(tab.top, macroBounds.top)
+            assertTrue(macroBounds.bottom < escape.top)
+            assertEquals(escape.top, bounds("More terminal keys").top)
+            assertEquals(escape.top, bounds("Show keyboard").top)
+        } finally {
+            ui.runOnIdle { store.clear() }
             application.deleteSharedPreferences(preferences)
         }
     }

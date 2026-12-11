@@ -13,9 +13,17 @@ import org.junit.Test
 
 class KeyboardToolbarTest {
     @get:Rule val ui=createComposeRule()
+    private val buttons = ToolbarLayout.catalog(ControlShortcutConfig.defaults, FnMacroConfig.defaults)
+
+    @Composable private fun SingleRowEditor(onSave: (List<ToolbarKey>) -> Unit, onClose: () -> Unit) {
+        KeyboardToolbarSheet(ToolbarLayout.defaultRows, buttons, { rows ->
+            onSave(rows.single().buttons.map { buttons.getValue(it) as ToolbarKey })
+        }, onClose)
+    }
+
     @Test fun dragSortsRemovesAddsAndReplacesAtTheLimit() {
         var saved: List<ToolbarKey>?=null
-        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {KeyboardToolbarSheet(ToolbarLayout.defaults,{saved=it},{})}}
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {SingleRowEditor({saved=it},{})}}
         capture()
         drag("Toolbar slot 1: Escape","Toolbar slot 3: Alt")
         ui.onNodeWithContentDescription("Toolbar slot 3: Escape").assertExists()
@@ -35,7 +43,7 @@ class KeyboardToolbarTest {
     @Test fun paletteNamesTheEffectOfTheNextTap() {
         var saved: List<ToolbarKey>? = null
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) {
-            KeyboardToolbarSheet(ToolbarLayout.defaults, { saved = it }, {})
+            SingleRowEditor( { saved = it }, {})
         } }
         ui.onNodeWithText("Replace Escape").assertIsDisplayed()
         ui.onNodeWithText("Reset defaults").assertIsNotEnabled()
@@ -53,9 +61,57 @@ class KeyboardToolbarTest {
         ui.runOnIdle { assertEquals(ToolbarLayout.defaults - ToolbarKey.ALT + ToolbarKey.ALT, saved) }
     }
 
+    @Test fun newRowStartsAboveTheOriginalAndItsGripReordersMixedButtons() {
+        val shortcut = ToolbarButton.Shortcut(ControlShortcut("Switch pane", "w + w"))
+        val macro = ToolbarButton.Macro(FnMacro("status", "Status", "git status<Enter>"))
+        var saved: List<ToolbarRow> = emptyList()
+        ui.setContent {
+            ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+                KeyboardToolbarSheet(ToolbarLayout.defaultRows, buttons + listOf(shortcut, macro).associateBy { it.id },
+                    onSave = { saved = it }, onClose = {})
+            }
+        }
+
+        ui.onNodeWithText("Add row").performClick()
+        ui.onNodeWithContentDescription("Row 2, Toolbar slot 1: Escape").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Available button: Paste").performClick()
+        ui.onNodeWithText("Ctrl shortcuts").performClick()
+        ui.onNodeWithContentDescription("Available toolbar buttons")
+            .performScrollToNode(hasContentDescription("Available button: Switch pane"))
+        ui.onNodeWithContentDescription("Available button: Switch pane").performClick()
+        ui.onNodeWithText("Macros").performClick()
+        ui.onNodeWithContentDescription("Available button: Status").performClick()
+        ui.onNodeWithContentDescription("Row 1, Toolbar slot 3: Status").assertIsSelected()
+
+        drag("Reorder toolbar row 1", "Reorder toolbar row 2", hold = false)
+        ui.onNodeWithContentDescription("Row 1, Toolbar slot 1: Escape").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Row 2, Toolbar slot 3: Status").assertIsSelected()
+        ui.onNodeWithText("Save").performClick()
+        ui.runOnIdle {
+            assertEquals(ToolbarLayout.defaultRows.single(), saved.first())
+            assertEquals(listOf(ToolbarKey.PASTE.id, shortcut.id, macro.id), saved.last().buttons)
+        }
+    }
+
+    @Test fun buttonsCanMoveBetweenRowsAndRowsCanBeRemoved() {
+        var saved: List<ToolbarRow> = emptyList()
+        ui.setContent {
+            ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+                KeyboardToolbarSheet(ToolbarLayout.defaultRows, buttons, { saved = it }, {})
+            }
+        }
+        ui.onNodeWithText("Add row").performClick()
+        drag("Row 2, Toolbar slot 1: Escape", "Toolbar row 1 drop area")
+        ui.onNodeWithContentDescription("Row 1, Toolbar slot 1: Escape").assertIsSelected()
+        ui.onNodeWithContentDescription("Row 2, Toolbar slot 1: Escape").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Remove row").performClick()
+        ui.onNodeWithText("Save").performClick()
+        ui.runOnIdle { assertEquals(ToolbarLayout.defaultRows.single().buttons.drop(1), saved.single().buttons) }
+    }
+
     @Test fun tappingAndAccessibilityCanEditWithoutDraggingAndCancelKeepsTheOrder() {
         var saved: List<ToolbarKey>?=null
-        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {KeyboardToolbarSheet(ToolbarLayout.defaults,{saved=it},{})}}
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {SingleRowEditor({saved=it},{})}}
         ui.onNodeWithText("Remove selected").performClick()
         ui.onNodeWithContentDescription("Available button: Paste").performClick()
         val actions=ui.onNodeWithContentDescription("Toolbar slot 7: Paste").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
@@ -71,7 +127,7 @@ class KeyboardToolbarTest {
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale=2f),
                 LocalLayoutDirection provides direction) {
-                KeyboardToolbarSheet(ToolbarLayout.defaults,{}, {})
+                SingleRowEditor({}, {})
             }
         }}
         val remove=ui.onNodeWithText("Remove selected").getUnclippedBoundsInRoot()
@@ -99,7 +155,7 @@ class KeyboardToolbarTest {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
             SettingsWindow {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-                    KeyboardToolbarSheet(ToolbarLayout.defaults, {}, {})
+                    SingleRowEditor( {}, {})
                 }
             }
         } }
@@ -122,7 +178,7 @@ class KeyboardToolbarTest {
     }
     @Test fun paletteScrollingAndBoundaryFlingsNeverMoveOrDismissTheDrawer() {
         var closed=false
-        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {KeyboardToolbarSheet(ToolbarLayout.defaults,{}, {closed=true})}}
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {SingleRowEditor({}, {closed=true})}}
         val initial=ui.onNodeWithText("Keyboard toolbar").fetchSemanticsNode().boundsInRoot.top
         val palette=ui.onNodeWithContentDescription("Available toolbar buttons")
         repeat(3) {
@@ -144,7 +200,7 @@ class KeyboardToolbarTest {
         var dismissals=0
         var open by mutableStateOf(true)
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
-            if(open) KeyboardToolbarSheet(ToolbarLayout.defaults,{}, {dismissals++;open=false})
+            if(open) SingleRowEditor({}, {dismissals++;open=false})
         }}
         ui.onNodeWithText("PREVIEW").performClick()
         ui.runOnIdle {assertEquals(0,dismissals)}
@@ -153,11 +209,12 @@ class KeyboardToolbarTest {
         ui.onNodeWithContentDescription("Close keyboard toolbar").performClick()
         ui.runOnIdle {assertEquals(2,dismissals)}
     }
-    private fun drag(source: String,target: String) {
+    private fun drag(source: String, target: String, hold: Boolean = true) {
         val from=ui.onNodeWithContentDescription(source).fetchSemanticsNode().boundsInRoot
         val to=ui.onNodeWithContentDescription(target).fetchSemanticsNode().boundsInRoot
         ui.onNodeWithContentDescription(source).performTouchInput {
-            down(center);advanceEventTime(700)
+            down(center)
+            if (hold) advanceEventTime(700)
             moveTo(to.center-from.topLeft,delayMillis=300)
             up()
         }

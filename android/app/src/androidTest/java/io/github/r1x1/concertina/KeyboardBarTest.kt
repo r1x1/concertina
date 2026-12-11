@@ -182,7 +182,7 @@ class KeyboardBarTest {
         val model = ui.runOnIdle {
             RexModel(application, preferences).also {
                 store.put("dock", it)
-                it.changeToolbar(listOf(ToolbarKey.CONTROL, ToolbarKey.ARROWS))
+                it.changeToolbar(listOf(ToolbarRow("keys", listOf(ToolbarKey.CONTROL.id, ToolbarKey.ARROWS.id))))
                 it.activeClient.close()
             }
         }
@@ -376,7 +376,7 @@ class KeyboardBarTest {
         val model = ui.runOnIdle {
             RexModel(application, preferences).also {
                 store.put("dock", it)
-                it.changeToolbar(listOf(ToolbarKey.ESCAPE, ToolbarKey.ENTER))
+                it.changeToolbar(listOf(ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id, ToolbarKey.ENTER.id))))
             }
         }
         try {
@@ -402,7 +402,7 @@ class KeyboardBarTest {
                 assertEquals(48f, (bounds.bottom - bounds.top).value, 0.6f)
             }
 
-            ui.runOnIdle { model.changeToolbar(ToolbarLayout.defaults.dropLast(1) + ToolbarKey.F12) }
+            ui.runOnIdle { model.changeToolbar(listOf(ToolbarLayout.defaultRows.single().let { it.copy(buttons = it.buttons.dropLast(1) + ToolbarKey.F12.id) })) }
             ui.onNodeWithContentDescription("Escape").assertIsDisplayed()
             ui.onNodeWithContentDescription("F12").performScrollTo().assertIsDisplayed()
             ui.onNodeWithContentDescription("More terminal keys").assertIsDisplayed()
