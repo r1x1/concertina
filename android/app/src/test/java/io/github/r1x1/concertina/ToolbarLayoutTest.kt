@@ -53,6 +53,9 @@ class ToolbarLayoutTest {
     }
     @Test fun railFillsAvailableWidthWhenKeysFitAndScrollsOnlyOnOverflow() {
         val defaultKeys = ToolbarLayout.defaults
+        // 390 dp portrait, minus the outer padding, fixed controls and their gaps.
+        assertFalse(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 270f).scrollable)
+        assertTrue(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 270f, fontScale = 2f).scrollable)
         assertFalse(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 300f).scrollable)
         assertFalse(ToolbarRailLayout.plan(defaultKeys.take(3), availableWidthDp = 220f).scrollable)
         assertTrue(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 240f).scrollable)

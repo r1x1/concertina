@@ -16,10 +16,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -162,6 +165,24 @@ internal fun resolvePaneStatusModel(
     }
 }
 
+private val PaneHeaderActionWidth = 40.dp
+private val PaneHeaderTitleStyle = SettingsType.paneTitle.copy(
+    fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
+)
+private val PaneHeaderStatusStyle = SettingsType.detail.copy(
+    fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium,
+)
+private val PaneHeaderSeparatorStyle = SettingsType.detail.copy(fontSize = 11.5.sp, lineHeight = 14.sp)
+private val PaneHeaderSubtitleSpacing = 5.dp
+private val PaneSwitcherChromeWidth = 27.dp
+private val PaneSwitcherTextStyle = TextStyle(
+    fontFamily = MonoUi, fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium,
+)
+
+private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
+    fontSize = if (mono) 11.sp else 11.5.sp, lineHeight = 14.sp, fontFamily = if (mono) MonoUi else null,
+)
+
 @Composable internal fun PaneStatusBar(
     title: String,
     program: ProgramIdentity,
@@ -191,131 +212,172 @@ internal fun resolvePaneStatusModel(
         PaneStatusTone.ACTIVE, PaneStatusTone.NEUTRAL -> colors.onSurfaceVariant
     }
     val selectedIndex = remember(siblings, selectedId) { siblings.indexOfFirst { it.id == selectedId } }
+    val showSwitcher = siblings.size > 1 && selectedIndex >= 0
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    fun textWidth(text: String, style: TextStyle) = with(density) {
+        textMeasurer.measure(text, style, maxLines = 1).size.width.toDp()
+    }
+    val switcherWidth = if (showSwitcher) {
+        textWidth("${selectedIndex + 1}/${siblings.size}", PaneSwitcherTextStyle) + PaneSwitcherChromeWidth
+    } else 0.dp
 
-    Column(modifier.fillMaxWidth().background(colors.surfaceContainer)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(PaneStatusBarHeight)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            StatusBarIconButton(
-                icon = ChromeIcon.GRID,
-                description = "Workspace browser",
-                onClick = onBrowser,
-            )
+    BoxWithConstraints(modifier.fillMaxWidth().background(colors.surfaceContainer)) {
+        val rowSpacing = 4.dp
+        val rowGaps = rowSpacing * if (showSwitcher) 4 else 3
+        // Reserve the icon, gutter and padding inside the inline identity before estimating its text width.
+        val availableTitleWidth = maxWidth - PaneHeaderActionWidth * 3 - switcherWidth - rowGaps - rowSpacing * 2 - 38.dp
+        val legibleTitleWidth = with(density) { PaneHeaderTitleStyle.fontSize.toDp() * 7 }
+        val stackedIdentity = availableTitleWidth < legibleTitleWidth && run {
+            val titleWidth = textWidth(displayTitle, PaneHeaderTitleStyle)
+            val contextWidth = textWidth(statusModel.contextLabel, paneHeaderContextStyle(statusModel.contextMono))
+            val statusWidth = if (statusModel.statusLabel.isBlank()) 0.dp else {
+                val dotWidth = if (statusModel.spinning) 10.dp else 5.5.dp
+                val separatorWidth = if (statusModel.contextLabel.isBlank()) 0.dp else {
+                    textWidth("·", PaneHeaderSeparatorStyle) + PaneHeaderSubtitleSpacing * 2
+                }
+                textWidth(statusModel.statusLabel, PaneHeaderStatusStyle) + dotWidth + PaneHeaderSubtitleSpacing + separatorWidth
+            }
+            maxOf(titleWidth, statusWidth + contextWidth) > availableTitleWidth
+        }
+        Column {
             Row(
                 Modifier
-                    .weight(1f)
-                    .padding(horizontal = 2.dp),
+                    .fillMaxWidth()
+                    .heightIn(min = PaneStatusBarMinHeight)
+                    .padding(horizontal = rowSpacing),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(rowSpacing),
             ) {
-                Box(
-                    Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceVariant.copy(alpha = 0.72f))
-                        .border(0.5.dp, colors.outline.copy(alpha = 0.48f), RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ProgramIcon(program, Modifier.size(15.dp))
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                    Text(
-                        displayTitle,
-                        style = SettingsType.paneTitle.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                StatusBarIconButton(
+                    icon = ChromeIcon.GRID,
+                    description = "Workspace browser",
+                    onClick = onBrowser,
+                )
+                if (stackedIdentity) {
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    PaneHeaderIdentity(
+                        displayTitle, program, statusModel, toneColor, statusTextColor,
+                        modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
                     )
-                    if (statusModel.hasSecondaryLine) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            if (statusModel.statusLabel.isNotBlank()) {
-                                if (statusModel.spinning) {
-                                    OperationSpinner(
-                                        size = 10.dp,
-                                        strokeWidth = 1.4.dp,
-                                        color = toneColor,
-                                        indeterminateSemantics = true,
-                                    )
-                                } else {
-                                    CalmStatusDot(
-                                        color = toneColor,
-                                        pulsing = statusModel.pulsing,
-                                        size = 5.5.dp,
-                                    )
-                                }
-                                Text(
-                                    statusModel.statusLabel,
-                                    style = SettingsType.detail.copy(
-                                        fontSize = 11.5.sp,
-                                        lineHeight = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                    color = statusTextColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (statusModel.statusLabel.isNotBlank() && statusModel.contextLabel.isNotBlank()) {
-                                Text(
-                                    "·",
-                                    style = SettingsType.detail.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
-                                    color = colors.onSurfaceVariant.copy(alpha = 0.55f),
-                                )
-                            }
-                            if (statusModel.contextLabel.isNotBlank()) {
-                                Text(
-                                    statusModel.contextLabel,
-                                    Modifier.weight(1f, fill = false),
-                                    style = SettingsType.detail.copy(
-                                        fontSize = if (statusModel.contextMono) 11.sp else 11.5.sp,
-                                        lineHeight = 14.sp,
-                                        fontFamily = if (statusModel.contextMono) MonoUi else null,
-                                    ),
-                                    color = colors.onSurfaceVariant.copy(alpha = 0.88f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                }
+                StatusBarIconButton(
+                    icon = ChromeIcon.ADD,
+                    description = "New pane",
+                    enabled = ready && selectedIndex >= 0,
+                    onClick = onNewPane,
+                )
+                if (showSwitcher) {
+                    PaneSiblingPill(
+                        siblings = siblings,
+                        selectedIndex = selectedIndex,
+                        enabled = ready,
+                        onSelect = onSelectPane,
+                    )
+                }
+                StatusBarIconButton(
+                    icon = ChromeIcon.MORE,
+                    description = "Terminal actions",
+                    onClick = onMenu,
+                )
+            }
+            if (stackedIdentity) {
+                PaneHeaderIdentity(
+                    displayTitle, program, statusModel, toneColor, statusTextColor,
+                    modifier = Modifier.fillMaxWidth().padding(start = 11.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+                    titleLines = 2,
+                )
+            }
+            if (statusModel.progress != null) {
+                DeterminateHairlineProgress(progress = statusModel.progress, color = toneColor)
+            } else {
+                HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
+            }
+        }
+    }
+}
+
+@Composable private fun PaneHeaderIdentity(
+    title: String,
+    program: ProgramIdentity,
+    status: PaneStatusModel,
+    toneColor: Color,
+    statusTextColor: Color,
+    modifier: Modifier,
+    titleLines: Int = 1,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(26.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceVariant.copy(alpha = 0.72f))
+                .border(0.5.dp, colors.outline.copy(alpha = 0.48f), RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            ProgramIcon(program, Modifier.size(15.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(
+                title,
+                style = PaneHeaderTitleStyle,
+                color = colors.onSurface,
+                maxLines = titleLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (status.hasSecondaryLine) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PaneHeaderSubtitleSpacing),
+                ) {
+                    if (status.statusLabel.isNotBlank()) {
+                        if (status.spinning) {
+                            OperationSpinner(
+                                size = 10.dp,
+                                strokeWidth = 1.4.dp,
+                                color = toneColor,
+                                indeterminateSemantics = true,
+                            )
+                        } else {
+                            CalmStatusDot(
+                                color = toneColor,
+                                pulsing = status.pulsing,
+                                size = 5.5.dp,
+                            )
                         }
+                        Text(
+                            status.statusLabel,
+                            style = PaneHeaderStatusStyle,
+                            color = statusTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (status.statusLabel.isNotBlank() && status.contextLabel.isNotBlank()) {
+                        Text(
+                            "·",
+                            style = PaneHeaderSeparatorStyle,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.55f),
+                        )
+                    }
+                    if (status.contextLabel.isNotBlank()) {
+                        Text(
+                            status.contextLabel,
+                            Modifier.weight(1f, fill = false),
+                            style = paneHeaderContextStyle(status.contextMono),
+                            color = colors.onSurfaceVariant.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
-            StatusBarIconButton(
-                icon = ChromeIcon.ADD,
-                description = "New pane",
-                enabled = ready && selectedIndex >= 0,
-                onClick = onNewPane,
-            )
-            if (siblings.size > 1 && selectedIndex >= 0) {
-                PaneSiblingPill(
-                    siblings = siblings,
-                    selectedIndex = selectedIndex,
-                    enabled = ready,
-                    onSelect = onSelectPane,
-                )
-            }
-            StatusBarIconButton(
-                icon = ChromeIcon.MORE,
-                description = "Terminal actions",
-                onClick = onMenu,
-            )
-        }
-        if (statusModel.progress != null) {
-            DeterminateHairlineProgress(progress = statusModel.progress, color = toneColor)
-        } else {
-            HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
         }
     }
 }
@@ -329,7 +391,7 @@ internal fun resolvePaneStatusModel(
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier
-            .size(width = 40.dp, height = 36.dp)
+            .size(width = PaneHeaderActionWidth, height = 36.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -365,10 +427,7 @@ internal fun resolvePaneStatusModel(
         ) {
             Text(
                 "${selectedIndex + 1}/${siblings.size}",
-                fontFamily = MonoUi,
-                fontSize = 11.5.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
+                style = PaneSwitcherTextStyle,
                 color = colors.onSurfaceVariant,
             )
             ChromeSymbol(ChromeIcon.CHEVRON, Modifier.size(12.dp), colors.onSurfaceVariant.copy(alpha = 0.8f))

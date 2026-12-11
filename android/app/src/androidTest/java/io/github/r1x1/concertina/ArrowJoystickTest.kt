@@ -194,7 +194,7 @@ class ArrowJoystickTest {
     }
     @Test fun backClosesThePopupWithoutSendingInput() {
         fixture()
-        ui.onNodeWithContentDescription("Arrow keys").performClick()
+        ui.onNodeWithContentDescription("Arrow keys").performTouchInput { doubleClick() }
         ui.onNodeWithContentDescription("Arrow key popup").assertIsDisplayed()
         androidx.test.espresso.Espresso.pressBack()
         ui.onNodeWithContentDescription("Arrow key popup").assertDoesNotExist()

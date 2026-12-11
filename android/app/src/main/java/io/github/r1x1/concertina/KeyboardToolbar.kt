@@ -76,7 +76,7 @@ internal object ToolbarRailLayout {
     const val SCROLL_GAP_DP = 5f
 
     fun minKeyWidthDp(key: ToolbarKey, fontScale: Float = 1f): Float {
-        if (key.showsIcon) return 35f
+        if (key.showsIcon) return 33f // 19 dp icon with 7 dp on each side
         val scale = fontScale.coerceIn(1f, 1.5f)
         val base = when {
             key.keyCap.length >= 4 -> 40f

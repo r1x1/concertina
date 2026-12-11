@@ -1,16 +1,13 @@
 package io.github.r1x1.concertina
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +70,14 @@ import androidx.compose.ui.unit.sp
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                programResume?.let { status ->
+                    Text(
+                        status.summary(),
+                        Modifier.padding(top = 2.dp),
+                        style = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
             SheetActionRow("Copy viewport", ChromeIcon.COPY) {
                 onCopy()
@@ -100,22 +105,6 @@ import androidx.compose.ui.unit.sp
                 enabled = ready,
             ) {
                 onDismiss(); onControl()
-            }
-            if (programResume != null) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.surfaceContainerHigh.copy(alpha = 0.7f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        programResume.summary(),
-                        style = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                        color = colors.onSurfaceVariant,
-                    )
-                }
             }
             if (onClosePane != null) {
                 HorizontalDivider(

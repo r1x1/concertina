@@ -1,6 +1,7 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,12 +83,9 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
         Column(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
             HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(PaneToolbarHeight)
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                Modifier.toolbarRow(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(ToolbarActionGap),
             ) {
                 if (model.toolbarKeys.isNotEmpty()) {
                     ShortcutKeyRail(
@@ -171,9 +169,7 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
     onKey: (ToolbarKey) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
     val fontScale = LocalDensity.current.fontScale
-    val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
     BoxWithConstraints(modifier) {
         val plan = remember(keys, maxWidth, fontScale) {
             ToolbarRailLayout.plan(keys, maxWidth.value, fontScale)
@@ -271,26 +267,26 @@ private val ExtraFunctionRows = (1..12).map { "F$it" to "f$it" }.chunked(4)
                 }
             }
         }
-        if (plan.scrollable && scroll.canScrollBackward) {
-            val fade = listOf(colors.surfaceContainer, Color.Transparent)
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .width(6.dp)
-                    .fillMaxHeight()
-                    .background(Brush.horizontalGradient(if (leftToRight) fade else fade.reversed())),
-            )
-        }
-        if (plan.scrollable && scroll.canScrollForward) {
-            val fade = listOf(Color.Transparent, colors.surfaceContainer)
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(6.dp)
-                    .fillMaxHeight()
-                    .background(Brush.horizontalGradient(if (leftToRight) fade else fade.reversed())),
-            )
-        }
+        if (plan.scrollable) ToolbarRailFades(scroll)
+    }
+}
+
+@Composable internal fun BoxScope.ToolbarRailFades(scroll: ScrollState) {
+    val surface = MaterialTheme.colorScheme.surfaceContainer
+    val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val startFade = listOf(surface, Color.Transparent)
+    val endFade = startFade.reversed()
+    if (scroll.canScrollBackward) {
+        Box(
+            Modifier.align(Alignment.CenterStart).width(6.dp).fillMaxHeight()
+                .background(Brush.horizontalGradient(if (leftToRight) startFade else endFade)),
+        )
+    }
+    if (scroll.canScrollForward) {
+        Box(
+            Modifier.align(Alignment.CenterEnd).width(6.dp).fillMaxHeight()
+                .background(Brush.horizontalGradient(if (leftToRight) endFade else startFade)),
+        )
     }
 }
 

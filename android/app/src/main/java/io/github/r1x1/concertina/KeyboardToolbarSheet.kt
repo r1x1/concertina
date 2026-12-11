@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -26,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -43,6 +46,9 @@ import androidx.compose.ui.zIndex
     var paletteBounds by remember {mutableStateOf(Rect.Zero)}
     val slotBounds=remember {mutableMapOf<ToolbarKey,Rect>()}
     val availableBounds=remember {mutableMapOf<ToolbarKey,Rect>()}
+    val selectedKey = draft.getOrNull(selected)
+    val full = draft.size == ToolbarLayout.MAX_KEYS
+    val revealSlot = remember { BringIntoViewRequester() }
     val density=LocalDensity.current
     val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
     fun update(value: List<ToolbarKey>) {encoded=ToolbarLayout.encode(value);selected=selected.coerceIn(0,(value.size-1).coerceAtLeast(0))}
@@ -87,12 +93,14 @@ import androidx.compose.ui.zIndex
                         Text("Remove selected",style=SettingsType.detail)
                     }
                 }
-                Row(Modifier.fillMaxWidth().height(PaneToolbarHeight).background(colors.surfaceContainer)
-                    .padding(horizontal=4.dp,vertical=1.dp),
-                    horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.background(colors.surfaceContainer).toolbarRow(),
+                    horizontalArrangement=Arrangement.spacedBy(ToolbarActionGap),verticalAlignment=Alignment.CenterVertically) {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()
                         .onGloballyPositioned {toolbarBounds=it.boundsInRoot()}
                         .semantics {contentDescription="Your toolbar drop area"}) {
+                        LaunchedEffect(selectedKey) {
+                            if (selectedKey != null) revealSlot.bringIntoView()
+                        }
                         val plan=ToolbarRailLayout.plan(draft,maxWidth.value,density.fontScale)
                         val scroll=rememberScrollState()
                         if(draft.isEmpty()) Box(Modifier.fillMaxSize().clip(DockKeyShape)
@@ -106,7 +114,7 @@ import androidx.compose.ui.zIndex
                                 val palette=rememberDockKeyPalette(active=highlighted,readable=true)
                                 val width=if(plan.scrollable) Modifier.width(ToolbarRailLayout.scrollKeyWidthDp(item,density.fontScale).dp)
                                     else Modifier.weight(1f)
-                                Box(width.fillMaxHeight().onGloballyPositioned {slotBounds[item]=it.boundsInRoot()}
+                                Box(width.fillMaxHeight().then(if (index == selected) Modifier.bringIntoViewRequester(revealSlot) else Modifier).onGloballyPositioned {slotBounds[item]=it.boundsInRoot()}
                                     .clip(DockKeyShape).background(palette.container).border(1.dp,palette.border,DockKeyShape)
                                     .graphicsLayer {alpha=if(dragged==item) .3f else 1f}
                                     .clickable(role=Role.Tab) {selected=index}
@@ -123,6 +131,7 @@ import androidx.compose.ui.zIndex
                                 }
                             }}
                         }
+                        if (plan.scrollable) ToolbarRailFades(scroll)
                     }
                     val fixed=colors.idleToolbarActionPalette()
                     Box(Modifier.toolbarActionKey(fixed).clearAndSetSemantics {contentDescription="Fn, fixed toolbar control"},
@@ -131,40 +140,60 @@ import androidx.compose.ui.zIndex
                         contentAlignment=Alignment.Center) {ChromeSymbol(ChromeIcon.KEYBOARD,Modifier.size(20.dp),fixed.content)}
                 }
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-                Row(Modifier.fillMaxWidth().padding(start=24.dp,end=16.dp,top=18.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(fromToolbar && dragged!=null) "DROP HERE TO REMOVE" else "AVAILABLE KEYS",Modifier.weight(1f),style=SettingsType.section,
-                        color=if(overPalette && fromToolbar) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                val choosingLabel = when {
+                    fromToolbar && dragged != null -> "Drop here to remove"
+                    full && selectedKey != null -> "Replace ${selectedKey.label}"
+                    else -> "Add a key"
                 }
-                LazyVerticalGrid(columns=GridCells.Fixed(4),modifier=Modifier.fillMaxWidth().weight(1f)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(choosingLabel, Modifier.semantics { heading() }, style = SettingsType.row,
+                        color = if (overPalette && fromToolbar) colors.error else colors.onSurface)
+                    if (dragged == null) Text("Tap a toolbar key to select it. Hold and drag to reorder.",
+                        style = SettingsType.detail, color = colors.onSurfaceVariant)
+                }
+                val minimumCellWidth = 86.dp * density.fontScale.coerceAtLeast(1f)
+                val tileVerticalPadding = 4.dp
+                val textMeasurer = rememberTextMeasurer()
+                val keyStyle = LocalTextStyle.current.merge(DockKeyLabelStyle)
+                val minimumCellHeight = remember(textMeasurer, density, keyStyle) {
+                    with(density) {
+                        val keyLine = textMeasurer.measure("Ag", style = keyStyle, maxLines = 1).size.height
+                        val detailLine = textMeasurer.measure("Ag", style = SettingsType.detail, maxLines = 1).size.height
+                        val keyHeight = maxOf(19.dp.roundToPx(), keyLine)
+                        maxOf(58.dp, (keyHeight + detailLine).toDp() + tileVerticalPadding * 2)
+                    }
+                }
+                LazyVerticalGrid(columns=GridCells.Adaptive(minimumCellWidth),modifier=Modifier.fillMaxWidth().weight(1f)
                     .onGloballyPositioned {paletteBounds=it.boundsInRoot()}
                     .semantics {contentDescription="Available toolbar buttons"},contentPadding=PaddingValues(8.dp),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     items(ToolbarKey.entries.filter {it !in draft},key={it.id}) {item->
                         DisposableEffect(item) {onDispose {availableBounds.remove(item)}}
-                        Column(Modifier.height(58.dp).onGloballyPositioned {availableBounds[item]=it.boundsInRoot()}
+                        Column(Modifier.heightIn(min = minimumCellHeight).onGloballyPositioned {availableBounds[item]=it.boundsInRoot()}
                             .clip(RoundedCornerShape(9.dp)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(9.dp))
                             .graphicsLayer {alpha=if(dragged==item) .3f else 1f}
-                            .clickable(role=Role.Button) {
+                            .clickable(role=Role.Button, onClickLabel = if (full && selectedKey != null)
+                                "Replace ${selectedKey.label} with ${item.label}" else "Add ${item.label}") {
                                 val result=if(draft.size<ToolbarLayout.MAX_KEYS) draft+item else ToolbarLayout.assign(draft,selected,item)
                                 update(result);selected=result.indexOf(item).coerceAtLeast(0)
-                            }.semantics {contentDescription="Available button: ${item.label}"},
+                            }.semantics {
+                                contentDescription = "Available button: ${item.label}"
+                            }.padding(horizontal = 2.dp, vertical = tileVerticalPadding),
                             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                             if(item.showsIcon && item.icon!=null) {
                                 ChromeSymbol(item.icon,Modifier.size(19.dp),MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(item.label,style=SettingsType.detail,maxLines=2,overflow=TextOverflow.Ellipsis)
                             } else if(item.keyCap!=item.label) {
                                 DockKeyLabel(item.keyCap,MaterialTheme.colorScheme.onSurface)
-                                Text(item.label,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Text(item.label,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                             } else {
                                 DockKeyLabel(item.label,MaterialTheme.colorScheme.onSurface)
                             }
                         }
                     }
                 }
-                Text("Tap a key to add it. Hold and drag the preview to reorder.",Modifier.padding(horizontal=24.dp,vertical=12.dp),
-                    style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
                 Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=14.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                    OutlinedButton(onClick={update(ToolbarLayout.defaults)}) {Text("Reset defaults",style=SettingsType.detail)}
+                    OutlinedButton(onClick={update(ToolbarLayout.defaults)}, enabled=draft!=ToolbarLayout.defaults) {Text("Reset defaults",style=SettingsType.detail)}
                     Button(onClick={onSave(draft);onClose()}) {Text("Save",style=SettingsType.row)}
                 }
             }

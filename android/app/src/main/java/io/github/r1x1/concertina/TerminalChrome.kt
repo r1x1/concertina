@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -99,9 +101,14 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
 }
 
 internal val MonoUi = FontFamily(Font(R.font.jetbrains_mono_regular),Font(R.font.jetbrains_mono_bold,FontWeight.Bold))
-internal val PaneStatusBarHeight = 44.dp
-internal val PaneToolbarHeight = 50.dp
+internal val PaneStatusBarMinHeight = 44.dp
+internal val ToolbarActionGap = 5.dp
+internal fun Modifier.toolbarRow() =
+    fillMaxWidth().padding(horizontal = 7.dp, vertical = 5.dp).height(48.dp)
 internal val DockKeyShape = RoundedCornerShape(10.dp)
+internal val DockKeyLabelStyle = TextStyle(
+    fontFamily = MonoUi, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp,
+)
 
 internal data class DockKeyPalette(val container: Color, val border: Color, val content: Color)
 
@@ -163,15 +170,14 @@ internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
     Text(
         label,
         Modifier.padding(horizontal = 3.dp),
-        fontFamily = MonoUi,
-        fontSize = if (label.length >= 4) 11.5.sp else 12.sp,
-        lineHeight = 14.sp,
+        fontSize = if (label.length >= 4) 11.5.sp else DockKeyLabelStyle.fontSize,
         fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
         color = color,
         letterSpacing = if (label.length >= 4) (-0.25).sp else 0.sp,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
+        style = LocalTextStyle.current.merge(DockKeyLabelStyle),
     )
 }
 

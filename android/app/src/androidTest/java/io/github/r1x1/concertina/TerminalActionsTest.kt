@@ -37,7 +37,7 @@ class TerminalActionsTest {
                         onCopy = { actions.add("copy viewport") },
                         onDismiss = { actions.add("dismiss") },
                         onClosePane = { actions.add("close pane") },
-                        programResume = null,
+                        programResume = ProgramResumeStatus("blocked", "Codex", "dir_not_allowed"),
                     )
                 }
             }
@@ -47,6 +47,9 @@ class TerminalActionsTest {
         val paste = ui.onNodeWithText("Paste").assertIsNotEnabled()
         val file = ui.onNodeWithText("Attach file").assertIsNotEnabled()
         val image = ui.onNodeWithText("Attach image").assertIsNotEnabled()
+        val resume = ui.onNodeWithText("Codex · Working directory is outside the resume rule")
+            .assertIsDisplayed().assertHasNoClickAction()
+        assertTrue(resume.getUnclippedBoundsInRoot().bottom <= copy.getUnclippedBoundsInRoot().top)
         val bounds = listOf(copy, paste, file, image).map { it.getUnclippedBoundsInRoot() }
         for ((above, below) in bounds.zipWithNext()) {
             assertTrue(above.bottom <= below.top)

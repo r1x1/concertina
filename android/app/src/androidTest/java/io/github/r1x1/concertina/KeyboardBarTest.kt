@@ -5,22 +5,266 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class KeyboardBarTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun theCompactPaneSwitcherHasItsOwnExpandedTouchTarget() {
+        var menuOpens = 0
+        ui.setContent {
+            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                PaneStatusBar(
+                    title = "Shell",
+                    program = ProgramIdentity.Terminal,
+                    status = null,
+                    phase = "connected",
+                    networkAvailable = true,
+                    ready = true,
+                    controlled = true,
+                    siblings = listOf(
+                        PaneSibling("shell", "Shell", ProgramIdentity.Terminal),
+                        PaneSibling("editor", "Editor", ProgramIdentity.Terminal),
+                    ),
+                    selectedId = "shell",
+                    onBrowser = {},
+                    onNewPane = {},
+                    onMenu = { menuOpens++ },
+                )
+            }
+        }
+        val switcher = ui.onNodeWithContentDescription("Pane 1 of 2, switch pane")
+        val menu = ui.onNodeWithContentDescription("Terminal actions")
+        val node = switcher.fetchSemanticsNode()
+        val switchBounds = node.touchBoundsInRoot
+        val menuBounds = menu.fetchSemanticsNode().touchBoundsInRoot
+        val minTouchSize = with(node.layoutInfo.density) { 47.dp.toPx() }
+        assertTrue(switchBounds.height >= minTouchSize)
+        assertTrue(switchBounds.width >= minTouchSize)
+        assertTrue(switchBounds.right <= menuBounds.left + 1f)
+        assertTrue(switchBounds.top < node.boundsInRoot.top)
+
+        switcher.performTouchInput { click(Offset(center.x, center.y - 20.dp.toPx())) }
+        ui.onNodeWithText("Editor").assertIsDisplayed()
+        ui.runOnIdle { assertEquals(0, menuOpens) }
+        androidx.test.espresso.Espresso.pressBack()
+        menu.performTouchInput { click(center) }
+        ui.runOnIdle { assertEquals(1, menuOpens) }
+    }
+
+    @Test fun theStatusBarGrowsToFitTheSecondLineAtLargeText() {
+        var fontScale by mutableFloatStateOf(1f)
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                    PaneStatusBar(
+                        title = "Shell",
+                        program = ProgramIdentity.Terminal,
+                        status = null,
+                        phase = "connected",
+                        networkAvailable = true,
+                        ready = true,
+                        controlled = false,
+                        directory = "~/src/concertina",
+                        onBrowser = {},
+                        onNewPane = {},
+                        onMenu = {},
+                        modifier = Modifier.testTag("Terminal status bar"),
+                    )
+                }
+            }
+        }
+        val bar = ui.onNodeWithTag("Terminal status bar")
+        val normalBounds = bar.getUnclippedBoundsInRoot()
+        assertEquals(44.5f, (normalBounds.bottom - normalBounds.top).value, 1f)
+
+        ui.runOnIdle { fontScale = 2f }
+        val largeBounds = bar.getUnclippedBoundsInRoot()
+        val subtitle = ui.onNodeWithText("Read-only").assertIsDisplayed()
+        val subtitleBounds = subtitle.getUnclippedBoundsInRoot()
+        val layouts = mutableListOf<TextLayoutResult>()
+        subtitle.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertFalse(layouts.single().didOverflowHeight)
+        assertTrue(largeBounds.bottom - largeBounds.top > normalBounds.bottom - normalBounds.top)
+        assertTrue(subtitleBounds.top >= ui.onNodeWithText("Shell").getUnclippedBoundsInRoot().bottom)
+        assertTrue(subtitleBounds.bottom <= largeBounds.bottom)
+        ui.onNodeWithContentDescription("Workspace browser").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
+    }
+
+    @Test fun narrowLargeTextHeaderShowsTheFullPaneTitleAndKeepsAllFourActions() {
+        val title = "Release verification"
+        val directory = "~/src/concertina"
+        val panes = List(24) { index ->
+            PaneSibling("pane-$index", if (index == 8) title else "Build pane ${index + 1}", ProgramIdentity.Terminal)
+        }
+        var compactIdentity by mutableStateOf(false)
+        var opened = ""
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                    PaneStatusBar(
+                        title = if (compactIdentity) "Shell" else title,
+                        program = ProgramIdentity.Terminal, status = null, phase = "connected",
+                        networkAvailable = true, ready = true, controlled = true,
+                        directory = if (compactIdentity) "~" else directory,
+                        siblings = if (compactIdentity) listOf(panes[8], panes[0]) else panes,
+                        selectedId = "pane-8", onBrowser = { opened = "browser" },
+                        onNewPane = { opened = "new" }, onSelectPane = { opened = it }, onMenu = { opened = "menu" },
+                        modifier = Modifier.widthIn(max = 320.dp),
+                    )
+                }
+            }
+        }
+        val identity = ui.onNodeWithText(title).assertIsDisplayed()
+        val titleTop = identity.getUnclippedBoundsInRoot().top
+        for (text in listOf(title, directory)) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            ui.onNodeWithText(text).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            val lastLine = layout.lineCount - 1
+            assertFalse("$text is ellipsized at ${layout.size}", layout.isLineEllipsized(lastLine))
+            assertEquals("Visible characters of $text at ${layout.size}", text.length, layout.getLineEnd(lastLine, visibleEnd = true))
+            val lastGlyph = layout.getBoundingBox(text.lastIndex)
+            assertTrue("$text ends outside the measured width at ${layout.size}", lastGlyph.right <= layout.size.width + 1f)
+        }
+        val actions = listOf("Workspace browser", "New pane", "Pane 9 of 24, switch pane", "Terminal actions")
+            .map { ui.onNodeWithContentDescription(it).assertIsDisplayed().assertHasClickAction() }
+        for (action in actions) {
+            val node = action.fetchSemanticsNode()
+            assertTrue(node.touchBoundsInRoot.height >= with(node.layoutInfo.density) { 47.dp.toPx() })
+            assertTrue(action.getUnclippedBoundsInRoot().bottom <= titleTop)
+        }
+        actions[0].performClick()
+        assertEquals("browser", opened)
+        actions[1].performClick()
+        assertEquals("new", opened)
+        actions[2].performClick()
+        ui.onNodeWithText("Build pane 1").performClick()
+        assertEquals("pane-0", opened)
+        actions[3].performClick()
+        assertEquals("menu", opened)
+
+        ui.runOnIdle { compactIdentity = true }
+        val shortTitle = ui.onNodeWithText("Shell").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(shortTitle.top < actions[0].getUnclippedBoundsInRoot().bottom)
+    }
+
+    @Test fun fnShowsKeysWithoutSendingInputUntilTheTerminalHasControl() {
+        val store = ViewModelStore()
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = "toolbar-availability-${System.nanoTime()}"
+        val model = ui.runOnIdle {
+            RexModel(application, preferences).also {
+                store.put("dock", it)
+                it.changeToolbar(listOf(ToolbarKey.CONTROL, ToolbarKey.ARROWS))
+                it.activeClient.close()
+            }
+        }
+        val client = model.activeClient
+        val setState = RexConnection::class.java.getDeclaredMethod("setState", AppState::class.java).apply {
+            isAccessible = true
+        }
+        val prompts = RexConnection::class.java.getDeclaredField("hasSemanticPrompts\$delegate").apply {
+            isAccessible = true
+        }
+        @Suppress("UNCHECKED_CAST")
+        val hasPrompts = prompts.get(client) as MutableState<Boolean>
+        var state by mutableStateOf(AppState(phase = "connected", controlled = true, selectedBlock = "shell"))
+        var keyboardTaps = 0
+        try {
+            ui.runOnIdle { setState.invoke(client, state) }
+            ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                Box(Modifier.testTag("Terminal toolbar")) {
+                    PaneInputRow(model, client, state, state.controlled, state.connected, false,
+                        { keyboardTaps++ }, { false })
+                }
+            } }
+            val fn = ui.onNodeWithContentDescription("More terminal keys")
+            val control = ui.onNodeWithContentDescription("Control")
+            val arrows = ui.onNodeWithContentDescription("Arrow keys")
+            val f12 = ui.onNodeWithContentDescription("F12")
+            val dock = ui.onNodeWithTag("Terminal toolbar").getUnclippedBoundsInRoot()
+            val firstKey = control.getUnclippedBoundsInRoot()
+            val lastKey = ui.onNodeWithContentDescription("Show keyboard").getUnclippedBoundsInRoot()
+            val fnBounds = fn.getUnclippedBoundsInRoot()
+            assertEquals(7f, (firstKey.left - dock.left).value, .6f)
+            assertEquals(7f, (dock.right - lastKey.right).value, .6f)
+            assertEquals(5.5f, (lastKey.top - dock.top).value, .6f) // Includes the divider.
+            assertEquals(5f, (dock.bottom - lastKey.bottom).value, .6f)
+            assertEquals(5f, (lastKey.left - fnBounds.right).value, .6f)
+            assertEquals(48f, (lastKey.bottom - lastKey.top).value, .6f)
+            fn.assertIsEnabled().performClick()
+            f12.assertIsEnabled()
+            ui.runOnIdle {
+                state = state.copy(selectedBlock = "editor")
+                setState.invoke(client, state)
+            }
+            f12.assertDoesNotExist()
+
+            fn.performClick()
+            f12.assertIsEnabled()
+            ui.runOnIdle {
+                state = state.copy(controlled = false)
+                setState.invoke(client, state)
+            }
+            f12.assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Page Up").assertIsNotEnabled()
+            androidx.test.espresso.Espresso.pressBack()
+            f12.assertDoesNotExist()
+            fn.assertIsEnabled()
+            control.assertIsNotEnabled()
+            arrows.assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Take control and show keyboard").assertIsEnabled().performClick()
+            ui.runOnIdle { assertEquals(1, keyboardTaps) }
+
+            ui.runOnIdle { hasPrompts.value = true }
+            arrows.assertIsEnabled().performTouchInput { click() }
+            ui.onNodeWithContentDescription("Up arrow").assertIsNotEnabled()
+            ui.onNodeWithText("Prev command").assertIsEnabled()
+            ui.onNodeWithText("Next command").assertIsEnabled()
+            androidx.test.espresso.Espresso.pressBack()
+
+            ui.runOnIdle {
+                hasPrompts.value = false
+                state = state.copy(phase = "preview")
+                setState.invoke(client, state)
+            }
+            control.assertIsNotEnabled()
+            arrows.assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Take control and show keyboard").assertIsNotEnabled()
+            fn.assertIsEnabled().performClick()
+            f12.assertIsNotEnabled()
+        } finally {
+            ui.runOnIdle { store.clear() }
+            application.deleteSharedPreferences(preferences)
+        }
+    }
 
     @Test fun newPaneIsAvailableFromTheFirstPaneAndSitsBeforeTheSwitcher() {
         val shell = PaneSibling("shell", "Shell", ProgramIdentity.Terminal)
