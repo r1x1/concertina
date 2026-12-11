@@ -391,7 +391,7 @@ class WorkspaceBrowserTest {
         ui.onNodeWithContentDescription("Workspace browser").assertDoesNotExist()
     }
 
-    @Test fun twoFingerSwipeOpensWorkspaceFromTheTerminal() {
+    @Test fun twoFingerSwipeOpensTheSidebarAndTheButtonStillOpensOverview() {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
         val selected = hasText("Terminal") and isSelected()
@@ -404,12 +404,19 @@ class WorkspaceBrowserTest {
             updatePointerTo(0, percentOffset(.65f, .45f))
             updatePointerTo(1, percentOffset(.65f, .55f))
             move()
+        }
+        ui.onNodeWithContentDescription("Workspace menu").assertExists()
+        ui.onNode(isDialog()).assertDoesNotExist()
+        ui.onRoot().performTouchInput {
             up(0)
             up(1)
         }
-        ui.onNodeWithContentDescription("Workspace menu").assertIsDisplayed()
+        val dismiss = ui.onNodeWithContentDescription("Dismiss sidebar")
+        dismiss.assertIsDisplayed().assertWidthIsAtLeast(48.dp)
         ui.onNode(selected).assertIsDisplayed().performClick()
-        ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Workspace browser").assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("Workspace menu").assertIsDisplayed()
+        dismiss.assertDoesNotExist()
     }
 
     @Test fun preferencesNoticesDismissWithoutLeavingPreferences() {

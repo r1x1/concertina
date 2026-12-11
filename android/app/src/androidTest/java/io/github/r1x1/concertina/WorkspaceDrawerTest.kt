@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,6 +57,39 @@ class WorkspaceDrawerTest {
         ui.runOnIdle { assertEquals(0, opens) }
         fingers(.35f, .01f)
         ui.runOnIdle { assertEquals(1, opens); assertEquals(listOf(-1), steps); assertEquals(0, taps) }
+    }
+
+    @Test fun sidebarEdgeTracksBothFingersAndRetractsAfterAReversedPull() {
+        var opens = 0
+        ui.setContent {
+            WorkspaceDrawer(open = false, gesturesEnabled = true, onOpen = { opens++ },
+                pane = { Box(Modifier.fillMaxSize().testTag("pane")) }) {
+                Box(Modifier.fillMaxSize().testTag("workspace"))
+            }
+        }
+        val pane = ui.onNodeWithTag("pane")
+        val drawer = ui.onNodeWithTag("workspace")
+        pane.performTouchInput {
+            down(0, percentOffset(.1f, .4f))
+            down(1, percentOffset(.1f, .6f))
+        }
+        fun pullTo(distance: Int) {
+            pane.performTouchInput {
+                val move = Offset(distance.dp.toPx(), 0f)
+                updatePointerTo(0, percentOffset(.1f, .4f) + move)
+                updatePointerTo(1, percentOffset(.1f, .6f) + move)
+                move()
+            }
+            val node = drawer.fetchSemanticsNode()
+            assertEquals(with(ui.density) { distance.dp.toPx() }, node.positionInRoot.x + node.size.width, 1f)
+            ui.runOnIdle { assertEquals(0, opens) }
+        }
+        pullTo(32)
+        pullTo(100)
+        pullTo(24)
+        pane.performTouchInput { up(0); up(1) }
+        drawer.assertDoesNotExist()
+        ui.runOnIdle { assertEquals(0, opens) }
     }
 
     @Test fun workspaceSlidesOverThePaneAndBackOutToTheLeft() {

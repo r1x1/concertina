@@ -148,14 +148,15 @@ internal fun mergeWorkspaceCatalog(
     activeServer: ServerProfile = model.activeServer,
     visibleToUser: Boolean = true,
     onReturnToTerminal: (() -> Unit)? = null,
+    view: WorkspaceView = model.workspaceView,
 ) {
     val preview = state.phase == "preview"
     val server = if (preview && activeServer == ServerProfile.Empty) activeServer.copy(label = "On this device") else activeServer
     val currentId = if (preview) "preview" else session
     val currentKey = sessionKey(server.id, currentId)
     val search = query.isNotBlank()
-    val textOutline = model.workspaceView == WorkspaceView.SIDEBAR || (model.workspaceView == WorkspaceView.FOCUS && search)
-    val focusView = model.workspaceView == WorkspaceView.FOCUS && !search
+    val textOutline = view == WorkspaceView.SIDEBAR || (view == WorkspaceView.FOCUS && search)
+    val focusView = view == WorkspaceView.FOCUS && !search
     val showPreviews = visibleToUser && !textOutline && !focusView
     val browseList = rememberLazyListState()
     val searchList = rememberLazyListState()
@@ -327,7 +328,7 @@ internal fun mergeWorkspaceCatalog(
                 drillDown = drillDown,
             )
         }
-    val focus = if (model.workspaceView == WorkspaceView.FOCUS)
+    val focus = if (view == WorkspaceView.FOCUS)
         rememberWorkspaceFocusState(allGroups, server, currentId, currentTab?.id, ready || preview) else null
 
     val resume: (@Composable () -> Unit)? = if (onReturnToTerminal == null && multiple && !search && ready && currentPane != null) ({
