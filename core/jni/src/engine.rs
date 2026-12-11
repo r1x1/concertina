@@ -2791,9 +2791,10 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: R
         if batch.is_empty() { reader.park(session,control); return Ok(None); }
         let calls=batch.iter().flat_map(|id| ["process","program_status","title"].map(|method| terminal_read(&session,id,method))).collect();
         let results=control.read_batch(calls).await?;
-        let pwd_calls=batch.iter().zip(results.chunks_exact(3)).filter_map(|(id,reads)|
-            reads[0].as_ref().is_ok_and(crate::shell_directory::needs_reported_directory)
-                .then(||terminal_read(&session,id,"pwd"))).collect();
+        let pwd_calls = batch.iter().zip(results.as_chunks::<3>().0)
+            .filter(|(_, reads)| reads[0].as_ref().is_ok_and(crate::shell_directory::needs_reported_directory))
+            .map(|(id, _)| terminal_read(&session, id, "pwd"))
+            .collect();
         let mut paths=control.read_batch(pwd_calls).await?.into_iter();
         let mut results=results.into_iter();
         let mut details=json!({"programs":{},"titles":{},"owners":{},"directories":{},"working":[]});
@@ -2954,9 +2955,11 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
                     let calls=batch.iter().flat_map(|item| ["process","title"].map(|m|terminal_read(
                         item["session"].as_str().unwrap_or_default(),item["block"].as_str().unwrap_or_default(),m))).collect();
                     let results=control.read_batch(calls).await?;
-                    let pwd_calls=batch.iter().zip(results.chunks_exact(2)).filter_map(|(item,reads)|
-                        reads[0].as_ref().is_ok_and(crate::shell_directory::needs_reported_directory).then(||
-                            terminal_read(item["session"].as_str().unwrap_or_default(),item["block"].as_str().unwrap_or_default(),"pwd"))).collect();
+                    let pwd_calls = batch.iter().zip(results.as_chunks::<2>().0)
+                        .filter(|(_, reads)| reads[0].as_ref().is_ok_and(crate::shell_directory::needs_reported_directory))
+                        .map(|(item, _)| terminal_read(item["session"].as_str().unwrap_or_default(),
+                            item["block"].as_str().unwrap_or_default(), "pwd"))
+                        .collect();
                     let mut paths=control.read_batch(pwd_calls).await?.into_iter();
                     let mut results=results.into_iter();
                     for item in batch {
