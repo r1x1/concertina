@@ -3,9 +3,7 @@ package io.github.r1x1.concertina
 import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,22 +21,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
-import kotlinx.coroutines.delay
 
 @Composable internal fun ControlShortcutsSheet(items: List<ControlShortcut>,onSave: (String)->String?,onClose: ()->Unit) {
-    val latest by rememberUpdatedState(items)
     val persist by rememberUpdatedState(onSave)
     var editing by rememberSaveable {mutableStateOf<Int?>(null)}
     var addedIndex by rememberSaveable {mutableStateOf<Int?>(null)}
@@ -47,7 +39,7 @@ import kotlinx.coroutines.delay
     fun save(value: List<ControlShortcut>) = persist(ControlShortcutConfig.editorText(value))
     fun update(value: List<ControlShortcut>) {error=save(value)}
     val list=rememberLazyListState()
-    val drag=remember {TabDrag()}
+    val drag = remember(list) { ReorderDrag(list) }
     val index=editing
     if(index!=null) {
         key(index) {ControlShortcutRecorder(items.getOrNull(index),onCancel={editing=null},onDone={item->
@@ -65,54 +57,59 @@ import kotlinx.coroutines.delay
     LaunchedEffect(addedIndex) {
         addedIndex?.let {list.scrollToItem(it);addedIndex=null}
     }
-    val slop=LocalViewConfiguration.current.touchSlop
-    val display=if(drag.id!=null) drag.order.mapNotNull {label->items.firstOrNull {it.label==label}} else items
-    LaunchedEffect(drag.id,drag.pointer) {
-        if(drag.id!=null) {
-            while(true) {
-                val start=list.layoutInfo.viewportStartOffset;val end=list.layoutInfo.viewportEndOffset
-                val amount=when {drag.pointer<start+40->-12f;drag.pointer>end-40->12f;else->0f}
-                if(amount==0f || list.scrollBy(amount)==0f) break
-                drag.cross(amount,list);delay(16)
-            }
-        }
-    }
+    val ids = remember(items) { items.map { it.label } }
+    val shortcuts = remember(items) { items.associateBy { it.label } }
     SettingsDrawer("Ctrl shortcuts","Close Ctrl shortcut settings",onClose,headerActions={
         ChromeButton(ChromeIcon.ADD,"Add Ctrl shortcut") {editing=items.size}
     }) {
         Column(Modifier.fillMaxSize()) {
-            LazyColumn(state=list,modifier=Modifier.fillMaxWidth().weight(1f)
+            LazyColumn(state=list,modifier=Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp)
                 .semantics {contentDescription="Ctrl shortcut list"}
-                .pointerInput(Unit) {detectTabDrag(start={drag.start(latest.map {it.label},list,it.y)},move={drag.move(it.y,slop,list)},end={
-                    if(drag.changed()) update(drag.order.mapNotNull {label->latest.firstOrNull {it.label==label}})
-                    drag.cancel()
-                },cancel=drag::cancel)}) {
-                items(display,key={it.label}) {item->
-                    val at=items.indexOf(item)
-                    if(at>0) HorizontalDivider(Modifier.padding(start=88.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-                    Row(Modifier.fillMaxWidth().then(if (drag.id == item.label) Modifier else Modifier.animateItem(fadeInSpec = null, placementSpec = tween(FeedbackMillis), fadeOutSpec = null)).graphicsLayer {translationY=drag.translation(item.label,list)}.zIndex(if(drag.id==item.label) 1f else 0f)
-                        .clickable(role=Role.Button) {editing=at}
-                        .semantics {
-                            contentDescription="Edit Ctrl shortcut ${item.label}"
-                            customActions=buildList {
-                                if(at>0) add(CustomAccessibilityAction("Move up") {update(items.toMutableList().apply {add(at-1,removeAt(at))});true})
-                                if(at<items.lastIndex) add(CustomAccessibilityAction("Move down") {update(items.toMutableList().apply {add(at+1,removeAt(at))});true})
-                            }
-                        }.padding(start=24.dp,end=8.dp,top=14.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically) {
-                        ChromeSymbol(ChromeIcon.MOVE,Modifier.size(24.dp),MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(24.dp))
-                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                            Text(item.label,style=SettingsType.row,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            ControlKeyChips(ControlKeyRecorder.decode(item.keys))
+                .reorderGestures(ids, drag) { id, before ->
+                    moveTabBefore(ids, id, before)?.let { order -> update(order.map(shortcuts::getValue)) }
+                }) {
+                val display = drag.displayOrder(ids)
+                items(display, key = { it }) { id ->
+                    val item = shortcuts.getValue(id)
+                    val at = ids.indexOf(id)
+                    val active = drag.id == id
+                    val colors = MaterialTheme.colorScheme
+                    Box(Modifier.fillMaxWidth().then(reorderItem(drag, id))) {
+                        if (!active && id != display.first()) {
+                            HorizontalDivider(Modifier.padding(start = 60.dp), color = colors.outlineVariant.copy(alpha = .55f))
                         }
-                        ChromeButton(ChromeIcon.CLOSE,"Remove Ctrl shortcut ${item.label}",enabled=items.size>1) {
-                            confirmation=ShortcutConfirmation.Remove(item)
+                        Row(Modifier.fillMaxWidth()
+                            .then(if (active) Modifier.clip(ReorderRowShape).background(colors.secondaryContainer) else Modifier)
+                            .clickable(role = Role.Button) { editing = at }
+                            .semantics {
+                                contentDescription = "Edit Ctrl shortcut ${item.label}"
+                                customActions = buildList {
+                                    if (at > 0) add(CustomAccessibilityAction("Move up") {
+                                        update(items.toMutableList().apply { add(at - 1, removeAt(at)) })
+                                        true
+                                    })
+                                    if (at < items.lastIndex) add(CustomAccessibilityAction("Move down") {
+                                        update(items.toMutableList().apply { add(at + 1, removeAt(at)) })
+                                        true
+                                    })
+                                }
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                            val textColor = if (active) colors.onSecondaryContainer else colors.onSurface
+                            ReorderHandle(id, if (active) textColor else colors.onSurfaceVariant, enabled = ids.size > 1)
+                            Column(Modifier.weight(1f).padding(start = 12.dp, top = 14.dp, bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(item.label, style = SettingsType.row, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                ControlKeyChips(ControlKeyRecorder.decode(item.keys))
+                            }
+                            ChromeButton(ChromeIcon.CLOSE, "Remove Ctrl shortcut ${item.label}", enabled = items.size > 1) {
+                                confirmation = ShortcutConfirmation.Remove(item)
+                            }
                         }
                     }
                 }
             }
             error?.let {Text(it,Modifier.padding(horizontal=24.dp,vertical=8.dp),style=SettingsType.detail,color=MaterialTheme.colorScheme.error)}
-            Text("The first shortcuts sit closest to Ctrl. Drag to reorder or tap to edit.",Modifier.padding(horizontal=24.dp,vertical=10.dp),
+            Text("The first shortcuts sit closest to Ctrl. Drag the grips to reorder.",Modifier.padding(horizontal=24.dp,vertical=10.dp),
                 style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick={confirmation=ShortcutConfirmation.Reset},enabled=items!=ControlShortcutConfig.defaults,
                 modifier=Modifier.padding(horizontal=12.dp,vertical=4.dp)) {

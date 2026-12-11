@@ -736,27 +736,6 @@ class WorkspaceBrowserTest {
             .assertIsNotEnabled()
     }
 
-    @Test fun draggingAReorderRowMovesOnlyThatSibling() {
-        var ids by mutableStateOf(listOf("First", "Second", "Third"))
-        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[0]) {
-            SiblingOrderSheet("Reorder sessions", "Test Mac", ids.map { it to it }, "First",
-                onMove = { id, before ->
-                    ids = requireNotNull(moveTabBefore(ids, id, before))
-                    true
-                }, onDismiss = {})
-        } }
-        val first = ui.onNodeWithText("First")
-        val last = ui.onNodeWithText("Third")
-        val distance = last.fetchSemanticsNode().boundsInRoot.center.y - first.fetchSemanticsNode().boundsInRoot.center.y
-        first.performTouchInput {
-            down(center)
-            advanceEventTime(700)
-            moveBy(androidx.compose.ui.geometry.Offset(0f, distance + 2f))
-            up()
-        }
-        ui.runOnIdle { assertEquals(listOf("Second", "Third", "First"), ids) }
-    }
-
     @Test fun workspaceMenuGroupsAppDestinationsAndKeepsPaneActionsInTheTerminal() {
         show()
         ui.onNodeWithContentDescription("Manage servers").assertDoesNotExist()

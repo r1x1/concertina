@@ -3,52 +3,6 @@ package io.github.r1x1.concertina
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import kotlin.math.abs
-
-/** Coordinates follow the list's main axis: logical x for LazyRow, y for LazyColumn. */
-internal class TabDrag {
-    var id by mutableStateOf<String?>(null); private set
-    var order by mutableStateOf<List<String>>(emptyList()); private set
-    var left by mutableStateOf(0f); private set
-    var pointer by mutableStateOf(0f); private set
-    var moved by mutableStateOf(false); private set
-    private var original=emptyList<String>()
-    private var width=0
-    private var distance=0f
-    fun start(ids: List<String>,list: LazyListState,x: Float): Boolean {
-        val item=list.layoutInfo.visibleItemsInfo.firstOrNull {x>=it.offset && x<it.offset+it.size} ?: return false
-        val key=item.key as? String ?: return false
-        if(key !in ids) return false
-        original=ids;order=ids;id=key;left=item.offset.toFloat();pointer=x;width=item.size;distance=0f;moved=false
-        return true
-    }
-    fun move(dx: Float,slop: Float,list: LazyListState) {
-        if(id==null) return
-        left+=dx;pointer+=dx;distance+=dx
-        if(abs(distance)>slop) moved=true
-        if(moved) cross(dx,list)
-    }
-    fun cross(direction: Float,list: LazyListState) {
-        val dragged=id ?: return
-        val index=order.indexOf(dragged)
-        val center=left+width/2f
-        val candidates=list.layoutInfo.visibleItemsInfo.filter {it.key!=dragged && it.key in order}
-        val target=if(direction>0) candidates.filter {order.indexOf(it.key)>index && center>it.offset+it.size/2f}.maxByOrNull {order.indexOf(it.key)}
-            else if(direction<0) candidates.filter {order.indexOf(it.key)<index && center<it.offset+it.size/2f}.minByOrNull {order.indexOf(it.key)} else null
-        if(target!=null) {
-            val to=order.indexOf(target.key)
-            order=order.toMutableList().apply {removeAt(index);add(to,dragged)}
-        }
-    }
-    fun translation(key: String,list: LazyListState): Float = if(key==id && moved)
-        left-(list.layoutInfo.visibleItemsInfo.firstOrNull {it.key==key}?.offset ?: left.toInt()) else 0f
-    fun changed()=moved && order!=original
-    fun cancel() {id=null;order=emptyList();moved=false}
-}
 
 /** Intercept held moves/up before a child tab's clickable consumes the release. */
 internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectTabDrag(

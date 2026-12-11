@@ -1,27 +1,20 @@
 package io.github.r1x1.concertina
 
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /** The parent identifies the entire sibling list, even when the menu was opened from search. */
@@ -101,17 +94,14 @@ private data class ArrowMove(val id: String, val previousIndex: Int, val rowHeig
     val ids = remember(rows) { rows.map { it.first } }
     val duplicateLabels = remember(rows) { rows.groupingBy { it.second }.eachCount().filterValues { it > 1 }.keys }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = startAt?.let(ids::indexOf)?.coerceAtLeast(0) ?: 0)
-    val drag = remember { TabDrag() }
-    val slop = LocalViewConfiguration.current.touchSlop
-    val move by rememberUpdatedState(onMove)
+    val drag = remember(list) { ReorderDrag(list) }
     var failed by remember { mutableStateOf(false) }
     var arrowMove by remember { mutableStateOf<ArrowMove?>(null) }
-    val display = if (drag.id != null && drag.order.toSet() == labels.keys) drag.order else ids
     val colors = MaterialTheme.colorScheme
 
     fun moveWithArrow(id: String, index: Int, before: String?) {
         val height = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.size ?: 0
-        failed = !move(id, before)
+        failed = !onMove(id, before)
         if (!failed) arrowMove = ArrowMove(id, index, height)
     }
 
@@ -139,19 +129,6 @@ private data class ArrowMove(val id: String, val previousIndex: Int, val rowHeig
         arrowMove = null
     }
 
-    LaunchedEffect(drag.id, drag.pointer) {
-        while (drag.id != null) {
-            val layout = list.layoutInfo
-            val amount = when {
-                drag.pointer < layout.viewportStartOffset + 40 -> -12f
-                drag.pointer > layout.viewportEndOffset - 40 -> 12f
-                else -> break
-            }
-            if (list.scrollBy(amount) == 0f) break
-            drag.cross(amount, list)
-            delay(16)
-        }
-    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -161,45 +138,34 @@ private data class ArrowMove(val id: String, val previousIndex: Int, val rowHeig
         Column(Modifier.fillMaxWidth().heightIn(max = 600.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(context, style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(title, style = SettingsType.title)
-            Text("Hold and drag a row, or use the arrows. Moves apply immediately.",
+            Text("Drag the grips or use the arrows. Moves save automatically.",
                 style = SettingsType.detail, modifier = Modifier.padding(vertical = 8.dp))
             if (failed) Text("The list changed. Try moving the item again.", color = MaterialTheme.colorScheme.error)
-            LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).pointerInput(ids) {
-                detectTabDrag(
-                    start = { drag.start(ids, list, it.y) },
-                    move = { drag.move(it.y, slop, list) },
-                    end = {
-                        val id = drag.id
-                        if (id != null && drag.changed()) {
-                            failed = !move(id, drag.order.getOrNull(drag.order.indexOf(id) + 1))
-                        }
-                        drag.cancel()
-                    },
-                    cancel = drag::cancel,
-                )
+            LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).reorderGestures(ids, drag) { id, before ->
+                failed = !onMove(id, before)
             }) {
-                items(display, key = { it }) { id ->
+                items(drag.displayOrder(ids), key = { it }) { id ->
                     val label = labels.getValue(id)
                     val index = ids.indexOf(id)
                     val source = id == focus
+                    val active = drag.id == id
+                    val rowColor = if (active) colors.secondaryContainer else colors.primaryContainer
+                    val contentColor = when {
+                        active -> colors.onSecondaryContainer
+                        source -> colors.onPrimaryContainer
+                        else -> colors.onSurface
+                    }
                     val position = if (label in duplicateLabels) ", position ${index + 1} of ${ids.size}" else ""
                     Row(Modifier.fillMaxWidth()
-                        .then(if (drag.id == id) Modifier else Modifier.animateItem(
-                            fadeInSpec = null, placementSpec = tween(FeedbackMillis), fadeOutSpec = null,
-                        ))
-                        .graphicsLayer { translationY = drag.translation(id, list) }
-                        .zIndex(if (drag.id == id) 1f else 0f)
-                        .then(if (source) Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.primaryContainer)
-                            .semantics(mergeDescendants = true) { stateDescription = "Opened from this item" }
-                        else Modifier)
-                        .padding(start = 8.dp, end = 4.dp),
+                        .then(reorderItem(drag, id))
+                        .then(if (active || source) Modifier.clip(ReorderRowShape).background(rowColor) else Modifier)
+                        .then(if (source) Modifier.semantics(mergeDescendants = true) {
+                            stateDescription = "Opened from this item"
+                        } else Modifier)
+                        .padding(end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        ChromeSymbol(ChromeIcon.MOVE, Modifier.size(20.dp),
-                            if (source) colors.onPrimaryContainer else colors.onSurfaceVariant)
-                        Text(label, Modifier.weight(1f).padding(start = 12.dp), style = SettingsType.row,
-                            color = if (source) colors.onPrimaryContainer else colors.onSurface,
+                        ReorderHandle(id, if (active || source) contentColor else colors.onSurfaceVariant)
+                        Text(label, Modifier.weight(1f), style = SettingsType.row, color = contentColor,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         ChromeButton(ChromeIcon.UP, "Move $label up$position", enabled = index > 0) {
                             moveWithArrow(id, index, ids[index - 1])

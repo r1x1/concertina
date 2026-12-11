@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -116,6 +117,45 @@ class CustomControlShortcutsTest {
         ui.onNodeWithText("Reset defaults").performClick()
         ui.onNodeWithText("Reset").performClick()
         ui.runOnIdle {assertEquals(ControlShortcutConfig.defaults,items)}
+    }
+
+    @Test fun shortcutGripDragsWithoutAHoldAndCancellationLeavesOrderIntact() {
+        val original = ControlShortcutConfig.parse("c\nd\nz")
+        var items by mutableStateOf(original)
+        var writes = 0
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+            ControlShortcutsSheet(items, { text ->
+                items = ControlShortcutConfig.parse(text)
+                writes++
+                null
+            }, {})
+        } }
+        val first = ui.onNodeWithTag("Reorder handle ^C", useUnmergedTree = true)
+        val last = ui.onNodeWithTag("Reorder handle ^Z", useUnmergedTree = true)
+        val distance = last.fetchSemanticsNode().boundsInRoot.center.y - first.fetchSemanticsNode().boundsInRoot.center.y
+
+        first.performTouchInput { click() }
+        ui.onNodeWithText("Edit Ctrl shortcut").assertDoesNotExist()
+        first.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, distance + 2f), delayMillis = 64)
+            cancel()
+        }
+        ui.runOnIdle {
+            assertEquals(original, items)
+            assertEquals(0, writes)
+        }
+        first.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, distance + 2f), delayMillis = 64)
+            up()
+        }
+        ui.runOnIdle {
+            assertEquals(listOf("d", "z", "c"), items.map { it.keys })
+            assertEquals(1, writes)
+        }
+        ui.onNodeWithText("^C", useUnmergedTree = true).performTouchInput { click() }
+        ui.onNodeWithText("Edit Ctrl shortcut").assertIsDisplayed()
     }
 
     @Test fun recorderGroupsSequenceControlsAndKeepsLargeTextKeyTargets() {
