@@ -12,9 +12,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -36,6 +39,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val enabled=NetworkSettings.tailscaleEnabled
     val tailscaleState=if(!enabled) "Off" else tailscale?.optString("BackendState").orEmpty()
     val auth=tailscale?.optString("AuthURL").orEmpty()
+    val identityEdited=control.trim().trimEnd('/')!=NetworkSettings.controlUrl ||
+        TailscaleHostname.normalize(deviceName)!=NetworkSettings.hostname
     fun openLogin(url: String) {
         val uri=Uri.parse(url)
         require(uri.scheme=="https" && uri.userInfo==null && !uri.host.isNullOrEmpty()) {"Tailscale returned an invalid sign-in address"}
@@ -88,7 +93,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 onContinue={runCatching {openLogin(auth)}.onFailure {error=it.message}},
                 onCancel={runAction(NetworkAction.CANCEL) {NetworkSettings.cancelLogin()}})
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-            Text("Tailnet identity",Modifier.padding(start=16.dp,end=16.dp,top=18.dp,bottom=10.dp),
+            Text("Optional tailnet identity",Modifier.padding(start=16.dp,end=16.dp,top=18.dp,bottom=10.dp),
                 style=SettingsType.section,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Column(Modifier.padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(control,{control=it;error=null},Modifier.fillMaxWidth(),enabled=!busy,label={Text("Control server (optional)")},
@@ -97,8 +102,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 OutlinedTextField(deviceName,{deviceName=it;error=null},Modifier.fillMaxWidth(),enabled=!busy,label={Text("Device name")},
                     placeholder={Text(TailscaleHostname.DEFAULT)},singleLine=true,
                     supportingText={Text("The name shown to other devices in the tailnet.",style=SettingsType.detail)})
-                Button(enabled=!busy,onClick={runAction(NetworkAction.APPLY) {NetworkSettings.prepareBuiltIn(control,deviceName)}}) {
-                    Text(if(operation==NetworkAction.APPLY) "Applying…" else "Apply")
+                if(enabled || identityEdited || operation==NetworkAction.SAVE_IDENTITY) {
+                    TextButton(enabled=!busy && identityEdited,onClick={
+                        runAction(NetworkAction.SAVE_IDENTITY) {NetworkSettings.prepareBuiltIn(control,deviceName)}
+                    }) {
+                        Text(when {
+                            operation==NetworkAction.SAVE_IDENTITY -> "Saving…"
+                            enabled -> "Save identity"
+                            else -> "Save and enable Tailscale"
+                        },style=SettingsType.row)
+                    }
                 }
                 error?.let {Text(it,color=MaterialTheme.colorScheme.error,style=SettingsType.detail)}
             }
@@ -107,12 +120,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
 }
 
-private enum class NetworkAction { APPLY,SIGN_IN,REFRESH,CANCEL }
+private enum class NetworkAction { SAVE_IDENTITY,SIGN_IN,REFRESH,CANCEL }
 
 @Composable internal fun PendingTailscaleSignIn(busy: Boolean,onContinue: ()->Unit,onCancel: ()->Unit) {
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        TextButton(enabled=!busy,onClick=onContinue) {Text("Continue in browser",style=SettingsType.detail)}
-        TextButton(enabled=!busy,onClick=onCancel) {Text("Cancel sign-in",style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+    FlowRow(Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,bottom=12.dp),
+        horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        Button(enabled=!busy,onClick=onContinue) {Text("Continue in browser",style=SettingsType.row)}
+        TextButton(enabled=!busy,onClick=onCancel,
+            colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.onSurfaceVariant)) {
+            Text("Cancel sign-in",style=SettingsType.row)
+        }
     }
 }
 
@@ -171,9 +188,15 @@ internal fun tailscalePeers(status: org.json.JSONObject?): List<TailscalePeerSta
             }
             if(state=="Running") ChromeSymbol(ChromeIcon.CHECK,Modifier.size(22.dp).testTag("Tailscale connected icon"),color=MaterialTheme.colorScheme.primary)
             else if(busy) OperationSpinner(size = 20.dp, indeterminateSemantics = true)
-            else if(!pending || state=="NeedsMachineAuth") TextButton(onClick=onSignIn) {Text(when(state) {
-                "Off"->"Set up";"NeedsMachineAuth"->"Refresh";else->"Sign in"
-            },style=SettingsType.detail)}
+        }
+        if(state!="Running" && !busy && (!pending || state=="NeedsMachineAuth")) {
+            Box(Modifier.padding(start=16.dp,end=16.dp,bottom=12.dp)) {
+                if(state=="NeedsMachineAuth") {
+                    TextButton(onClick=onSignIn) {Text("Refresh",style=SettingsType.row)}
+                } else {
+                    Button(onClick=onSignIn) {Text(if(state=="Off") "Set up" else "Sign in",style=SettingsType.row)}
+                }
+            }
         }
         if(state=="Running" && peers.isNotEmpty()) {
             HorizontalDivider(Modifier.padding(start=16.dp),color=MaterialTheme.colorScheme.outlineVariant)
@@ -202,6 +225,7 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
     return SshPrompts(host?.toString(),messages)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun NetworkPrompts() {
     val prompts by remember {NetworkSettings.status.map {sshPrompts(it)}}
         .collectAsStateWithLifecycle(SshPrompts(null,emptyMap()))
@@ -224,23 +248,7 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
         }
     }
     if(host!=null) {
-        if(!hostHidden) AlertDialog(onDismissRequest=::dismissHostPrompt,
-            title={Text(if(host.optString("previous").isEmpty()) "Trust SSH host?" else "SSH host key changed")},text={
-            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text(host.optString("host"),style=SettingsType.row)
-                Text("Reported by this host during the current SSH connection. Verify it through a separate trusted channel.",
-                    style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${host.optString("type")} fingerprint",style=SettingsType.section,
-                    color=MaterialTheme.colorScheme.onSurfaceVariant)
-                SelectionContainer {Text(host.optString("fingerprint"),style=SettingsType.detail.copy(fontFamily=MonoUi))}
-                if(host.optString("previous").isNotEmpty()) {
-                    Text("Previously trusted fingerprint",style=SettingsType.section,
-                        color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    SelectionContainer {Text(host.optString("previous"),style=SettingsType.detail.copy(fontFamily=MonoUi))}
-                }
-                trustError?.let {Text(it,style=SettingsType.detail,color=MaterialTheme.colorScheme.error)}
-            }
-        },confirmButton={TextButton(enabled=!trusting,onClick={
+        if (!hostHidden) SshHostTrustDialog(host, trusting, trustError, onDismiss = ::dismissHostPrompt) {
             trusting=true;trustError=null;scope.launch {
                 trustError=runCatching {
                     NetworkSettings.trust(host.getString("host"),host.getString("fingerprint"))
@@ -248,32 +256,87 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
                 if(trustError==null) hostHidden=true
                 trusting=false
             }
-        }) {Text(if(trusting) "Working…" else "Trust host")}},
-            dismissButton={TextButton(enabled=!trusting,onClick=::dismissHostPrompt) {Text("Not now")}})
+        }
     } else {
         val banner=prompts.banners.entries.firstOrNull {it.value.isNotBlank() && it.toPair() !in dismissed} ?: return
         val message=banner.value
         var openError by remember(banner) {mutableStateOf(false)}
         fun dismiss() {dismissed=dismissed+banner.toPair()}
         FloatingNotice(banner.toPair(), timeout = 15_000, onDismiss = ::dismiss) {
-            Column(Modifier.widthIn(max=360.dp).padding(12.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text("SSH sign-in", style=SettingsType.row)
-                Text(banner.key, style=SettingsType.detail, color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.heightIn(max=120.dp).verticalScroll(rememberScrollState())) {
-                    Text(message, style=SettingsType.body)
+            val url = remember(message) { Regex("https?://[^\\s<>]+").find(message) }
+            val styledMessage = remember(message) { buildAnnotatedString {
+                append(message)
+                if (url != null) addStyle(SpanStyle(fontFamily = MonoUi), url.range.first, url.range.last + 1)
+            } }
+            Column(Modifier.widthIn(max = 360.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("SSH sign-in", Modifier.weight(1f), style = SettingsType.row)
+                    ChromeButton(ChromeIcon.CLOSE, "Dismiss SSH sign-in", onClick = ::dismiss)
                 }
-                if(openError) Text("No browser available",color=MaterialTheme.colorScheme.error)
-                Row {
-                    val link=Regex("https?://[^\\s<>]+").find(message)?.value
-                    if(link!=null) TextButton(onClick={
-                        runCatching {context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(link)))}.onSuccess {dismiss()}.onFailure {openError=true}
-                    }) {Text("Open browser")}
-                    TextButton(onClick={
+                Text(banner.key, style = SettingsType.detail.copy(fontFamily = MonoUi),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState())) {
+                    Text(styledMessage, style = SettingsType.body)
+                }
+                if (openError) Text("No browser available", color = MaterialTheme.colorScheme.error)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (url != null) FilledTonalButton(onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.value))) }
+                            .onSuccess { dismiss() }.onFailure { openError = true }
+                    }) { Text("Open browser") }
+                    TextButton(onClick = {
                         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .setPrimaryClip(ClipData.newPlainText("SSH sign-in",message))
-                    }) {Text("Copy message")}
+                            .setPrimaryClip(ClipData.newPlainText("SSH sign-in", message))
+                    }) { Text("Copy message") }
                 }
             }
+        }
+    }
+}
+
+@Composable internal fun SshHostTrustDialog(
+    host: org.json.JSONObject, busy: Boolean, error: String?, onDismiss: () -> Unit, onTrust: () -> Unit,
+) {
+    val previous = host.optString("previous")
+    val changed = previous.isNotEmpty()
+    val colors = MaterialTheme.colorScheme
+    val action = if (changed) "Replace trusted key" else "Trust host"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(if (changed) "SSH host key changed" else "Trust SSH host?",
+                style = SettingsType.title, color = if (changed) colors.error else colors.onSurface)
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(host.optString("host"), style = SettingsType.row)
+                Text(if (changed) "This server presented a different key. Verify the new fingerprint with your administrator before replacing the saved key."
+                    else "Verify this fingerprint through a separate trusted channel before connecting.",
+                    style = SettingsType.body)
+                val type = host.optString("type")
+                Text(if (changed) "New $type fingerprint" else "$type fingerprint", style = SettingsType.section)
+                FingerprintValue(host.optString("fingerprint"))
+                if (changed) {
+                    Text("Previously trusted fingerprint", style = SettingsType.section)
+                    FingerprintValue(previous)
+                }
+                error?.let { Text(it, style = SettingsType.detail, color = colors.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onTrust, enabled = !busy,
+                colors = ButtonDefaults.textButtonColors(contentColor = if (changed) colors.error else colors.primary)) {
+                Text(if (busy) "Working…" else action)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Not now") } },
+    )
+}
+
+@Composable private fun FingerprintValue(value: String) {
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        SelectionContainer {
+            Text(value, Modifier.fillMaxWidth().padding(8.dp), style = SettingsType.detail.copy(fontFamily = MonoUi))
         }
     }
 }

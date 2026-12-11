@@ -3,8 +3,11 @@ package io.github.r1x1.concertina
 import android.app.NotificationManager
 import android.os.SystemClock
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -48,12 +51,55 @@ class PortForwardTest {
         compose.onNodeWithText("Remote host").assertDoesNotExist()
         compose.onNodeWithText("Phone port").assertDoesNotExist()
         compose.onNodeWithText("Forward",useUnmergedTree=true).performClick()
-        compose.onNodeWithText("Enter valid ports from 1 to 65535.").assertIsDisplayed()
+        compose.onNodeWithText("Enter a remote port from 1 to 65535.").assertIsDisplayed()
         compose.onNodeWithText("Remote port").performTextInput("3000")
         compose.onNodeWithText("Forward",useUnmergedTree=true).performClick()
         compose.runOnIdle {assertEquals(Triple("127.0.0.1",3000,3000),chosen.get())}
         compose.onNodeWithText("Port forwarding").assertIsDisplayed()
     }
+
+    @Test fun invalidAdvancedFieldsReopenInOrderAndKeepDraftAtLargeText() {
+        val chosen=AtomicReference<Triple<String,Int,Int>>()
+        val server=ForwardServer(ServerProfile.create("Test server","https://test.example","test"),"session:test",true)
+        compose.setContent {
+            MaterialTheme {
+                SettingsWindow {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,fontScale=2f)) {
+                        PortForwardSheet(listOf(server),server.profile.id,{}) {_,host,port,local->
+                            chosen.set(Triple(host,port,local))
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Add port forward").performClick()
+        val forward=compose.onNodeWithText("Forward",useUnmergedTree=true)
+        compose.onNodeWithText("Remote port").performTextInput("8080")
+        compose.onNodeWithText("Advanced").performScrollTo().performClick()
+        val host=compose.onNodeWithText("Remote host")
+        val phonePort=compose.onNodeWithText("Phone port")
+        host.performScrollTo().performTextReplacement("invalid host")
+        phonePort.performScrollTo().performTextInput("65536")
+        compose.onNodeWithText("Hide advanced").performScrollTo().performClick()
+
+        forward.performClick()
+        val hostError=compose.onNodeWithText("Enter a hostname or IP address.")
+        hostError.assertIsDisplayed()
+        assertTrue(hostError.getUnclippedBoundsInRoot().bottom<=phonePort.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("65536").assertExists()
+        compose.runOnIdle {assertNull(chosen.get())}
+
+        host.performTextReplacement("[::1]")
+        hostError.assertDoesNotExist()
+        forward.performClick()
+        compose.onNodeWithText("Enter a phone port from 0 to 65535.").assertIsDisplayed()
+        compose.onNodeWithText("8080").assertExists()
+        phonePort.performTextReplacement("0")
+        forward.performClick()
+        compose.runOnIdle {assertEquals(Triple("::1",8080,0),chosen.get())}
+        compose.onNodeWithText("Port forwarding").assertIsDisplayed()
+    }
+
     @Test fun magicLinksKeepPortsReuseRestartAndFallBackAroundOtherApps() {
         val instrumentation=InstrumentationRegistry.getInstrumentation();val args=InstrumentationRegistry.getArguments()
         val endpoint=args.getString("forward_server");val session=args.getString("forward_session")

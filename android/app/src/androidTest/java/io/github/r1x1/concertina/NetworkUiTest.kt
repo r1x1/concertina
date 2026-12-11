@@ -71,14 +71,29 @@ class NetworkUiTest {
         } finally {compose.runOnIdle {if(previous!=null) clipboard.setPrimaryClip(previous) else clipboard.clearPrimaryClip()}}
     }
     @Test fun networkSettingsExposeOptionalTailscaleAndControlServer() {
+        val enabled=NetworkSettings.tailscaleEnabled
         compose.setContent {MaterialTheme {NetworkSheet {}}}
         compose.onNodeWithText("Built-in Tailscale").assertIsDisplayed()
+        compose.onNodeWithText("Optional tailnet identity").assertIsDisplayed()
         compose.onNodeWithText("Control server (optional)").assertIsDisplayed()
-        compose.onNodeWithText("Apply").assertIsDisplayed()
+        compose.onNodeWithText("Apply").assertDoesNotExist()
+        if(enabled) compose.onNodeWithText("Save identity").assertIsNotEnabled()
+        else {
+            compose.onNodeWithText("Set up").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText("Save and enable Tailscale").assertDoesNotExist()
+        }
         compose.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().let {bitmap->
             File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),"network-settings.png").outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
         }
+
+        compose.onNodeWithText("Control server (optional)").performTextReplacement("invalid control URL")
+        val saveIdentity=compose.onNodeWithText(if(enabled) "Save identity" else "Save and enable Tailscale")
+        saveIdentity.performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Enter a complete control server HTTPS URL").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(enabled,NetworkSettings.tailscaleEnabled)
     }
     @Test fun serverEditorOffersPerServerNetworkAndSetup() {
         var dark by mutableStateOf(false)
@@ -89,7 +104,7 @@ class NetworkUiTest {
         }}
         compose.onNodeWithText("Add server").performClick()
         compose.onNodeWithText("Connection network").assertDoesNotExist()
-        compose.onNodeWithText("Name").performTextInput("Shipyard")
+        compose.onNodeWithText("Name (optional)").performTextInput("Shipyard")
         compose.onNodeWithText("Server URL").performTextInput("https://shipyard")
         compose.onNodeWithText("Phone network / VPN").performScrollTo().performClick()
         compose.onNode(hasText("Phone network / VPN") and hasAnyAncestor(isPopup())).assertIsSelected()
@@ -184,11 +199,12 @@ class NetworkUiTest {
         var pending by androidx.compose.runtime.mutableStateOf(true)
         var continued=0
         compose.setContent {MaterialTheme {if(pending) PendingTailscaleSignIn(false,{continued++},{pending=false}) else TailscaleStatusCard("Off",false) {}}}
+        compose.onNodeWithText("Continue in browser").assertIsDisplayed().performClick()
         compose.onNodeWithText("Continue in browser").assertIsDisplayed()
         compose.onNodeWithText("Cancel sign-in").performClick()
         compose.onNodeWithText("Continue in browser").assertDoesNotExist()
         compose.onNodeWithText("Not set up").assertIsDisplayed()
-        compose.runOnIdle {assertEquals(0,continued)}
+        compose.runOnIdle {assertEquals(1,continued)}
     }
     @Test fun sshEditorOffersKeyImportAndKeylessConnection() {
         compose.setContent {MaterialTheme {ServerEditor(ServerProfile.create("Test SSH","ssh://tester@example.com"),{}) {_,_,_->null}}}

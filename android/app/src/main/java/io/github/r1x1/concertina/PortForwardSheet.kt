@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -107,6 +109,14 @@ import androidx.compose.ui.unit.dp
     }
     if(editing) ForwardEditor(servers,selectedServer,onClose={editing=false}) {target,host,port,local->editing=false;onAdd(target,host,port,local)}
 }
+
+private enum class ForwardError(val message: String) {
+    REMOTE_PORT("Enter a remote port from 1 to 65535."),
+    REMOTE_HOST("Enter a hostname or IP address."),
+    PHONE_PORT("Enter a phone port from 0 to 65535."),
+    SERVER_UNAVAILABLE("Connect a server first."),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ForwardEditor(
     servers: List<ForwardServer>,selectedServer: String,onClose: ()->Unit,onSave: (ForwardServer,String,Int,Int)->Unit,
@@ -120,8 +130,12 @@ import androidx.compose.ui.unit.dp
     var host by rememberSaveable {mutableStateOf("127.0.0.1")}
     var port by rememberSaveable {mutableStateOf("")}
     var local by rememberSaveable {mutableStateOf("")}
-    var error by remember {mutableStateOf<String?>(null)}
+    var validationError by rememberSaveable {mutableStateOf<ForwardError?>(null)}
+    var submissionAttempt by remember {mutableIntStateOf(0)}
     var advanced by rememberSaveable {mutableStateOf(false)}
+    val serverAvailable=server?.connected==true && server.session.isNotBlank()
+    val visibleError=validationError.takeUnless {it==ForwardError.SERVER_UNAVAILABLE && serverAvailable}
+    val errorLocations=remember {ForwardError.entries.associateWith {BringIntoViewRequester()}}
     val colors=MaterialTheme.colorScheme
     val shape=RoundedCornerShape(10.dp)
 
@@ -129,13 +143,27 @@ import androidx.compose.ui.unit.dp
         val remote=port.toIntOrNull()
         val localPort=if(local.isBlank()) remote else local.toIntOrNull()
         val name=host.trim().removeSurrounding("[","]")
-        if(remote==null || remote !in 1..65535) error="Enter valid ports from 1 to 65535."
-        else if(localPort==null || localPort !in 0..65535) {advanced=true;error="Enter a phone port from 0 to 65535."}
-        else if(name.isBlank() || name.length>253 || name.any {it.isWhitespace() || it=='/' || it.isISOControl()}) {
-            advanced=true;error="Enter a hostname or IP address."
+        val error=when {
+            remote==null || remote !in 1..65535 -> ForwardError.REMOTE_PORT
+            name.isBlank() || name.length>253 || name.any {it.isWhitespace() || it=='/' || it.isISOControl()} -> ForwardError.REMOTE_HOST
+            localPort==null || localPort !in 0..65535 -> ForwardError.PHONE_PORT
+            server==null || !serverAvailable -> ForwardError.SERVER_UNAVAILABLE
+            else -> {onSave(server,name,remote,localPort);return}
         }
-        else if(server==null || !server.connected || server.session.isBlank()) error="Connect a server first."
-        else onSave(server,name,remote,localPort)
+        if(error==ForwardError.PHONE_PORT || error==ForwardError.REMOTE_HOST) advanced=true
+        validationError=error
+        submissionAttempt++
+    }
+
+    fun clearError(field: ForwardError) {
+        if(validationError==field) validationError=null
+    }
+
+    LaunchedEffect(visibleError,submissionAttempt) {
+        if(visibleError!=null && submissionAttempt>0) {
+            withFrameNanos { }
+            errorLocations.getValue(visibleError).bringIntoView()
+        }
     }
 
     SettingsDrawer("Add port forward","Close port forward editor",onClose,
@@ -161,24 +189,39 @@ import androidx.compose.ui.unit.dp
                         val available=target.connected && target.session.isNotBlank()
                         DropdownMenuItem(text={Text(target.profile.label+if(available) "" else " · connect first",style=SettingsType.row)},
                             leadingIcon={ServerGlyph(target.profile.icon,Modifier.size(19.dp))},enabled=available,
-                            onClick={serverId=target.profile.id;serverMenu=false;error=null})
+                            onClick={serverId=target.profile.id;serverMenu=false;clearError(ForwardError.SERVER_UNAVAILABLE)})
                     }
                 }
             }
-            OutlinedTextField(port,{port=it;error=null},Modifier.fillMaxWidth(),label={Text("Remote port")},singleLine=true,
+            if(visibleError==ForwardError.SERVER_UNAVAILABLE) {
+                Text(visibleError.message,Modifier.bringIntoViewRequester(errorLocations.getValue(visibleError)),
+                    style=SettingsType.detail,color=colors.error)
+            }
+            val remotePortError=visibleError==ForwardError.REMOTE_PORT
+            OutlinedTextField(port,{port=it;clearError(ForwardError.REMOTE_PORT)},Modifier.fillMaxWidth()
+                .bringIntoViewRequester(errorLocations.getValue(ForwardError.REMOTE_PORT)),
+                label={Text("Remote port")},singleLine=true,isError=remotePortError,
+                supportingText=if(remotePortError) ({Text(ForwardError.REMOTE_PORT.message,style=SettingsType.detail)}) else null,
                 shape=shape,textStyle=SettingsType.body.copy(fontFamily=MonoUi),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
             TextButton(onClick={advanced=!advanced},contentPadding=PaddingValues(horizontal=12.dp)) {
                 Text(if(advanced) "Hide advanced" else "Advanced",style=SettingsType.row)
             }
             if(advanced) {
-                OutlinedTextField(host,{host=it;error=null},Modifier.fillMaxWidth(),label={Text("Remote host")},singleLine=true,
+                val hostError=visibleError==ForwardError.REMOTE_HOST
+                OutlinedTextField(host,{host=it;clearError(ForwardError.REMOTE_HOST)},Modifier.fillMaxWidth()
+                    .bringIntoViewRequester(errorLocations.getValue(ForwardError.REMOTE_HOST)),
+                    label={Text("Remote host")},singleLine=true,isError=hostError,
+                    supportingText=if(hostError) ({Text(ForwardError.REMOTE_HOST.message,style=SettingsType.detail)}) else null,
                     shape=shape,textStyle=SettingsType.body.copy(fontFamily=MonoUi))
-                OutlinedTextField(local,{local=it;error=null},Modifier.fillMaxWidth(),label={Text("Phone port")},
+                val phonePortError=visibleError==ForwardError.PHONE_PORT
+                OutlinedTextField(local,{local=it;clearError(ForwardError.PHONE_PORT)},Modifier.fillMaxWidth()
+                    .bringIntoViewRequester(errorLocations.getValue(ForwardError.PHONE_PORT)),
+                    label={Text("Phone port")},isError=phonePortError,
                     placeholder={Text("Same as remote port",style=SettingsType.detail)},
-                    supportingText={Text("Use 0 to choose an available port.",style=SettingsType.detail)},singleLine=true,
+                    supportingText={Text(if(phonePortError) ForwardError.PHONE_PORT.message else "Use 0 to choose an available port.",
+                        style=SettingsType.detail)},singleLine=true,
                     shape=shape,textStyle=SettingsType.body.copy(fontFamily=MonoUi),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
             }
-            error?.let {Text(it,style=SettingsType.detail,color=colors.error)}
         }
     }
 }
