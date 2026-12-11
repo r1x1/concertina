@@ -409,10 +409,22 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
                         val title = if (editing) "Choose visible keys" else sections.firstOrNull()?.title ?: "Fn menu"
                         Text(title, Modifier.weight(1f).semantics { heading() },
                             style = SettingsType.section, color = colors.onSurfaceVariant)
-                        ChromeButton(
-                            icon = if (editing) ChromeIcon.CHECK else ChromeIcon.EDIT,
-                            description = if (editing) "Done editing Fn menu" else "Edit Fn menu",
-                        ) { menu = if (editing) ExtraKeysMenu.TAPPED else ExtraKeysMenu.EDITING }
+                        Box(
+                            Modifier.size(width = 44.dp, height = 32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(role = Role.Button) {
+                                    menu = if (editing) ExtraKeysMenu.TAPPED else ExtraKeysMenu.EDITING
+                                }
+                                .semantics { contentDescription = if (editing) "Done editing Fn menu" else "Edit Fn menu" }
+                                .padding(end = 8.dp),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            ChromeSymbol(
+                                if (editing) ChromeIcon.CHECK else ChromeIcon.EDIT,
+                                Modifier.size(16.dp),
+                                if (editing) colors.primary else colors.onSurfaceVariant,
+                            )
+                        }
                     }
                     for ((index, section) in sections.withIndex()) {
                         if (editing || index > 0) {

@@ -112,9 +112,9 @@ class ExtraKeysButtonTest {
         fn.performClick()
         val edit = ui.onNodeWithContentDescription("Edit Fn menu")
         val done = ui.onNodeWithContentDescription("Done editing Fn menu")
-        edit.performClick()
+        edit.assertHeightIsEqualTo(32.dp).performTouchInput { click() }
         f12.assertIsOn().performClick().assertIsOff()
-        done.performClick()
+        done.assertHeightIsEqualTo(32.dp).performTouchInput { click() }
         f12.assertDoesNotExist()
         androidx.test.espresso.Espresso.pressBack()
         fn.performClick()
