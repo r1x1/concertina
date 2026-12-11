@@ -1,5 +1,6 @@
 package io.github.r1x1.concertina
 
+import android.view.MotionEvent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -11,15 +12,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.PopupPositionProvider
 
+internal val SpeechBubbleGap = 8.dp
 private val bubbleTail=8.dp
 
 /** One outline keeps the pointer, border and shadow joined without a seam. */
@@ -61,7 +66,7 @@ internal class SpeechBubblePositioner(private val edge: Int,private val tail: In
 @Composable internal fun rememberSpeechBubblePositioner(onBodyBounds: (IntRect)->Unit={}): SpeechBubblePositioner {
     val latestBounds by rememberUpdatedState(onBodyBounds)
     val density=LocalDensity.current
-    val edge=with(density) {8.dp.roundToPx()}
+    val edge=with(density) {SpeechBubbleGap.roundToPx()}
     val tail=with(density) {bubbleTail.roundToPx()}
     return remember(edge,tail) {SpeechBubblePositioner(edge,tail) {latestBounds(it)}}
 }
@@ -73,4 +78,17 @@ internal class SpeechBubblePositioner(private val edge: Int,private val tail: In
     Box(modifier.graphicsLayer {alpha=opacity.value}.shadow(shadowElevation,shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
         .border(1.dp,MaterialTheme.colorScheme.outline,shape)
         .padding(top=if(positioner.above) 0.dp else bubbleTail,bottom=if(positioner.above) bubbleTail else 0.dp)) {content()}
+}
+
+
+// ACTION_OUTSIDE arrives before the trigger receives DOWN. Let the trigger own its close gesture.
+@Composable internal fun KeepPopupOpenOnTriggerPress(screenBounds: Rect) {
+    val popupView = LocalView.current.rootView
+    val bounds by rememberUpdatedState(screenBounds)
+    DisposableEffect(popupView) {
+        popupView.setOnTouchListener { _, event ->
+            event.actionMasked == MotionEvent.ACTION_OUTSIDE && bounds.contains(Offset(event.rawX, event.rawY))
+        }
+        onDispose { popupView.setOnTouchListener(null) }
+    }
 }

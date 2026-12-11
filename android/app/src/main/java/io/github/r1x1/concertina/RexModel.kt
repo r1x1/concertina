@@ -176,6 +176,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         toolbarKeys=ToolbarLayout.normalize(keys)
         preferences.edit {putString("keyboard_toolbar",ToolbarLayout.encode(toolbarKeys))}
     }
+    internal var hiddenFnKeys by mutableStateOf(preferences.getStringSet("hidden_fn_keys", null).orEmpty().toSet())
+        private set
+    internal fun toggleFnKey(key: ToolbarKey) {
+        hiddenFnKeys = if (key.id in hiddenFnKeys) hiddenFnKeys - key.id else hiddenFnKeys + key.id
+        preferences.edit { putStringSet("hidden_fn_keys", hiddenFnKeys) }
+    }
     internal var arrowJoystickEnabled by mutableStateOf(preferences.getBoolean("arrow_joystick_enabled",true))
         private set
     internal fun changeArrowJoystick(value: Boolean) {arrowJoystickEnabled=value;preferences.edit {putBoolean("arrow_joystick_enabled",value)}}

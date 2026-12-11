@@ -17,13 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -133,16 +131,7 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
         DockKeyHintDot(selected,keyPalette.content)
         if(visible) Popup(popupPositionProvider=provider,onDismissRequest={dismiss()},
             properties=PopupProperties(focusable=false,dismissOnClickOutside=true)) {
-            val popupView=LocalView.current.rootView
-            val triggerBounds by rememberUpdatedState(screenAnchor)
-            DisposableEffect(popupView) {
-                // ACTION_OUTSIDE arrives before the underlying trigger's DOWN. Keep this
-                // popup open only for that trigger; its pointer handler owns the close.
-                popupView.setOnTouchListener {_,event->
-                    event.actionMasked==MotionEvent.ACTION_OUTSIDE && triggerBounds.contains(Offset(event.rawX,event.rawY))
-                }
-                onDispose {popupView.setOnTouchListener(null)}
-            }
+            KeepPopupOpenOnTriggerPress(screenAnchor)
             SpeechBubble(provider,Modifier.width(244.dp).semantics {contentDescription="Control shortcuts"},shadowElevation=4.dp) {
             val colors=MaterialTheme.colorScheme
             Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {

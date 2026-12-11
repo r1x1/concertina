@@ -7,11 +7,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -22,12 +29,25 @@ class ExtraKeysButtonTest {
     private var target by mutableStateOf("first")
     private var downTime = 0L
 
-    private fun fixture() {
+    private lateinit var terminal: TerminalView
+
+    private fun fixture(withEditor: Boolean = false) {
+        if (withEditor) ui.runOnIdle {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first()
+            WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+            activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         ui.setContent {
             MaterialTheme {
-                Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomEnd) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.BottomEnd) {
+                    if (withEditor) AndroidView(
+                        factory = { TerminalView(it).also { view -> terminal = view; view.controlled = true } },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     Box(Modifier.height(48.dp)) {
-                        ExtraKeysButton(controlled, ToolbarEnterAction.SEND, target, { sent += it }, { sent += "send" })
+                        var hidden by remember { mutableStateOf(emptySet<String>()) }
+                        ExtraKeysButton(controlled, ToolbarEnterAction.SEND, target, { sent += it }, { sent += "send" },
+                            hidden, { hidden = if (it.id in hidden) hidden - it.id else hidden + it.id })
                     }
                 }
             }
@@ -52,6 +72,58 @@ class ExtraKeysButtonTest {
     private fun hold() {
         touch(MotionEvent.ACTION_DOWN, fn)
         ui.waitUntil(3_000) { ui.onAllNodesWithContentDescription("F12").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun flyoutSitsOneBubbleGapAboveFn() {
+        fixture()
+        fn.performClick()
+        val bubble = ui.onNodeWithContentDescription("Fn menu").screenBounds()
+        with(ui.density) { assertEquals(8.dp.toPx(), (fn.screenBounds().top - bubble.bottom).toFloat(), 2.dp.toPx()) }
+    }
+
+    @Test fun flyoutStaysAnchoredWithTheKeyboardOpen() {
+        fixture(withEditor = true)
+        ui.runOnIdle { terminal.keyboard() }
+        fun keyboardVisible() = ui.runOnUiThread {
+            ViewCompat.getRootWindowInsets(terminal)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        ui.waitUntil(7000) {
+            keyboardVisible() && ui.runOnUiThread {
+                val ime = ViewCompat.getRootWindowInsets(terminal)!!.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                val location = IntArray(2)
+                terminal.getLocationInWindow(location)
+                ime > 0 && kotlin.math.abs(terminal.rootView.height - ime - location[1] - terminal.height) <= 1
+            }
+        }
+        fn.performClick()
+        val menu = ui.onNodeWithContentDescription("Fn menu")
+        val bubble = menu.screenBounds()
+        with(ui.density) { assertEquals(8.dp.toPx(), (fn.screenBounds().top - bubble.bottom).toFloat(), 2.dp.toPx()) }
+        assertTrue(keyboardVisible())
+        touch(MotionEvent.ACTION_DOWN, fn)
+        touch(MotionEvent.ACTION_UP, fn)
+        menu.assertDoesNotExist()
+        assertTrue(keyboardVisible())
+        ui.runOnIdle { terminal.hideKeyboard() }
+    }
+
+    @Test fun editTogglesKeyVisibilityWithoutSendingInput() {
+        fixture()
+        fn.performClick()
+        val edit = ui.onNodeWithContentDescription("Edit Fn menu")
+        val done = ui.onNodeWithContentDescription("Done editing Fn menu")
+        edit.performClick()
+        f12.assertIsOn().performClick().assertIsOff()
+        done.performClick()
+        f12.assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
+        fn.performClick()
+        f12.assertDoesNotExist()
+        edit.performClick()
+        f12.assertIsOff().performClick()
+        done.performClick()
+        f12.performClick()
+        ui.runOnIdle { assertEquals(listOf("f12"), sent) }
     }
 
     @Test fun holdTracksTheFingerAndSendsOnlyTheReleasedKey() {
