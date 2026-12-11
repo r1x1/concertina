@@ -103,9 +103,11 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
 internal val MonoUi = FontFamily(Font(R.font.jetbrains_mono_regular),Font(R.font.jetbrains_mono_bold,FontWeight.Bold))
 internal val PaneStatusBarMinHeight = 44.dp
 internal val ToolbarActionGap = 5.dp
-internal val ToolbarRowHeight = 58.dp
+internal val ToolbarRowGap = ToolbarRailLayout.FIT_GAP_DP.dp
+internal val ToolbarVerticalPadding = 5.dp
+internal val ToolbarRowHeight = 48.dp
 internal fun Modifier.toolbarRow() =
-    fillMaxWidth().height(ToolbarRowHeight).padding(horizontal = 7.dp, vertical = 5.dp)
+    fillMaxWidth().height(ToolbarRowHeight).padding(horizontal = 7.dp)
 internal val DockKeyShape = RoundedCornerShape(10.dp)
 internal val DockKeyLabelStyle = TextStyle(
     fontFamily = MonoUi, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp,

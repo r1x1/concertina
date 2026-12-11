@@ -7,7 +7,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -99,6 +98,7 @@ class PaneInputRowTest {
             initial.saveFnMacros(listOf(macro.macro))
             initial.changeToolbar(listOf(
                 ToolbarRow("mixed", listOf(ToolbarKey.TAB.id, shortcut.id, macro.id, ToolbarKey.F1.id, ToolbarKey.F2.id)),
+                ToolbarRow("navigation", listOf(ToolbarKey.HOME.id)),
                 ToolbarRow("empty"),
                 ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id)),
             ))
@@ -116,13 +116,16 @@ class PaneInputRowTest {
                 .assertIsDisplayed().getUnclippedBoundsInRoot()
             val buttons = listOf("Tab", "Switch pane", "Status", "F1", "F2").map(::bounds)
             val first = buttons.first()
+            val home = bounds("Home")
             val escape = bounds("Escape")
             val keyboard = bounds("Show keyboard")
             for (button in buttons) {
                 assertEquals(first.top, button.top)
                 assertEquals((first.right - first.left).value, (button.right - button.left).value, .6f)
             }
-            assertTrue(first.bottom < escape.top)
+            val buttonGap = (buttons[1].left - first.right).value
+            assertEquals(buttonGap, (home.top - first.bottom).value, .6f)
+            assertEquals(buttonGap, (escape.top - home.bottom).value, .6f)
             assertEquals(escape.left, first.left)
             assertEquals(keyboard.right, buttons.last().right)
             assertEquals(escape.top, bounds("More terminal keys").top)

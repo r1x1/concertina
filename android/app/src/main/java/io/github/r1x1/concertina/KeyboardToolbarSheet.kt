@@ -172,7 +172,10 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
         ) {
             val compact = maxHeight < 380.dp
             val wide = maxWidth >= 520.dp
-            val previewHeight = maxOf(ToolbarRowHeight, maxHeight * (if (compact) .30f else .38f))
+            val previewHeight = maxOf(
+                ToolbarRowHeight + ToolbarVerticalPadding * 2,
+                maxHeight * (if (compact) .30f else .38f),
+            )
             val colors = MaterialTheme.colorScheme
             Column(Modifier.fillMaxSize()) {
                 Row(
@@ -204,7 +207,10 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                 val fixedRow = draft.lastOrNull { it.buttons.isNotEmpty() } ?: draft.last()
                 LazyColumn(
                     state = rowList,
+                    contentPadding = PaddingValues(vertical = ToolbarVerticalPadding),
+                    verticalArrangement = Arrangement.spacedBy(ToolbarRowGap),
                     modifier = Modifier.fillMaxWidth().heightIn(max = previewHeight)
+                        .background(colors.surfaceContainer)
                         .reorderGestures(rowIds, rowDrag, handleOnly = true) { id, before ->
                             val row = latestDraft.first { it.id == id }
                             val order = (latestDraft - row).toMutableList()

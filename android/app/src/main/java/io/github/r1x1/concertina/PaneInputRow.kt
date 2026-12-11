@@ -100,11 +100,16 @@ private val FnSections = listOf(
         }
         val topRows = rows.dropLast(1)
         BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
-            val extraHeight = maxOf(ToolbarRowHeight, maxHeight * .45f - ToolbarRowHeight)
-            Column {
+            val fixedHeight = ToolbarRowHeight + ToolbarVerticalPadding * 2 + ToolbarRowGap
+            val extraHeight = maxOf(ToolbarRowHeight, maxHeight * .45f - fixedHeight)
+            Column(Modifier.padding(bottom = ToolbarVerticalPadding)) {
                 HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
+                Spacer(Modifier.height(ToolbarVerticalPadding))
                 if (topRows.isNotEmpty()) {
-                    Column(Modifier.heightIn(max = extraHeight).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
+                    Column(
+                        Modifier.heightIn(max = extraHeight).verticalScroll(rememberScrollState(), reverseScrolling = true),
+                        verticalArrangement = Arrangement.spacedBy(ToolbarRowGap),
+                    ) {
                         topRows.forEach { (id, buttons) ->
                             key(id) {
                                 Row(Modifier.toolbarRow()) {
@@ -116,6 +121,7 @@ private val FnSections = listOf(
                             }
                         }
                     }
+                    Spacer(Modifier.height(ToolbarRowGap))
                 }
                 Row(
                     Modifier.toolbarRow(),

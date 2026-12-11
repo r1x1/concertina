@@ -83,6 +83,11 @@ class KeyboardToolbarTest {
         ui.onNodeWithContentDescription("Available button: Status").performClick()
         ui.onNodeWithContentDescription("Row 1, Toolbar slot 3: Status").assertIsSelected()
 
+        val paste = ui.onNodeWithContentDescription("Row 1, Toolbar slot 1: Paste").getUnclippedBoundsInRoot()
+        val combo = ui.onNodeWithContentDescription("Row 1, Toolbar slot 2: Switch pane").getUnclippedBoundsInRoot()
+        val escape = ui.onNodeWithContentDescription("Row 2, Toolbar slot 1: Escape").getUnclippedBoundsInRoot()
+        assertEquals((combo.left - paste.right).value, (escape.top - paste.bottom).value, .6f)
+
         drag("Reorder toolbar row 1", "Reorder toolbar row 2", hold = false)
         ui.onNodeWithContentDescription("Row 1, Toolbar slot 1: Escape").assertIsDisplayed()
         ui.onNodeWithContentDescription("Row 2, Toolbar slot 3: Status").assertIsSelected()
