@@ -27,28 +27,17 @@ class SshKeysTest {
         val pair=java.security.KeyPairGenerator.getInstance("RSA").apply {initialize(2048)}.generateKeyPair()
         return "-----BEGIN PRIVATE KEY-----\n"+android.util.Base64.encodeToString(pair.private.encoded,android.util.Base64.NO_WRAP)+"\n-----END PRIVATE KEY-----\n"
     }
-    @Test fun updatingKeepsTheVaultKeyThatEncryptedExistingSshKeys() {
-        val prefix="ssh-vault-test-${System.nanoTime()}"
-        val previous="$prefix-previous"
-        val current="$prefix-current"
+    @Test fun vaultReusesTheConcertinaKeystoreEntry() {
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding").apply {init(Cipher.ENCRYPT_MODE,NetworkSettings.vaultKey())}
+        val plaintext="stored SSH key".toByteArray()
+        val ciphertext=cipher.doFinal(plaintext)
         val store=KeyStore.getInstance("AndroidKeyStore").apply {load(null)}
-        try {
-            val oldKey=NetworkSettings.vaultKey(previous,"$prefix-unused")
-            val cipher=Cipher.getInstance("AES/GCM/NoPadding").apply {init(Cipher.ENCRYPT_MODE,oldKey)}
-            val plaintext="stored SSH key".toByteArray()
-            val ciphertext=cipher.doFinal(plaintext)
-            val keyAfterUpdate=NetworkSettings.vaultKey(current,previous)
-            val decrypt=Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.DECRYPT_MODE,keyAfterUpdate,GCMParameterSpec(128,cipher.iv))
-            }
+        val storedKey=store.getKey("concertina-ssh",null)
+        assertNotNull(storedKey)
+        val decrypt=Cipher.getInstance("AES/GCM/NoPadding")
+        for(key in listOf(storedKey,NetworkSettings.vaultKey())) {
+            decrypt.init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,cipher.iv))
             assertArrayEquals(plaintext,decrypt.doFinal(ciphertext))
-            assertFalse(store.containsAlias(current))
-            store.deleteEntry(previous)
-            NetworkSettings.vaultKey(current,previous)
-            assertTrue(store.containsAlias(current))
-        } finally {
-            store.deleteEntry(previous)
-            store.deleteEntry(current)
         }
     }
     @Test fun reusableKeysStayEncryptedAndMetadataChangesDoNotRestartConnections()=runBlocking {

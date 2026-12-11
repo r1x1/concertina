@@ -42,11 +42,10 @@ internal object NetworkSettings {
     val controlUrl get()=preferences.getString("control_url","").orEmpty()
     /** The built-in Tailscale device name; blank means the default, concertina-android. */
     val hostname get()=preferences.getString("tailscale_hostname","").orEmpty()
-    // Android Keystore keys are non-exportable. Keep using an existing key across app updates.
     @Synchronized
-    internal fun vaultKey(alias: String = "concertina-ssh", legacyAlias: String = "rexling-ssh"): SecretKey {
+    internal fun vaultKey(): SecretKey {
+        val alias="concertina-ssh"
         val store=KeyStore.getInstance("AndroidKeyStore").apply {load(null)}
-        (store.getKey(legacyAlias,null) as? SecretKey)?.let {return it}
         (store.getKey(alias,null) as? SecretKey)?.let {return it}
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
