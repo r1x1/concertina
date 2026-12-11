@@ -6,6 +6,8 @@ From the repository root, run `task test:android` for JVM unit tests and `task l
 
 Use a dedicated ARM64 emulator or device running Android 9 or later. Connected instrumentation installs the debug and test packages and can clear their data.
 
+On WSL, run the build and JVM checks locally and use a dedicated ARM64 target outside WSL for device tests. Run one instrumentation job at a time on the target.
+
 ```sh
 ANDROID_SERIAL=emulator-5554 mise exec -- ./android/scripts/gradle.sh :app:connectedDebugAndroidTest
 ```
