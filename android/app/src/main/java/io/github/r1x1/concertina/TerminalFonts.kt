@@ -58,14 +58,13 @@ class TerminalFonts(private val context: Context,private val compositeFallback: 
         @Volatile private var cached: List<Typeface>?=null
         fun faces(resources: Resources): List<Typeface> = cached ?: synchronized(this) {
             cached ?: run {
-                val styles = terminalTextFonts.indices.map { index ->
-                    FontStyle(
-                        if (index and 1 != 0) 700 else 400,
-                        if (index and 2 != 0) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT,
-                    )
-                }
-                val textFaces = terminalTextFonts.zip(styles) { id, style ->
-                    Font.Builder(resources, id).setWeight(style.weight).setSlant(style.slant).build()
+                fun styledFont(builder: Font.Builder, index: Int): Font = builder
+                    .setWeight(if (index and 1 != 0) 700 else 400)
+                    .setSlant(if (index and 2 != 0) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT)
+                    .build()
+
+                val textFaces = terminalTextFonts.mapIndexed { index, id ->
+                    styledFont(Font.Builder(resources, id), index)
                 }
                 val textFamily = FontFamily.Builder(textFaces.first())
                 textFaces.drop(1).forEach(textFamily::addFont)
@@ -74,17 +73,17 @@ class TerminalFonts(private val context: Context,private val compositeFallback: 
                 val icon = Font.Builder(resources, R.font.concertina_terminal_icons).build()
                 val iconFamily = FontFamily.Builder(icon)
                 // Match every text style so Android draws the icons without synthetic bold or italic.
-                for (style in styles.drop(1)) {
-                    iconFamily.addFont(Font.Builder(icon.buffer.duplicate()).setWeight(style.weight).setSlant(style.slant).build())
+                for (index in 1 until textFaces.size) {
+                    iconFamily.addFont(styledFont(Font.Builder(icon.buffer.duplicate()), index))
                 }
                 val icons = iconFamily.build()
                 val symbols = FontFamily.Builder(Font.Builder(resources, R.font.noto_sans_symbols2).build()).build()
-                styles.map { style ->
+                textFaces.map { face ->
                     Typeface.CustomFallbackBuilder(primary)
                         .addCustomFallback(icons)
                         .addCustomFallback(symbols)
                         .setSystemFallback("monospace")
-                        .setStyle(style)
+                        .setStyle(face.style)
                         .build()
                 }.also { cached = it }
             }
