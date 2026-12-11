@@ -310,7 +310,7 @@ impl Control {
         Ok(())
     }
     pub async fn pump_until(&mut self, request: &PendingCall) -> Result<()> {
-        tokio::time::timeout_at(request.deadline, self.pump()).await.context("view reply timed out")?
+        tokio::time::timeout_at(request.deadline, self.pump()).await.with_context(||format!("{} reply timed out",request.method))?
     }
 
     /// Drive the shared socket while waiting, preserving intervening events and other replies.

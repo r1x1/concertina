@@ -513,6 +513,7 @@ struct Actor {
     activity_dirty: bool,
     activity_panes: Value,
     activity_titles: BTreeMap<String,Value>,
+    activity_initialized: bool,
     activity_full: bool,
     activity_inflight_full: bool,
     activity_pending: BTreeSet<String>,
@@ -590,7 +591,7 @@ impl Actor {
             pane_catalog_open: false,
             pane_catalog_stale: true,
             activity_open:false,monitoring:false,activity_task:None,activity_refresh:tokio::time::Instant::now(),
-            activity:json!([]),activity_snapshot:Arc::default(),activity_dirty:true,activity_panes:json!([]),activity_titles:BTreeMap::new(),activity_full:false,activity_inflight_full:false,activity_pending:BTreeSet::new(),activity_inflight:BTreeSet::new(),activity_seen:json!({}),attention_count:0,activity_error:String::new(),activity_partial:false,
+            activity:json!([]),activity_snapshot:Arc::default(),activity_dirty:true,activity_panes:json!([]),activity_titles:BTreeMap::new(),activity_initialized:false,activity_full:false,activity_inflight_full:false,activity_pending:BTreeSet::new(),activity_inflight:BTreeSet::new(),activity_seen:json!({}),attention_count:0,activity_error:String::new(),activity_partial:false,
             program_task: None, program_pending: BTreeSet::new(), program_debounce: tokio::time::Instant::now(),
             programs: json!({}),
             directories: json!({}),
@@ -636,7 +637,7 @@ impl Actor {
                 "supportsUndoClose":self.phase=="connected" && self.supports_undo_close,
                 "recentClose":self.recent_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "undoClose":self.recent_close.as_ref().filter(|_|self.supports_undo_close).map(|close|json!({"serial":close.serial,"tab":close.tab})),
-                "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled,"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog_open.then_some(&self.pane_catalog),"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count}).to_string();
+                "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled,"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog_open.then_some(&self.pane_catalog),"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityInitialized":self.activity_initialized,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count}).to_string();
             shared
                 .pending_previews
                 .extend(std::mem::take(&mut self.preview_updates));
@@ -724,6 +725,7 @@ impl Actor {
                             self.dirty=true;render_at=tokio::time::Instant::now();
                         }
                         else {
+                            if self.program_task.take().is_some() {self.program_refresh=tokio::time::Instant::now();}
                             park_data_at=Some(tokio::time::Instant::now()+Duration::from_secs(5));
                             self.commands.clear();
                             if let Err(error)=self.release_session_panes().await {self.recover(error);}self.publish();
@@ -866,16 +868,20 @@ impl Actor {
                     self.activity_task=None;self.activity_refresh=tokio::time::Instant::now()+Duration::from_secs(1);
                     match result {
                         Ok(value)=>{
-                            let next=if value["full"]==true {
-                                self.activity_panes=value["panes"].clone();value["items"].clone()
-                            } else {
+                            let full=value["full"]==true;
+                            let partial=value["partial"]==true;
+                            if full {
+                                self.activity_initialized=true;
+                                self.activity_panes=value["panes"].clone();
+                            }
+                            let next=if full && !partial {value["items"].clone()} else {
                                 let replaced:BTreeSet<_>=value["replace"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
                                 let mut items:Vec<_>=self.activity.as_array().into_iter().flatten().filter(|item|
                                     !replaced.contains(crate::activity::pane_key(item["session"].as_str().unwrap_or(""),item["block"].as_str().unwrap_or("")).as_str())).cloned().collect();
                                 items.extend(value["items"].as_array().into_iter().flatten().cloned());items.truncate(1024);json!(items)
                             };
                             if self.activity!=next {self.activity=next;self.activity_dirty=true;}
-                            self.activity_partial=value["partial"]==true;self.activity_error.clear();
+                            self.activity_partial=partial || !full && self.activity_partial;self.activity_error.clear();
                         },
                         Err(e)=>{
                             self.activity_error=e.to_string();self.activity_refresh=tokio::time::Instant::now()+Duration::from_secs(5);
@@ -892,7 +898,11 @@ impl Actor {
                 result=async {match &mut self.program_task {Some(task)=>task.next().await,None=>pending().await}}=>{
                     match result {
                         Some(Ok(details)) => {self.apply_program_details(details);self.publish();}
-                        _ => self.program_task=None,
+                        Some(Err(_)) => {
+                            self.program_task=None;
+                            self.program_refresh=tokio::time::Instant::now()+Duration::from_secs(5);
+                        }
+                        None => self.program_task=None,
                     }
                 },
                 _=async {if let Some(at)=deadline.filter(|_|active) {tokio::time::sleep_until(at).await;}else{pending::<()>().await;}}=>{
@@ -991,7 +1001,7 @@ impl Actor {
         self.activity_task=None;
         self.program_task = None;self.program_pending.clear();
         self.preview_updates.clear();
-        self.session_details = json!({});self.activity=json!([]);self.activity_dirty=true;self.activity_panes=json!([]);self.activity_titles.clear();self.attention_count=0;self.activity_pending.clear();self.activity_inflight.clear();self.activity_full=false;self.activity_error.clear();self.activity_partial=false;
+        self.session_details = json!({});self.activity=json!([]);self.activity_dirty=true;self.activity_panes=json!([]);self.activity_titles.clear();self.attention_count=0;self.activity_pending.clear();self.activity_inflight.clear();self.activity_initialized=false;self.activity_full=false;self.activity_error.clear();self.activity_partial=false;
         self.programs = json!({});
         self.directories = json!({});self.titles=json!({});self.working=json!([]);self.title_owners=json!({});self.title_events.clear();self.process_events.clear();
         self.retry = None;
@@ -1138,7 +1148,7 @@ impl Actor {
         self.phase = "connected".into();self.connection_epoch=self.connection_epoch.wrapping_add(1);
         self.awaiting_pane_selection = false;
         self.program_refresh=tokio::time::Instant::now();
-        self.activity_full=true;self.activity_refresh=tokio::time::Instant::now();
+        self.activity_initialized=false;self.activity_full=true;self.activity_refresh=tokio::time::Instant::now();
         self.error.clear();
         self.backoff = 1;
         if !self.selected_session.is_empty() {
@@ -1166,7 +1176,6 @@ impl Actor {
             if !resumed { self.data_resume=None; }
             if self.visible && !self.selected_block.is_empty() {
                 let block = self.selected_block.clone();
-                self.apply_theme().await?;
                 let mut recovered = None;
                 if resumed && let Some(state) = self.data_resume.take() {
                     recovered = state.connect(&endpoint).await.ok();
@@ -1186,6 +1195,7 @@ impl Actor {
                     Some(data)
                 };
                 self.data_resume = None;
+                self.apply_theme().await?;
                 self.notice = if resumed {
                     "Connection restored"
                 } else {
@@ -1289,14 +1299,19 @@ impl Actor {
                 })
                 .collect()
         };
-        if ids(&self.windows) != ids(&next) {
-            self.program_task = None;self.program_pending.clear();
-            self.programs = json!({});
-            self.directories = json!({});self.titles=json!({});self.working=json!([]);self.title_owners=json!({});self.title_events.clear();self.process_events.clear();
-            self.program_refresh = tokio::time::Instant::now();
+        let previous=ids(&self.windows);
+        let live=ids(&next);
+        if previous!=live {
+            self.program_pending.retain(|id|live.contains(id));
+            self.program_pending.extend(live.difference(&previous).cloned());
+            for map in [&mut self.programs,&mut self.directories,&mut self.titles,&mut self.title_owners] {
+                if let Some(entries)=map.as_object_mut() {entries.retain(|id,_|live.contains(id));}
+            }
+            self.working.as_array_mut().unwrap().retain(|id|id.as_str().is_some_and(|id|live.contains(id)));
+            self.process_events.retain(|id,_|live.contains(id));
+            self.title_events.retain(|id,_|live.contains(id));
         }
         self.windows = next;
-        let live: BTreeSet<_>=self.windows.as_array().into_iter().flatten().flat_map(|w|w["blocks"].as_array().into_iter().flatten()).filter_map(|b|b["id"].as_str().map(str::to_owned)).collect();
         if self.retained_floating.as_ref().is_some_and(|p|!live.contains(&p.block)) {self.retained_floating=None;}
         self.mirror.retain(|block| live.contains(block) && !minimized.contains(block));
         if !minimized.is_empty() {
@@ -1355,15 +1370,17 @@ impl Actor {
     }
     fn apply_program_details(&mut self, details: Value) {
         if !self.progress_reports.is_empty() {self.activity_dirty=true;}
+        let live:BTreeSet<_>=self.windows.as_array().into_iter().flatten().flat_map(|w|
+            w["blocks"].as_array().into_iter().flatten().filter_map(|b|b["id"].as_str())).collect();
         for (dest, key) in [(&mut self.programs,"programs"), (&mut self.directories,"directories"),
             (&mut self.titles,"titles"), (&mut self.title_owners,"owners")] {
             if let Some(values)=details[key].as_object() {
-                for (id,value) in values { dest[id] = value.clone(); }
+                for (id,value) in values { if live.contains(id.as_str()) {dest[id] = value.clone();} }
             }
         }
         if let Some(working)=self.working.as_array_mut() {
             working.retain(|id| id.as_str().is_some_and(|id| details["programs"].get(id).is_none()));
-            working.extend(details["working"].as_array().into_iter().flatten().cloned());
+            working.extend(details["working"].as_array().into_iter().flatten().filter(|v|v.as_str().is_some_and(|id|live.contains(id))).cloned());
         }
         for (id,owner) in &self.process_events {
             if !same_process(&self.title_owners[id],owner) {self.titles[id]=json!("");}
@@ -2392,7 +2409,7 @@ impl Actor {
             return Ok(());
         }
         self.open_block_stream(block.clone(), keep_tiled).await?;
-        let view = self.first_frame_during_view().await?;
+        let view = self.call_during_first_frame("session.view",json!({"session_id":self.selected_session})).await?;
         self.reconcile_view(Some(view)).await?;
         if self.controlled && self.selected_block == block {
             // Returning to an owned pane skips take_selected, so restore its keyboard focus here.
@@ -2403,17 +2420,17 @@ impl Actor {
 
     /// Keep reply dispatch and the first terminal frame independent. Ownership is
     /// reconciled on this actor before it will accept input for the new pane.
-    async fn first_frame_during_view(&mut self) -> Result<Value> {
-        let request = self.control.as_mut().context("not connected")?
-            .start_call("session.view", json!({"session_id":self.selected_session})).await?;
-        if self.visible && self.data.is_some() && self.replica.is_some() {
+    async fn call_during_first_frame(&mut self,method: &str,args: Value) -> Result<Value> {
+        let request = self.control.as_mut().context("not connected")?.start_call(method,args).await?;
+        if self.visible && self.screen.is_none() && self.data.is_some() && self.replica.is_some() {
             while !self.replica.as_ref().unwrap().ready() {
-                // Only wait for the snapshot while the view reply is outstanding.
+                // Let each control reply advance reconciliation even if the snapshot is still arriving.
                 if self.control.as_ref().unwrap().answered(&request) { break; }
                 tokio::select! {
                     result = self.control.as_mut().unwrap().pump_until(&request) => result?,
                     chunk = self.data.as_mut().unwrap().read() => {
                         self.replica.as_mut().unwrap().feed(&chunk?)?;
+                        self.dirty=true;
                         self.update_apcs();
                     }
                 }
@@ -2497,6 +2514,11 @@ impl Actor {
             self.notice = "Choose a terminal".into();
             return Ok(());
         }
+        if !self.visible {
+            self.replica=None;
+            self.awaiting_pane_selection=false;
+            return Ok(());
+        }
         if let Some(pane)=restored {
             self.replica=Some(pane.replica);self.data=Some(pane.data);
             self.dirty=true;
@@ -2539,7 +2561,7 @@ impl Actor {
         self.apply_theme().await?;
         // A focus notification makes programs re-query even if set_theme was
         // deduplicated because the canonical terminal already had these colors.
-        self.control.as_mut().context("not connected")?.call("block.event",json!({"session_id":self.selected_session,"block_id":self.selected_block,
+        self.call_during_first_frame("block.event",json!({"session_id":self.selected_session,"block_id":self.selected_block,
             "event":{"type":"focus","payload":{"action":"in"}}})).await?;
         self.notice="You control this terminal".into();self.publish();Ok(())
     }
@@ -2549,16 +2571,11 @@ impl Actor {
         if self.controlled && !self.paused
             && !self.selected_session.is_empty()
             && !self.selected_block.is_empty()
-            && let (Some(control), Some(theme)) = (&mut self.control, &self.theme)
+            && self.control.is_some() && let Some(theme)=&self.theme
         {
-            control
-                .terminal(
-                    &self.selected_session,
-                    &self.selected_block,
-                    "set_theme",
-                    theme.clone(),
-                )
-                .await?;
+            self.call_during_first_frame("com.superlogical.terminal.set_theme",json!({
+                "session_id":self.selected_session,"block_id":self.selected_block,"args":theme
+            })).await?;
         }
         Ok(())
     }
@@ -2752,7 +2769,12 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> Pin<Bo
         let batch: Vec<_> = ids.by_ref().take(8).collect();
         if batch.is_empty() { let _=control.close().await; return Ok(None); }
         let calls=batch.iter().flat_map(|id| ["process","program_status","title"].map(|method| terminal_read(&session,id,method))).collect();
-        let mut results=control.read_batch(calls).await?.into_iter();
+        let results=control.read_batch(calls).await?;
+        let pwd_calls=batch.iter().zip(results.chunks_exact(3)).filter_map(|(id,reads)|
+            reads[0].as_ref().is_ok_and(crate::shell_directory::needs_reported_directory)
+                .then(||terminal_read(&session,id,"pwd"))).collect();
+        let mut paths=control.read_batch(pwd_calls).await?.into_iter();
+        let mut results=results.into_iter();
         let mut details=json!({"programs":{},"titles":{},"owners":{},"directories":{},"working":[]});
         for id in batch {
             let process=results.next().unwrap();
@@ -2762,7 +2784,8 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> Pin<Bo
                 details["programs"][&id]=program_candidates(&process,&status,&title);
                 details["owners"][&id]=json!({"pid":process["foreground"]["pid"],"name":process["foreground"]["name"]});
                 details["titles"][&id]=json!(program_title(&process,&status,&title));
-                details["directories"][&id]=json!(crate::shell_directory::display(&mut control,&session,&id,&process).await);
+                let pwd=crate::shell_directory::needs_reported_directory(&process).then(||paths.next().unwrap().ok()).flatten();
+                details["directories"][&id]=json!(crate::shell_directory::display(&process,pwd.as_ref().and_then(|p|p["pwd"].as_str())));
                 if program_working(&process,&status) { details["working"].as_array_mut().unwrap().push(json!(id)); }
             }
         }
@@ -2781,10 +2804,10 @@ fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask
                 .await?["clients"]
                 .clone();
             let mut details = serde_json::Map::new();
-            for session in sessions.as_array().into_iter().flatten().take(64) {
-                let Some(id) = session["session_id"].as_str() else {
-                    continue;
-                };
+            control.call("session.attach_all",json!({"event_scope":"session"})).await?;
+            let ids:Vec<_>=sessions.as_array().into_iter().flatten().take(64).filter_map(|s|s["session_id"].as_str()).collect();
+            let views=control.read_batch(ids.iter().map(|id|("session.view".into(),json!({"session_id":id}))).collect()).await?;
+            for (id,view) in ids.into_iter().zip(views) {
                 let mut attachments = Vec::new();
                 let mut local = false;
                 let mut lost = false;
@@ -2833,8 +2856,8 @@ fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask
                 } else {
                     "detached".to_owned()
                 };
-                if let Ok(attached) = control.attach(id).await {
-                    let windows = &attached["view"]["windows"];
+                if let Ok(view) = view {
+                    let windows = &view["windows"];
                     let tabs = windows.as_array().map_or(0, Vec::len);
                     let panes = windows
                         .as_array()
@@ -2848,9 +2871,6 @@ fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask
                         id.to_owned(),
                         json!({"attachment":attachment,"tabs":tabs,"panes":panes}),
                     );
-                    let _ = control
-                        .call("session.detach", json!({"session_id":id}))
-                        .await;
                 }
             }
             let _ = control.close().await;
@@ -2912,14 +2932,19 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
                 let result=timeout_at(metadata_deadline,async {
                     let calls=batch.iter().flat_map(|item| ["process","title"].map(|m|terminal_read(
                         item["session"].as_str().unwrap_or_default(),item["block"].as_str().unwrap_or_default(),m))).collect();
-                    let mut results=control.read_batch(calls).await?.into_iter();
+                    let results=control.read_batch(calls).await?;
+                    let pwd_calls=batch.iter().zip(results.chunks_exact(2)).filter_map(|(item,reads)|
+                        reads[0].as_ref().is_ok_and(crate::shell_directory::needs_reported_directory).then(||
+                            terminal_read(item["session"].as_str().unwrap_or_default(),item["block"].as_str().unwrap_or_default(),"pwd"))).collect();
+                    let mut paths=control.read_batch(pwd_calls).await?.into_iter();
+                    let mut results=results.into_iter();
                     for item in batch {
                         let process=results.next().unwrap();
                         let title=results.next().unwrap().unwrap_or(Value::Null);
                         match process {
                             Ok(process)=>{
-                                let directory=crate::shell_directory::display(&mut control,item["session"].as_str().unwrap_or_default(),
-                                    item["block"].as_str().unwrap_or_default(),&process).await;
+                                let pwd=crate::shell_directory::needs_reported_directory(&process).then(||paths.next().unwrap().ok()).flatten();
+                                let directory=crate::shell_directory::display(&process,pwd.as_ref().and_then(|p|p["pwd"].as_str()));
                                 item["programs"]=program_candidates(&process,&Value::Null,&Value::Null);
                                 item["directory"]=json!(directory);
                                 item["title"]=json!(program_title(&process,&Value::Null,&title));

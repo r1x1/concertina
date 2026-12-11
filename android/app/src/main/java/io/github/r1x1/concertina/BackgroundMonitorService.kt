@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONObject
 

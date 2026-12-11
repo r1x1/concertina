@@ -52,21 +52,16 @@ async fn reported(
     reported_path(reply["pwd"].as_str()?, windows)
 }
 
-pub(super) async fn display(
-    control: &mut Control,
-    session: &str,
-    pane: &str,
-    process: &Value,
-) -> String {
-    let wsl = ["foreground", "child"].into_iter().any(|source| {
-        process[source]["name"]
-            .as_str()
-            .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
-    });
+pub(super) fn needs_reported_directory(process:&Value)->bool {
+    ["foreground","child"].into_iter().any(|source|process[source]["name"].as_str()
+        .is_some_and(|name|name.eq_ignore_ascii_case("wsl.exe")))
+}
+
+pub(super) fn display(process: &Value, pwd: Option<&str>) -> String {
     let reported_cwd;
-    let cwd = if wsl {
+    let cwd = if needs_reported_directory(process) {
         // The launcher exposes a Windows cwd even when the WSL shell is elsewhere.
-        reported_cwd = reported(control, session, pane, true).await;
+        reported_cwd = pwd.and_then(|p|reported_path(p,true));
         reported_cwd
             .as_deref()
             .or_else(|| process_path(process, false))

@@ -155,9 +155,9 @@ pub async fn scan(endpoint: Endpoint)->Result<Value> {
                 }
             }
         }
-        let (items,_,incomplete)=read_panes(&mut control,&panes,deadline).await?;
+        let (items,replaced,incomplete)=read_panes(&mut control,&panes,deadline).await?;
         let _=control.close().await;
-        Ok::<_,anyhow::Error>(json!({"full":true,"items":items,"panes":panes,"partial":partial || incomplete}))
+        Ok::<_,anyhow::Error>(json!({"full":true,"items":items,"replace":replaced,"panes":panes,"partial":partial || incomplete}))
     }).await.context("Activity refresh timed out")?
 }
 pub async fn refresh(endpoint: Endpoint,panes: Vec<Value>)->Result<Value> {

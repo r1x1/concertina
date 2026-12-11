@@ -17,6 +17,9 @@ struct Peer {
     endpoint: Endpoint,
     gate: Arc<Semaphore>,
     snapshot_gate: Arc<Semaphore>,
+    view_gate: Arc<Semaphore>,
+    data_closes: Arc<AtomicUsize>,
+    resume_offset: Arc<AtomicUsize>,
     mirror_gate: Arc<Semaphore>,
     mirror_disconnect: Arc<Semaphore>,
     writes: Arc<Mutex<Vec<String>>>,
@@ -56,6 +59,12 @@ impl Peer {
         let gate = Arc::new(Semaphore::new(0));
         let snapshot_gate=Arc::new(Semaphore::new(if slow_snapshot {0} else {128}));
         let history_gate=snapshot_gate.clone();
+        let view_gate=Arc::new(Semaphore::new(1));
+        let view_replies=view_gate.clone();
+        let data_closes=Arc::new(AtomicUsize::new(0));
+        let closed=data_closes.clone();
+        let resume_offset=Arc::new(AtomicUsize::new(0));
+        let resumed=resume_offset.clone();
         let mirror_gate=Arc::new(Semaphore::new(0));
         let mirror_disconnect=Arc::new(Semaphore::new(0));
         let ticket_gate=mirror_gate.clone();
@@ -93,6 +102,9 @@ impl Peer {
                     output_rx.clone(),
                 );
                 let history_gate=history_gate.clone();
+                let view_replies=view_replies.clone();
+                let closed=closed.clone();
+                let resumed=resumed.clone();
                 let ticket_gate=ticket_gate.clone();
                 let close_mirror=close_mirror.clone();
                 let views = views.clone();
@@ -105,11 +117,15 @@ impl Peer {
                     }).await.unwrap();
                     let Some(Ok(hello))=ws.next().await else{return;};
                     if hello.is_binary() {
-                        let mirror=tiled && hello.into_data().get(1)==Some(&1);
+                        let hello=hello.into_data();
+                        let resume=hello.first()==Some(&2);
+                        let mirror=tiled && !resume && hello.get(1)==Some(&1);
                         let mut welcome=vec![0;32];welcome[0]=0x81;welcome[1..17].fill(1);
                         welcome[20..24].copy_from_slice(&60000u32.to_le_bytes());welcome[24..32].copy_from_slice(&NONCE.to_le_bytes());
                         ws.send(Message::Binary(welcome.into())).await.unwrap();
-                        if slow_snapshot {
+                        if resume {
+                            resumed.store(u64::from_le_bytes(hello[17..25].try_into().unwrap()) as usize,Ordering::SeqCst);
+                        } else if slow_snapshot {
                             let mut end=10;
                             loop {
                                 let tag=u16::from_le_bytes(SNAPSHOT[end..end+2].try_into().unwrap());
@@ -132,6 +148,7 @@ impl Peer {
                             data=rx.recv()=>{let Some(data)=data else{break;};if ws.send(Message::Binary(data.into())).await.is_err(){break;}},
                             msg=ws.next()=>if !matches!(msg,Some(Ok(msg)) if !msg.is_close()){break;}
                         }}
+                        closed.fetch_add(1,Ordering::SeqCst);
                     } else {
                         ws.send(Message::Text(json!({"type":"welcome","protocol":"rex.control.v1","api_revision":8,"limits":{"max_message_bytes":1_048_576},"client":{"id":"client:test","resumed":false}}).to_string().into())).await.unwrap();
                         let (mut sink,mut stream)=ws.split();
@@ -198,8 +215,10 @@ impl Peer {
                                         else {views.lock().unwrap().pop_front().unwrap_or(view)};
                                 }
                                 let gate=gate.clone();
+                                let view_replies=view_replies.clone();
                                 let ticket_gate=ticket_gate.clone();
                                 replies.push(Box::pin(async move {
+                                    if method=="session.view" {drop(view_replies.acquire().await.unwrap());}
                                     if mirror_ticket {ticket_gate.acquire().await.unwrap().forget();}
                                     if input {let permit=gate.acquire().await.unwrap();permit.forget();tokio::time::sleep(delay).await;}
                                     (response,input)
@@ -217,7 +236,7 @@ impl Peer {
         Self {
             endpoint,
             gate,
-            snapshot_gate,
+            snapshot_gate,view_gate,data_closes,resume_offset,
             mirror_gate,
             mirror_disconnect,
             writes,
@@ -785,12 +804,58 @@ async fn another_sessions_ownership_change_does_not_query_the_viewed_session() {
 async fn incremental_metadata_keeps_other_panes_and_updates_targeted_status() {
     let peer=Peer::new(Duration::ZERO,false,false).await;
     let (mut actor,_)=peer.actor(8,true).await;
-    let ids=(0..10).map(|i|format!("p{i}")).collect();
+    let ids:Vec<_>=(0..10).map(|i|format!("p{i}")).collect();
+    actor.windows=json!([{"blocks":ids.iter().map(|id|json!({"id":id})).collect::<Vec<_>>()}]);
     let mut pages=program_task(peer.endpoint.clone(),"session:test".into(),ids);
     actor.apply_program_details(pages.next().await.unwrap().unwrap());
     assert_eq!(actor.programs.as_object().unwrap().len(),8);
     actor.apply_program_details(pages.next().await.unwrap().unwrap());
     assert_eq!(actor.programs.as_object().unwrap().len(),10);
     assert_eq!(actor.directories["p0"],"/work/p0");
+    let view=json!({"windows":[{"window_id":"w","layers":[{"blocks":[
+        {"creator_name":"com.superlogical.terminal","block_id":"p0"},
+        {"creator_name":"com.superlogical.terminal","block_id":"new"}]}]}]});
+    actor.set_view(&view);
+    assert_eq!(actor.directories["p0"],"/work/p0");
+    assert_eq!(actor.program_pending,BTreeSet::from(["new".to_owned()]));
+    actor.apply_program_details(json!({"programs":{"p9":["old"]},"working":["p9"]}));
+    assert!(actor.programs.get("p9").is_none());
+    assert!(actor.working.as_array().unwrap().is_empty());
     assert!(pages.next().await.is_none());
+}
+
+#[tokio::test]
+async fn new_pane_publishes_a_frame_before_the_view_reply_and_gates_input() {
+    let peer=Peer::new(Duration::ZERO,false,false).await;
+    let (mut actor,shared)=peer.actor(8,true).await;
+    let hold=peer.view_gate.acquire().await.unwrap();
+    actor.data=None;
+    actor.replica=None;
+    let (result,())=tokio::join!(actor.open_block("block:test".into()),async {
+        until(||shared.lock().unwrap().frame.is_some()).await;
+        let state:Value=serde_json::from_str(&shared.lock().unwrap().json).unwrap();
+        assert_eq!(state["selectedBlock"],"block:test");
+        assert_eq!(state["controlled"],false);
+        drop(hold);
+    });
+    result.unwrap();
+    assert!(actor.controlled);
+}
+
+#[tokio::test]
+async fn hidden_terminal_parks_then_resumes_from_its_last_byte() {
+    let peer=Peer::new(Duration::ZERO,false,false).await;
+    let (actor,shared)=peer.actor(8,true).await;
+    let (tx,rx)=mpsc::channel(16);
+    tokio::join!(actor.run(rx),async {
+        tx.send(json!({"type":"visibility","visible":false})).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(8),async {
+            while peer.data_closes.load(Ordering::SeqCst)==0 { tokio::time::sleep(Duration::from_millis(25)).await; }
+        }).await.unwrap();
+        tx.send(json!({"type":"visibility","visible":true})).await.unwrap();
+        until(||peer.resume_offset.load(Ordering::SeqCst)==SNAPSHOT.len()).await;
+        peer.output.send(b"\r\nRESUMED_TERMINAL\r\n".to_vec()).await.unwrap();
+        until(||shared.lock().unwrap().frame.as_ref().is_some_and(|f|f.text().contains("RESUMED_TERMINAL"))).await;
+        shutdown(&tx).await;
+    });
 }

@@ -49,7 +49,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
                 app.getSystemService(android.os.PowerManager::class.java).isInteractive,app.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked)
             ActivityFocusPolicy.acknowledge(profile,state.activity,watched,active::isActivitySeen).takeIf {it.isNotEmpty()}?.let(active::markActivitySeen)
         }
-        if(publishesAlerts) BackgroundAlerts.workspaceFeeds.value=if(foreground) servers.mapNotNull {server->
+        if(publishesAlerts) BackgroundAlerts.workspaceFeeds.value=if(foreground && backgroundAlerts) servers.mapNotNull {server->
             connections[server.id]?.alertFeed()?.takeIf {it.endpoint==server.endpoint}?.let {server.id to it}
         }.toMap() else emptyMap()
         activitySources=servers.mapNotNull {server->connections[server.id]?.state?.value?.let {state->
@@ -96,10 +96,10 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var notificationNotice by mutableStateOf("")
     private var pendingAlert: AlertDestination?=null
     private val alertsListener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->if(key==BackgroundAlerts.ENABLED) {
-        viewModelScope.launch {backgroundAlerts=preferences.getBoolean(BackgroundAlerts.ENABLED,false)}
+        viewModelScope.launch {backgroundAlerts=preferences.getBoolean(BackgroundAlerts.ENABLED,false);updateActivity()}
     }}
     internal fun setBackgroundAlerts(enabled: Boolean) {
-        backgroundAlerts=enabled;preferences.edit {putBoolean(BackgroundAlerts.ENABLED,enabled)}
+        backgroundAlerts=enabled;updateActivity();preferences.edit {putBoolean(BackgroundAlerts.ENABLED,enabled)}
         BackgroundAlerts.reconcile(getApplication())
     }
     internal fun openAlert(target: AlertDestination) {

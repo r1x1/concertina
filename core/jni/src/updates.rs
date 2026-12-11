@@ -27,12 +27,12 @@ impl Updates {
         };
         let pending = |s: &mut (u64,bool)| !s.1 && s.0 <= after;
         let result = if ms == 0 {
-            self.ready.wait_while(state, pending)
+            self.ready.wait_while(state, pending).ok()
         } else {
             self.ready.wait_timeout_while(state, std::time::Duration::from_millis(ms), pending)
-                .map(|(s,_)| s).map_err(|e| std::sync::PoisonError::new(e.into_inner().0))
+                .ok().map(|(state,_)| state)
         };
-        let Ok(state) = result else { return -1 };
+        let Some(state) = result else { return -1 };
         if state.1 { -1 } else { state.0 as i64 }
     }
 }

@@ -328,7 +328,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     private var rawActivityState: AppState?=null
     fun alertFeed(): BackgroundAlerts.Feed? = rawActivityState?.takeIf {
-        it.connected && !it.activityLoading && it.activityError.isBlank()
+        it.connected && state.value.connected && it.activityInitialized && it.activityError.isBlank()
     }?.let { BackgroundAlerts.Feed(savedEndpoint,it.activity,!it.activityPartial) }
     private var policyInput: List<ActivityRecord>?=null
     private var policyOutput: List<ActivityRecord> = emptyList()
