@@ -158,12 +158,13 @@ internal class RexConnection(application: Application, private val scope: Corout
         private set
     var hasScreen by mutableStateOf(false)
         private set
-    var controlModifier by mutableStateOf(false)
-        private set
-    var altModifier by mutableStateOf(false)
-        private set
-    private var shiftState by mutableStateOf(ShiftKeyState())
-    val shiftModifier: Boolean get()=shiftState.active
+    private var controlState by mutableStateOf(ModifierKeyState())
+    private var altState by mutableStateOf(ModifierKeyState())
+    private var shiftState by mutableStateOf(ModifierKeyState())
+    val controlModifier: Boolean get() = controlState.active
+    val altModifier: Boolean get() = altState.active
+    val shiftModifier: Boolean get() = shiftState.active
+    val controlUsed: Boolean get() = controlState.used
     var navigationRequest by mutableStateOf(NavigationRequest())
         private set
     private val workspace=SavedWorkspace(preferences,savedEndpoint)
@@ -366,7 +367,11 @@ internal class RexConnection(application: Application, private val scope: Corout
         return true
     }
     /** A pane shown beside the focused one in the multi-pane layout, and the grid that fits it. */
-    private fun resetModifiers() {controlModifier=false;altModifier=false;shiftState=ShiftKeyState()}
+    private fun resetModifiers() {
+        controlState = ModifierKeyState()
+        altState = ModifierKeyState()
+        shiftState = ModifierKeyState()
+    }
     fun connect(server: String) {
         restoreWorkspace=true
         pendingTabOrder=null;pendingPaneOrder=null
@@ -397,7 +402,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         }
         cancelDisplay();cancelKeyRepeats();resizeJob?.cancel();activation.navigate()
         navigationRequest = NavigationRequest(session = id, id = ++navigationSerial)
-        controlModifier = false; altModifier = false;shiftState=ShiftKeyState();keyboardRequest=""
+        resetModifiers();keyboardRequest=""
         command("session", "id" to id, "navigationId" to navigationRequest.id)
     }
     fun selectBlock(id: String): Boolean = selectBlock(id,null)
@@ -414,7 +419,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         if (current.windows.none { window -> window.blocks.any { it.id == id } }) return false
         cancelDisplay();cancelKeyRepeats();resizeJob?.cancel();activation.navigate()
         navigationRequest = NavigationRequest(block = id, id = ++navigationSerial)
-        controlModifier = false; altModifier = false;shiftState=ShiftKeyState();keyboardRequest=""
+        resetModifiers();keyboardRequest=""
         restoreWorkspace=false
         workspace.remember(current.selectedSession,current.windows,id)
         if(grid!=null) lastSize=grid
@@ -515,14 +520,14 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun closePane(session: String,id: String) {
         val current=state.value
         if(current.connected && !current.creating && !navigationRequest.pending && session==current.selectedSession) {
-            if(id==current.selectedBlock) {activation.navigate();resizeJob?.cancel();cancelKeyRepeats();controlModifier=false;altModifier=false;shiftState=ShiftKeyState();keyboardRequest=""}
+            if(id==current.selectedBlock) {activation.navigate();resizeJob?.cancel();cancelKeyRepeats();resetModifiers();keyboardRequest=""}
             command("close_pane","session" to session,"id" to id)
         }
     }
     fun closeTab(session: String,id: String,blocks: List<String>) {
         val current=state.value
         if(current.connected && !current.creating && !navigationRequest.pending && session==current.selectedSession) {
-            if(current.selectedBlock in blocks) {activation.navigate();resizeJob?.cancel();cancelKeyRepeats();controlModifier=false;altModifier=false;shiftState=ShiftKeyState();keyboardRequest=""}
+            if(current.selectedBlock in blocks) {activation.navigate();resizeJob?.cancel();cancelKeyRepeats();resetModifiers();keyboardRequest=""}
             command("close_tab","session" to session,"id" to id,"blocks" to org.json.JSONArray(blocks))
         }
     }
@@ -537,7 +542,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         if(!visible || !foreground || !current.connected || current.creating || navigationRequest.pending ||
             current.undoClose?.serial!=serial) return
         activation.navigate();resizeJob?.cancel();cancelKeyRepeats()
-        controlModifier=false;altModifier=false;shiftState=ShiftKeyState();keyboardRequest=""
+        resetModifiers();keyboardRequest=""
         command("undo_close","serial" to serial,"session" to current.selectedSession,
             "connectionEpoch" to current.connectionEpoch,"navigationId" to current.navigationId)
     }
@@ -571,22 +576,26 @@ internal class RexConnection(application: Application, private val scope: Corout
                 "navigationId" to current.navigationId,"connectionEpoch" to current.connectionEpoch,
                 "lines" to lines,"col" to col,"row" to row,"cw" to cw,"ch" to ch,"columns" to lastSize.first,"rows" to lastSize.second)
     }
-    fun releaseControl() { activation.release();resizeJob?.cancel();cancelKeyRepeats();controlModifier = false; altModifier = false;shiftState=ShiftKeyState();keyboardRequest=""; if(state.value.selectedBlock.isNotBlank()) command("release") }
+    fun releaseControl() { activation.release();resizeJob?.cancel();cancelKeyRepeats();resetModifiers();keyboardRequest=""; if(state.value.selectedBlock.isNotBlank()) command("release") }
     fun pause() {
         presentation.flush()
         pendingTabOrder=null;pendingPaneOrder=null
         cancelDisplay();cancelKeyRepeats()
         navigationRequest = NavigationRequest()
-        foreground = false; resizeJob?.cancel(); controlModifier = false; altModifier = false;shiftState=ShiftKeyState();keyboardRequest=""
+        foreground = false; resizeJob?.cancel(); resetModifiers();keyboardRequest=""
         setState(state.value.copy(controlled = false, phase = if (state.value.connected) "paused" else state.value.phase))
         command("pause")
     }
     fun resume() { policyInput=null;if(!foreground) {activation.resume();restoreWorkspace=true};foreground = true; command("resume") }
-    fun toggleControl() { controlModifier = !controlModifier }
-    fun toggleAlt() { altModifier = !altModifier }
-    fun toggleShift() {shiftState=ShiftKeyState(latched=!shiftState.active)}
-    fun pressShift() {shiftState=shiftState.press()}
-    fun releaseShift(cancelled: Boolean) {shiftState=shiftState.release(cancelled)}
+    fun toggleControl() { controlState = ModifierKeyState(latched = !controlModifier) }
+    fun toggleAlt() { altState = ModifierKeyState(latched = !altModifier) }
+    fun toggleShift() { shiftState = ModifierKeyState(latched = !shiftModifier) }
+    fun pressCtrl() { controlState = controlState.press() }
+    fun releaseCtrl(cancelled: Boolean) { controlState = controlState.release(cancelled) }
+    fun pressAlt() { altState = altState.press() }
+    fun releaseAlt(cancelled: Boolean) { altState = altState.release(cancelled) }
+    fun pressShift() { shiftState = shiftState.press() }
+    fun releaseShift(cancelled: Boolean) { shiftState = shiftState.release(cancelled) }
     fun controlShortcut(keys: String,target: String=keyTarget()) {
         if(target!=keyTarget() || !visible || !state.value.controlled || state.value.creating || navigationRequest.pending) return
         val input=runCatching {ControlShortcutConfig.decode(keys)}.getOrNull() ?: return
@@ -594,9 +603,9 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     private fun flushImeComposition() {
         val view=boundView?.get() ?: return
-        val control=controlModifier;val alt=altModifier;val shift=shiftState
+        val control=controlState;val alt=altState;val shift=shiftState
         resetModifiers()
-        try {view.flushComposingText()} finally {controlModifier=control;altModifier=alt;shiftState=shift}
+        try {view.flushComposingText()} finally {controlState=control;altState=alt;shiftState=shift}
     }
     fun type(text: String) = sendInput(text)
 
@@ -606,7 +615,10 @@ internal class RexConnection(application: Application, private val scope: Corout
         val hideKeyboard = submit && !controlModifier && !altModifier && !shiftModifier &&
             preferences.getBoolean(HIDE_KEYBOARD_AFTER_SENDING, false)
         val input = if (applyModifiers) TerminalInput.modified(text, controlModifier, altModifier, shiftModifier) else text
-        controlModifier = false; altModifier = false;shiftState=shiftState.consume();keyboardRequest=""
+        controlState = controlState.consume()
+        altState = altState.consume()
+        shiftState = shiftState.consume()
+        keyboardRequest=""
         val sent = command("input", "text" to input,"session" to state.value.selectedSession,"block" to state.value.selectedBlock,"navigationId" to state.value.navigationId,"connectionEpoch" to state.value.connectionEpoch)
         if (sent && hideKeyboard) boundView?.get()?.hideKeyboard()
     }

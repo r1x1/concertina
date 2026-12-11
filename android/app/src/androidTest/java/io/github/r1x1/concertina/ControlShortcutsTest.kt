@@ -52,7 +52,7 @@ class ControlShortcutsTest {
             scroll=rememberScrollState()
             Row(Modifier.width(180.dp).height(48.dp).horizontalScroll(scroll)) {
                 ControlDockKey(true,false,true,Modifier.width(48.dp),{toggles++},{sent+=it})
-                ShiftDockKey(true,false,Modifier.width(48.dp),{toggles++},{},{shiftCancelled=it})
+                ModifierDockKey(ToolbarKey.SHIFT,true,false,Modifier.width(48.dp),{toggles++},{},{shiftCancelled=it})
                 Spacer(Modifier.width(240.dp))
             }
         }
@@ -67,6 +67,29 @@ class ControlShortcutsTest {
         }
         ui.runOnIdle {assertTrue(shiftCancelled)}
     }
+    @Test fun usingHeldCtrlWithAnotherKeySuppressesTheShortcutPopupAndDoesNotLatch() {
+        var ctrl by mutableStateOf(ModifierKeyState())
+        ui.setContent {
+            ControlDockKey(true, ctrl.active, true, Modifier.size(48.dp), { toggles++ }, { sent += it },
+                onPress = { ctrl = ctrl.press() }, onRelease = { ctrl = ctrl.release(it) }, used = ctrl.used)
+        }
+        ui.mainClock.autoAdvance = false
+        val key = ui.onNodeWithContentDescription("Control")
+        key.performTouchInput { down(center) }
+        ui.runOnIdle {
+            assertTrue(ctrl.active)
+            ctrl = ctrl.consume()
+        }
+        ui.mainClock.advanceTimeBy(800)
+        ui.onNodeWithContentDescription("Control shortcuts").assertDoesNotExist()
+        key.performTouchInput { up() }
+        ui.runOnIdle {
+            assertFalse(ctrl.active)
+            assertEquals(0, toggles)
+            assertTrue(sent.isEmpty())
+        }
+    }
+
     @Test fun holdSlideAndReleaseSendsExactlyOneShortcut() {
         fixture();val start=bounds("Control");val down=SystemClock.uptimeMillis();ui.mainClock.autoAdvance=false
         touch(MotionEvent.ACTION_DOWN,start.exactCenterX(),start.exactCenterY(),down)

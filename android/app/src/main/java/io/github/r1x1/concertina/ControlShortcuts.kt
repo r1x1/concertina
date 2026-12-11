@@ -40,7 +40,9 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
 
 @Composable internal fun ControlDockKey(enabled: Boolean,active: Boolean,readable: Boolean,modifier: Modifier,
     onToggle: ()->Unit,onShortcut: (String)->Unit,gesture: ControlShortcutGesture=ControlShortcutGesture.HOLD,
-    shortcuts: List<ControlShortcut> = ControlShortcutConfig.defaults,inputKey: String="") {
+    shortcuts: List<ControlShortcut> = ControlShortcutConfig.defaults,inputKey: String="",
+    onPress: () -> Unit = {}, onRelease: (Boolean) -> Unit = { if (!it) onToggle() }, used: Boolean = false,
+) {
     val pages=((shortcuts.size+CONTROL_SHORTCUT_PAGE_SIZE-1)/CONTROL_SHORTCUT_PAGE_SIZE).coerceAtLeast(1)
     val pager=rememberPagerState(pageCount={pages})
     val rows=((shortcuts.size.coerceAtMost(CONTROL_SHORTCUT_PAGE_SIZE)+CONTROL_SHORTCUT_COLUMNS-1)/CONTROL_SHORTCUT_COLUMNS).coerceAtLeast(1)
@@ -55,6 +57,9 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
     val provider=rememberSpeechBubblePositioner {popup=it}
     val scope=rememberCoroutineScope()
     val toggle by rememberUpdatedState(onToggle)
+    val press by rememberUpdatedState(onPress)
+    val release by rememberUpdatedState(onRelease)
+    val chordUsed by rememberUpdatedState(used)
     val send by rememberUpdatedState(onShortcut)
     val latched by rememberUpdatedState(active)
     val density=LocalDensity.current
@@ -64,6 +69,7 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
     val configuration=LocalViewConfiguration.current
     val haptics=LocalHapticFeedback.current
     fun dismiss() {visible=false;highlighted=-1}
+    LaunchedEffect(used) { if (used) dismiss() }
     fun closeFromTrigger() {dismiss();if(latched) toggle()}
     LaunchedEffect(enabled,gesture,shortcuts,inputKey) {dismiss();pressed=false;pager.scrollToPage(0)}
     fun choose(index: Int) {if(enabled) shortcuts.getOrNull(index)?.let {send(it.keys)};dismiss()}
@@ -105,7 +111,16 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                 }==true
                 lastTap=null
                 var opened=false;var released=false;var moved=false
-                val timer=if(!closingPopup && gesture==ControlShortcutGesture.HOLD) scope.launch {delay(configuration.longPressTimeoutMillis);opened=true;visible=true;haptics.performHapticFeedback(HapticFeedbackType.LongPress)} else null
+                if (!closingPopup) press()
+                val timer = if (!closingPopup && gesture == ControlShortcutGesture.HOLD) scope.launch {
+                    delay(configuration.longPressTimeoutMillis)
+                    if (!chordUsed) {
+                        opened = true
+                        visible = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                } else null
+                var tap = false
                 try {
                     while(true) {
                         val change=awaitPointerEvent().changes.firstOrNull {it.id==down.id} ?: break
@@ -117,10 +132,10 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                         if(!change.pressed) {
                             released=true;timer?.cancel()
                             if(closingPopup) {closeFromTrigger();lastTap=null}
+                            else if (chordUsed) dismiss()
                             else if(opened) {if(visible && highlighted>=0) choose(highlighted)}
                             else if(!moved && change.position.x in 0f..size.width.toFloat() && change.position.y in 0f..size.height.toFloat()) {
-                                // Each tap toggles immediately; the second restores the first toggle.
-                                toggle()
+                                tap = true
                                 if(doubleTap && change.uptimeMillis-down.uptimeMillis<configuration.longPressTimeoutMillis) {
                                     visible=true;haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 } else {
@@ -130,7 +145,12 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                             break
                         }
                     }
-                } finally {timer?.cancel();pressed=false;if(!released || opened) dismiss()}
+                } finally {
+                    timer?.cancel()
+                    pressed = false
+                    if (!closingPopup) release(!tap)
+                    if (!released || opened) dismiss()
+                }
             }
         },contentAlignment=Alignment.Center) {
         DockKeyLabel("Ctrl",keyPalette.content,emphasized=selected)

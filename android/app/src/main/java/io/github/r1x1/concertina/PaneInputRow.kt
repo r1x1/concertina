@@ -199,12 +199,16 @@ internal val RepeatToolbarKeys = setOf(
                             readable = visualReady,
                             modifier = itemModifier,
                             onToggle = client::toggleControl,
+                            onPress = client::pressCtrl,
+                            onRelease = client::releaseCtrl,
+                            used = client.controlUsed,
                             onShortcut = { client.controlShortcut(it, target) },
                             gesture = model.shortcutGesture,
                             shortcuts = model.controlItems,
                             inputKey = target,
                         )
-                        ToolbarKey.SHIFT -> ShiftDockKey(
+                        ToolbarKey.SHIFT -> ModifierDockKey(
+                            key = ToolbarKey.SHIFT,
                             enabled = controlled,
                             active = client.shiftModifier,
                             modifier = itemModifier,
@@ -214,14 +218,16 @@ internal val RepeatToolbarKeys = setOf(
                             readable = visualControlled,
                             inputKey = target,
                         )
-                        ToolbarKey.ALT -> DockKey(
-                            label = item.keyCap,
+                        ToolbarKey.ALT -> ModifierDockKey(
+                            key = ToolbarKey.ALT,
                             enabled = controlled,
                             active = client.altModifier,
-                            description = item.label,
                             modifier = itemModifier,
                             readable = visualControlled,
-                            onClick = client::toggleAlt,
+                            inputKey = target,
+                            onToggle = client::toggleAlt,
+                            onPress = client::pressAlt,
+                            onRelease = client::releaseAlt,
                         )
                         ToolbarKey.ARROWS -> ArrowJoystickDockKey(
                             enabled = controlled,

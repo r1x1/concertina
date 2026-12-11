@@ -118,7 +118,7 @@ class SessionSwipeIntegrationTest {
         }
     }
 
-    @Test fun heldShiftModifiesJoystickUntilTheShiftFingerLifts() {
+    @Test fun heldModifiersAffectJoystickUntilTheModifierFingerLifts() {
         val store = ViewModelStore()
         val preferenceName = "toolbar-chord-${System.nanoTime()}"
         Peer().use { peer ->
@@ -126,7 +126,7 @@ class SessionSwipeIntegrationTest {
             app.getSharedPreferences(preferenceName, 0).edit()
                 .putString("servers", SavedServers.encode(listOf(profile)))
                 .putStringSet("connected_servers", setOf(profile.id))
-                .putString("keyboard_toolbar", ToolbarLayout.encode(listOf(ToolbarRow("row", listOf("shift", "arrows")))))
+                .putString("keyboard_toolbar", ToolbarLayout.encode(listOf(ToolbarRow("row", listOf("control", "alt", "shift", "arrows")))))
                 .commit()
             try {
                 val model = ui.runOnUiThread {
@@ -136,24 +136,28 @@ class SessionSwipeIntegrationTest {
                 ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
                 ui.waitUntil(15_000) { ui.runOnUiThread { client.hasScreen && client.chromeState.value.controlled } }
                 fun centerOf(label: String) = ui.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot.center
-                val shift = centerOf("Shift")
                 val stick = centerOf("Arrow keys")
-                ui.onRoot().performTouchInput {
-                    val left = Offset(-32.dp.toPx(), 0f)
-                    down(0, shift)
-                    down(1, stick)
-                    moveTo(1, stick + left)
-                    moveTo(1, stick)
-                    moveTo(1, stick + left)
-                    moveTo(1, stick)
-                    up(0)
-                    moveTo(1, stick + left)
-                    up(1)
+                val expected = mutableListOf<String>()
+                for ((label, modifier) in listOf("Shift" to 2, "Alt" to 3, "Control" to 5)) {
+                    val key = centerOf(label)
+                    ui.onRoot().performTouchInput {
+                        val left = Offset(-32.dp.toPx(), 0f)
+                        down(0, key)
+                        down(1, stick)
+                        moveTo(1, stick + left)
+                        moveTo(1, stick)
+                        moveTo(1, stick + left)
+                        moveTo(1, stick)
+                        up(0)
+                        moveTo(1, stick + left)
+                        up(1)
+                    }
+                    expected += listOf("\u001b[1;${modifier}D", "\u001b[1;${modifier}D", "\u001b[D")
+                    ui.waitUntil(5_000) { peer.keyInputs.size >= expected.size }
+                    val keys = peer.keyInputs.map { it.getJSONObject("event").getJSONObject("payload").getString("text") }
+                    assertEquals(expected, keys)
+                    ui.runOnIdle { assertFalse(client.shiftModifier || client.altModifier || client.controlModifier) }
                 }
-                ui.waitUntil(5_000) { peer.keyInputs.size >= 3 }
-                val keys = peer.keyInputs.map { it.getJSONObject("event").getJSONObject("payload").getString("text") }
-                assertEquals(listOf("\u001b[1;2D", "\u001b[1;2D", "\u001b[D"), keys)
-                ui.runOnIdle { assertFalse(client.shiftModifier) }
             } finally {
                 ui.runOnUiThread { store.clear() }
                 app.deleteSharedPreferences(preferenceName)

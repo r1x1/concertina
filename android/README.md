@@ -27,8 +27,8 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
   Delayed acknowledgments no longer stop terminal output or rendering. Adjacent
   queued plain text can be combined without delaying the first keystroke.
 - The keyboard dock offers modifiers, a hold-and-slide arrow joystick, a dedicated Enter key,
-  hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12. Hold **Shift** with one finger and move the
-  joystick with another to send shifted arrow keys. In **Settings → Keyboard → Keyboard toolbar**,
+  hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12. Hold **Shift**, **Alt** or **Ctrl** with one finger
+  and move the joystick with another to send modified arrow keys. In **Settings → Keyboard → Keyboard toolbar**,
   add rows of keys, functions, Ctrl shortcuts or macros. New rows start at the top. Drag the grip beside a row to move it.
 - Open **Settings → Keyboard → Fn menu** or long-press the keyboard button and choose **Fn menu**.
   Add a section or tap an existing one, then use **Choose buttons** to search for keys, actions, Ctrl shortcuts and macros.

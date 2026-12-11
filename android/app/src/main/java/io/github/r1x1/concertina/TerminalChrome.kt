@@ -315,7 +315,8 @@ internal enum class KeyboardSettingsDestination(val label: String, val icon: Chr
 }
 
 
-@Composable internal fun ShiftDockKey(
+@Composable internal fun ModifierDockKey(
+    key: ToolbarKey,
     enabled: Boolean,
     active: Boolean,
     modifier: Modifier,
@@ -336,7 +337,7 @@ internal enum class KeyboardSettingsDestination(val label: String, val icon: Chr
             .background(palette.container)
             .border(1.dp, palette.border, DockKeyShape)
             .semantics {
-                contentDescription = "Shift"
+                contentDescription = key.label
                 selected = active
                 role = Role.Button
                 stateDescription = if (active) "On" else "Off"
@@ -370,6 +371,7 @@ internal enum class KeyboardSettingsDestination(val label: String, val icon: Chr
             },
         contentAlignment = Alignment.Center,
     ) {
-        ChromeSymbol(ChromeIcon.SHIFT, Modifier.size(19.dp), palette.content)
+        if (key.showsIcon) ChromeSymbol(requireNotNull(key.icon), Modifier.size(19.dp), palette.content)
+        else DockKeyLabel(key.keyCap, palette.content, emphasized = active)
     }
 }

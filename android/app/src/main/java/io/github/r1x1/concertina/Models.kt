@@ -177,10 +177,10 @@ object TerminalInput {
     }
 }
 
-/** A short tap latches one Shift; holding keeps it active until release. */
-internal data class ShiftKeyState(val latched: Boolean=false,val held: Boolean=false,val used: Boolean=false) {
+/** Tap to modify the next key, or hold to modify every key until release. */
+internal data class ModifierKeyState(val latched: Boolean=false,val held: Boolean=false,val used: Boolean=false) {
     val active: Boolean get()=latched || held
     fun press()=copy(held=true,used=false)
-    fun release(cancelled: Boolean=false)=if(!held) this else ShiftKeyState(latched=if(cancelled || used) false else !latched)
+    fun release(cancelled: Boolean=false)=if(!held) this else ModifierKeyState(latched=if(cancelled || used) false else !latched)
     fun consume()=copy(latched=false,used=held)
 }
