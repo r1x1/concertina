@@ -7,6 +7,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
@@ -38,6 +41,45 @@ import org.junit.Test
 class SessionSwipeIntegrationTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test fun fnMacroSendsOneUnmodifiedSequenceToTheControlledPane() {
+        val store = ViewModelStore()
+        val preferenceName = "fn-macro-${System.nanoTime()}"
+        val prefs = app.getSharedPreferences(preferenceName, 0)
+        val macro = FnMacroConfig.defaults.first().copy(enabled = true)
+        Peer().use { peer ->
+            val profile = ServerProfile.create("Loopback", peer.endpoint, "macro-peer")
+            prefs.edit().putString("servers", SavedServers.encode(listOf(profile)))
+                .putStringSet("connected_servers", setOf(profile.id))
+                .putString("fn_macros", FnMacroConfig.encode(listOf(macro))).commit()
+            try {
+                val model = ui.runOnUiThread {
+                    RexModel(app, preferenceName).also { store.put("macro", it); it.openFocusedPane = true }
+                }
+                val client = model.activeClient
+                ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+                ui.waitUntil(15_000) { ui.runOnUiThread { client.hasScreen && client.chromeState.value.controlled } }
+                ui.runOnIdle {
+                    client.macroForTarget(macro, "stale-pane")
+                    client.macroForTarget(macro.copy(enabled = false), client.keyTarget())
+                    client.toggleAlt()
+                    client.toggleShift()
+                }
+                ui.onNodeWithContentDescription("More terminal keys").performClick()
+                ui.onNodeWithText(macro.label).performClick()
+                ui.waitUntil(5_000) { peer.keyInputs.isNotEmpty() }
+                val input = peer.keyInputs.single()
+                assertEquals(First, input.getString("session_id"))
+                assertEquals(SharedBlock, input.getString("block_id"))
+                val event = input.getJSONObject("event")
+                assertEquals("key", event.getString("type"))
+                assertEquals("claude\r", event.getJSONObject("payload").getString("text"))
+            } finally {
+                ui.runOnUiThread { store.clear() }
+                app.deleteSharedPreferences(preferenceName)
+            }
+        }
+    }
 
     @Test fun sessionEdgesUseTheRealRouteAndNeverReuseTheOtherSessionsFrame() {
         val store = ViewModelStore()
@@ -202,6 +244,7 @@ class SessionSwipeIntegrationTest {
             .open("session-swipe-terminal.bin").use { it.readBytes() }
         private val sockets = CopyOnWriteArrayList<WebSocket>()
         private val calls = CopyOnWriteArrayList<Pair<String, String>>()
+        val keyInputs = CopyOnWriteArrayList<JSONObject>()
         val labels = CopyOnWriteArrayList<String>()
         private val gateSession = AtomicReference<String?>(null)
         private val heldReply = AtomicReference<Pair<WebSocket, String>?>(null)
@@ -271,6 +314,9 @@ class SessionSwipeIntegrationTest {
                             .put(JSONObject().put("session_id", Second).put("label", "Second session")))
                     "session.view" -> view(session)
                     "session.attach" -> JSONObject().put("view", view(session, change))
+                    "block.event" -> JSONObject().also {
+                        if (arguments.optJSONObject("event")?.optString("type") == "key") keyInputs += arguments
+                    }
                     "data.connect" -> {
                         val ticket = ByteArray(16) { if (session == First) 1 else 2 }
                         JSONObject().put("ticket", Base64.encodeToString(ticket,

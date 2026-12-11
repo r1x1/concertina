@@ -31,7 +31,7 @@ class ExtraKeysButtonTest {
 
     private lateinit var terminal: TerminalView
 
-    private fun fixture(withEditor: Boolean = false) {
+    private fun fixture(withEditor: Boolean = false, macros: List<FnMacro> = FnMacroConfig.defaults) {
         if (withEditor) ui.runOnIdle {
             val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first()
             WindowCompat.setDecorFitsSystemWindows(activity.window, false)
@@ -47,7 +47,8 @@ class ExtraKeysButtonTest {
                     Box(Modifier.height(48.dp)) {
                         var hidden by remember { mutableStateOf(emptySet<String>()) }
                         ExtraKeysButton(controlled, ToolbarEnterAction.SEND, target, { sent += it }, { sent += "send" },
-                            hidden, { hidden = if (it.id in hidden) hidden - it.id else hidden + it.id })
+                            hidden, { hidden = if (it.id in hidden) hidden - it.id else hidden + it.id },
+                            macros, { sent += it.sequence })
                     }
                 }
             }
@@ -181,5 +182,27 @@ class ExtraKeysButtonTest {
         repeat(2) { f12.performTouchInput { click() } }
         f12.assertIsDisplayed()
         ui.runOnIdle { assertEquals(listOf("f12", "f12"), sent) }
+    }
+
+    @Test fun onlyEnabledMacrosAppearAndRunByTapOrHoldWithControl() {
+        val claude = FnMacroConfig.defaults.first().copy(enabled = true)
+        fixture(macros = listOf(claude) + FnMacroConfig.defaults.drop(1))
+        val macro = ui.onNodeWithText(claude.label)
+        fn.performClick()
+        ui.onNodeWithText("Codex").assertDoesNotExist()
+        macro.assertIsEnabled().performClick()
+        macro.assertDoesNotExist()
+
+        hold()
+        touch(MotionEvent.ACTION_MOVE, macro)
+        macro.assertIsSelected()
+        ui.runOnIdle { assertEquals(listOf(claude.sequence), sent) }
+        touch(MotionEvent.ACTION_UP, macro)
+        macro.assertDoesNotExist()
+
+        ui.runOnIdle { controlled = false }
+        fn.performClick()
+        macro.assertIsNotEnabled()
+        ui.runOnIdle { assertEquals(List(2) { claude.sequence }, sent) }
     }
 }

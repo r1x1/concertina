@@ -180,6 +180,11 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun keyForTarget(name: String,target: String) {
         if(target==keyTarget()) type(TerminalInput.key(name))
     }
+    internal fun macroForTarget(macro: FnMacro, target: String) {
+        if (target != keyTarget() || !macro.enabled) return
+        val input = FnMacroConfig.terminalInput(macro.sequence) ?: return
+        sendInput(input, applyModifiers = false)
+    }
     internal fun toolbarEnter(action: ToolbarEnterAction, target: String) {
         if (target != keyTarget()) return
         val current = state.value
@@ -605,12 +610,12 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     fun type(text: String) = sendInput(text)
 
-    private fun sendInput(text: String, submit: Boolean = false) {
+    private fun sendInput(text: String, submit: Boolean = false, applyModifiers: Boolean = true) {
         if (!visible || !foreground || !state.value.connected || !state.value.controlled || state.value.creating || navigationRequest.pending || text.isEmpty()) return
         flushImeComposition()
         val hideKeyboard = submit && !controlModifier && !altModifier && !shiftModifier &&
             preferences.getBoolean(HIDE_KEYBOARD_AFTER_SENDING, false)
-        val input = TerminalInput.modified(text, controlModifier, altModifier, shiftModifier)
+        val input = if (applyModifiers) TerminalInput.modified(text, controlModifier, altModifier, shiftModifier) else text
         controlModifier = false; altModifier = false;shiftState=shiftState.consume();keyboardRequest=""
         val sent = command("input", "text" to input,"session" to state.value.selectedSession,"block" to state.value.selectedBlock,"navigationId" to state.value.navigationId,"connectionEpoch" to state.value.connectionEpoch)
         if (sent && hideKeyboard) boundView?.get()?.hideKeyboard()

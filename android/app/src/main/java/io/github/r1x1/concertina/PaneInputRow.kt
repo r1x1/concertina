@@ -133,6 +133,8 @@ private val FnSections = listOf(
                     onToggleKey = model::toggleFnKey,
                     onKey = { client.keyForTarget(it, target) },
                     onEnter = { client.toolbarEnter(action, target) },
+                    macros = model.fnMacros,
+                    onMacro = { client.macroForTarget(it, target) },
                 )
                 TerminalKeyboardButton(
                     controlled = controlled,
@@ -306,6 +308,8 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
     onEnter: () -> Unit,
     hiddenKeys: Set<String>,
     onToggleKey: (ToolbarKey) -> Unit,
+    macros: List<FnMacro>,
+    onMacro: (FnMacro) -> Unit,
 ) {
     var menu by remember(target) { mutableStateOf(ExtraKeysMenu.CLOSED) }
     var highlighted by remember(target) { mutableStateOf<String?>(null) }
@@ -316,6 +320,9 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
     val haptics = LocalHapticFeedback.current
     val sendKey by rememberUpdatedState(onKey)
     val sendEnter by rememberUpdatedState(onEnter)
+    val sendMacro by rememberUpdatedState(onMacro)
+    val macroCells = remember(macros) { macros.filter { it.enabled }.associateBy { "macro:${it.id}" } }
+    val heldMacros by rememberUpdatedState(macroCells)
     val colors = MaterialTheme.colorScheme
     val activePalette = rememberDockKeyPalette(active = expanded, readable = true)
     val keyPalette = if (expanded) activePalette else colors.idleToolbarActionPalette()
@@ -352,7 +359,12 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
                                 }?.key
                                 if (!change.pressed) {
                                     highlighted?.let { code ->
-                                        if (code == ToolbarKey.ENTER.terminal) sendEnter() else sendKey(code)
+                                        val macro = heldMacros[code]
+                                        when {
+                                            macro != null -> sendMacro(macro)
+                                            code == ToolbarKey.ENTER.terminal -> sendEnter()
+                                            else -> sendKey(code)
+                                        }
                                     }
                                     break
                                 }
@@ -386,7 +398,11 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val title = if (editing) "Choose visible keys" else sections.firstOrNull()?.title ?: "Fn menu"
+                    val title = when {
+                        editing -> "Choose visible keys"
+                        macroCells.isNotEmpty() -> "Macros"
+                        else -> sections.firstOrNull()?.title ?: "Fn menu"
+                    }
                     Text(title, Modifier.weight(1f).semantics { heading() },
                         style = SettingsType.section, color = colors.onSurfaceVariant)
                     Box(
@@ -406,8 +422,19 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
                         )
                     }
                 }
+                if (!editing) for ((code, macro) in macroCells) {
+                    val current = highlighted == code
+                    Box(Modifier.onGloballyPositioned { cells[code] = it }
+                        .background(if (current) colors.primaryContainer else Color.Transparent)
+                        .semantics(mergeDescendants = true) { selected = current }) {
+                        MenuAction(macro.label, ChromeIcon.PLAY, enabled = controlled) {
+                            menu = ExtraKeysMenu.CLOSED
+                            onMacro(macro)
+                        }
+                    }
+                }
                 for ((index, section) in sections.withIndex()) {
-                    if (editing || index > 0) {
+                    if (editing || macroCells.isNotEmpty() || index > 0) {
                         Text(section.title, Modifier.semantics { heading() },
                             style = SettingsType.section, color = colors.onSurfaceVariant)
                     }

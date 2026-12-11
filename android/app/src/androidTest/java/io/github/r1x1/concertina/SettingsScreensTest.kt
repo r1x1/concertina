@@ -171,6 +171,36 @@ class SettingsScreensTest {
         }
     }
 
+    @Test fun keyboardSettingsLetYouEditAddAndDeleteMacros() {
+        var listOpen by mutableStateOf(false)
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+            SettingsWindow(depth = if (listOpen) 2 else 1) {
+                if (listOpen) FnMacrosSheet(model.fnMacros, model::saveFnMacros, onClose = { listOpen = false })
+                else PreferencesForTest(model, page = PreferencesPage.KEYBOARD, onFnMacros = { listOpen = true })
+            }
+        } }
+        ui.onNodeWithText("Fn macros").performClick()
+        ui.onNode(hasText("Claude") and hasText("Disabled")).performClick()
+        ui.onNodeWithText("Show in Fn menu").assertIsOff().performClick().assertIsOn()
+        ui.onNodeWithText("Save").performClick()
+        ui.onNode(hasText("Claude") and hasText("Enabled")).assertIsDisplayed()
+
+        ui.onNodeWithText("Add macro").performClick()
+        ui.onNodeWithText("Save").assertIsNotEnabled()
+        ui.onNodeWithText("Name").performTextInput("Status")
+        ui.onNodeWithText("Sequence").performTextInput("git status<Enter>")
+        ui.onNodeWithText("Save").performClick()
+        ui.onNode(hasText("Status") and hasText("Disabled")).assertIsDisplayed().performClick()
+        ui.onNodeWithText("Delete macro").performScrollTo().performClick()
+        ui.onNodeWithText("Status").assertDoesNotExist()
+
+        ui.runOnIdle {
+            val stored = app.getSharedPreferences(preferences, 0).getString("fn_macros", null)
+            Assert.assertEquals(model.fnMacros, FnMacroConfig.restore(stored))
+            Assert.assertEquals(listOf("Claude"), model.fnMacros.filter { it.enabled }.map { it.label })
+        }
+    }
+
     @Test fun terminalVoiceTypingIsOffByDefaultAndRemembersOptIn() {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
             PreferencesForTest(model, page = PreferencesPage.KEYBOARD)
@@ -259,7 +289,7 @@ class SettingsScreensTest {
 }
 
 @Composable private fun PreferencesForTest(model: RexModel,page: PreferencesPage=PreferencesPage.INDEX,
-    onPage: (PreferencesPage)->Unit={},onToolbar: ()->Unit={}) {
-    PreferencesSheet(model,onAppearance={},onFont={},onToolbar=onToolbar,onControlItems={},
+    onPage: (PreferencesPage)->Unit={},onToolbar: ()->Unit={},onFnMacros: ()->Unit={}) {
+    PreferencesSheet(model,onAppearance={},onFont={},onToolbar=onToolbar,onControlItems={},onFnMacros=onFnMacros,
         onNetwork={},onSshKeys={},onAlerts={},onAbout={},onClose={},page=page,onPage=onPage)
 }

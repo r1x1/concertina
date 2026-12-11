@@ -189,6 +189,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         hiddenFnKeys = if (key.id in hiddenFnKeys) hiddenFnKeys - key.id else hiddenFnKeys + key.id
         preferences.edit { putStringSet("hidden_fn_keys", hiddenFnKeys) }
     }
+    internal var fnMacros by mutableStateOf(FnMacroConfig.restore(preferences.getString("fn_macros", null)))
+        private set
+    internal fun saveFnMacros(macros: List<FnMacro>) {
+        fnMacros = macros
+        preferences.edit { putString("fn_macros", FnMacroConfig.encode(macros)) }
+    }
     internal var arrowJoystickEnabled by mutableStateOf(preferences.getBoolean("arrow_joystick_enabled",true))
         private set
     internal fun changeArrowJoystick(value: Boolean) {arrowJoystickEnabled=value;preferences.edit {putBoolean("arrow_joystick_enabled",value)}}
