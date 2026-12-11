@@ -28,11 +28,20 @@ internal data class SwipeTab(
     val panes: List<SwipePane>,
 )
 
+internal data class SwipeSession(
+    val id: String,
+    val label: String,
+    val index: Int,
+    val totalSessions: Int,
+)
+
 internal data class SwipeNeighbor(
     val pane: SwipePane,
     val tab: SwipeTab,
     val paneIndexInTab: Int,
     val crossesTab: Boolean,
+    val session: SwipeSession? = null,
+    val crossesSession: Boolean = false,
 )
 
 internal fun buildSwipeTabs(windows: List<WindowItem>, state: AppState): List<SwipeTab> {

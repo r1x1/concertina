@@ -2,21 +2,14 @@ package io.github.r1x1.concertina
 
 import android.net.Uri
 import android.view.View
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -426,7 +419,8 @@ import kotlin.math.abs
                 translationY = (-10.dp.toPx()) * (1f - v)
             },
     ) {
-        TabTransitionPill(
+        PaneSwitchPill(
+            phase = if (showingArrowDirection == 0) PaneSwitchPhase.ARRIVED else PaneSwitchPhase.DRAGGING,
             target = displayed,
             direction = showingArrowDirection,
             morphDirection = lastDirection,
@@ -483,153 +477,6 @@ import kotlin.math.abs
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-@Composable private fun TabTransitionPill(
-    target: SwipeNeighbor,
-    direction: Int,
-    morphDirection: Int,
-    armed: Boolean,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
-    val borderColor by animateColorAsState(
-        targetValue = if (armed) colors.primary.copy(alpha = 0.72f) else colors.outline.copy(alpha = 0.62f),
-        animationSpec = tween(FeedbackMillis),
-        label = "TabPillBorder",
-    )
-    val badgeBg by animateColorAsState(
-        targetValue = if (armed) colors.primary.copy(alpha = 0.16f) else colors.surfaceVariant,
-        animationSpec = tween(FeedbackMillis),
-        label = "TabPillBadgeBg",
-    )
-    val accentTint by animateColorAsState(
-        targetValue = if (armed) colors.primary else colors.onSurfaceVariant,
-        animationSpec = tween(FeedbackMillis),
-        label = "TabPillTint",
-    )
-    val tab = target.tab
-    Surface(
-        shape = shape,
-        color = colors.surfaceContainerHigh.copy(alpha = 0.95f),
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = 6.dp,
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            contentDescription = if (direction == 0) {
-                "Switched to tab ${tab.label}"
-            } else {
-                "Switch to tab ${tab.label}"
-            }
-        },
-    ) {
-        Row(
-            Modifier
-                .animateContentSize(tween(200, easing = FastOutSlowInEasing))
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AnimatedVisibility(
-                visible = direction < 0,
-                enter = fadeIn(tween(150)) + expandHorizontally(tween(180, easing = FastOutSlowInEasing), expandFrom = Alignment.Start),
-                exit = fadeOut(tween(130)) + shrinkHorizontally(tween(180, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Start),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChromeSymbol(ChromeIcon.LEFT, Modifier.size(15.dp), accentTint)
-                    Spacer(Modifier.width(6.dp))
-                }
-            }
-            Box(
-                Modifier
-                    .size(24.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(badgeBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                ChromeSymbol(ChromeIcon.TAB, Modifier.size(14.dp), accentTint)
-            }
-            Spacer(Modifier.width(8.dp))
-            AnimatedContent(
-                targetState = target,
-                contentKey = { it.tab.id },
-                transitionSpec = {
-                    val dir = if (morphDirection < 0) -1 else 1
-                    (fadeIn(tween(160)) + slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { (it / 4) * dir }) togetherWith
-                        (fadeOut(tween(110)) + slideOutHorizontally(tween(140, easing = FastOutSlowInEasing)) { -(it / 4) * dir })
-                },
-                label = "TabPillLabel",
-            ) { shown ->
-                val shownTab = shown.tab
-                Column(verticalArrangement = Arrangement.Center) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            shownTab.label,
-                            style = SettingsType.paneTitle.copy(
-                                fontSize = 13.sp,
-                                lineHeight = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "${shownTab.index + 1}/${shownTab.totalTabs}",
-                            fontFamily = MonoUi,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    if (shownTab.panes.size > 1) {
-                        Row(
-                            Modifier.padding(top = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            val visibleDots = shownTab.panes.size.coerceAtMost(7)
-                            val activeDot = if (shownTab.panes.size <= 7) {
-                                shown.paneIndexInTab
-                            } else if (shown.paneIndexInTab == 0) 0 else visibleDots - 1
-                            repeat(visibleDots) { dotIndex ->
-                                val isLanding = dotIndex == activeDot
-                                val dotWidth: Dp by animateDpAsState(
-                                    targetValue = if (isLanding) 12.dp else 5.dp,
-                                    animationSpec = tween(180, easing = FastOutSlowInEasing),
-                                    label = "TabDotWidth",
-                                )
-                                val dotColor by animateColorAsState(
-                                    targetValue = if (isLanding) accentTint else colors.onSurfaceVariant.copy(alpha = 0.34f),
-                                    animationSpec = tween(180),
-                                    label = "TabDotColor",
-                                )
-                                Box(
-                                    Modifier
-                                        .width(dotWidth)
-                                        .height(4.dp)
-                                        .clip(CircleShape)
-                                        .background(dotColor),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            AnimatedVisibility(
-                visible = direction > 0,
-                enter = fadeIn(tween(150)) + expandHorizontally(tween(180, easing = FastOutSlowInEasing), expandFrom = Alignment.End),
-                exit = fadeOut(tween(130)) + shrinkHorizontally(tween(180, easing = FastOutSlowInEasing), shrinkTowards = Alignment.End),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(6.dp))
-                    ChromeSymbol(ChromeIcon.RIGHT, Modifier.size(15.dp), accentTint)
-                }
-            }
         }
     }
 }
