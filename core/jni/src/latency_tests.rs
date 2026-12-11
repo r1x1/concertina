@@ -284,7 +284,7 @@ async fn pane_header_displays_the_wsl_directory_reported_by_rex() {
     ];
     let ids = expected.iter().map(|(id, _)| (*id).to_owned()).collect();
     let metadata = program_task(peer.endpoint.clone(), "session:test".into(), ids)
-        .await
+        .next().await.unwrap()
         .unwrap();
     for (id, directory) in expected {
         assert_eq!(metadata["directories"][id], directory, "{id}");
@@ -779,4 +779,18 @@ async fn another_sessions_ownership_change_does_not_query_the_viewed_session() {
     actor.event(json!({"payload":{"type":"session_event","payload":{
         "session_id":"session:other","event":{"type":"block_owner_changed"}}}})).await.unwrap();
     assert!(peer.methods.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn incremental_metadata_keeps_other_panes_and_updates_targeted_status() {
+    let peer=Peer::new(Duration::ZERO,false,false).await;
+    let (mut actor,_)=peer.actor(8,true).await;
+    let ids=(0..10).map(|i|format!("p{i}")).collect();
+    let mut pages=program_task(peer.endpoint.clone(),"session:test".into(),ids);
+    actor.apply_program_details(pages.next().await.unwrap().unwrap());
+    assert_eq!(actor.programs.as_object().unwrap().len(),8);
+    actor.apply_program_details(pages.next().await.unwrap().unwrap());
+    assert_eq!(actor.programs.as_object().unwrap().len(),10);
+    assert_eq!(actor.directories["p0"],"/work/p0");
+    assert!(pages.next().await.is_none());
 }

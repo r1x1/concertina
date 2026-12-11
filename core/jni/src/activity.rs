@@ -81,55 +81,89 @@ async fn open(endpoint: Endpoint)->Result<(Control,Value)> {
     let sessions=control.call("session.attach_all",json!({"event_scope":"session"})).await?["sessions"].clone();
     Ok((control,sessions))
 }
-async fn read(control: &mut Control,pane: &Value)->Result<Vec<Value>> {
-    let session=&pane["session"];let window=&pane["window"];let block=&pane["block"];
-    let sid=session["session_id"].as_str().context("missing session")?;
-    let bid=block["block_id"].as_str().context("missing block")?;
-    let status=match control.terminal(sid,bid,"program_status",json!({})).await {
-        Ok(v)=>v,
-        Err(e) if e.downcast_ref::<concertina_core::control::RpcError>().is_some_and(|e|matches!(e.code.as_str(),"session_not_found"|"not_found"))=>return Ok(Vec::new()),
-        Err(e)=>return Err(e),
-    };
-    if status["records"].as_array().is_none_or(Vec::is_empty) {return Ok(Vec::new());}
-    let process=control.terminal(sid,bid,"process",json!({})).await?;
-    let title=control.terminal(sid,bid,"title",json!({})).await.unwrap_or(Value::Null);
-    Ok(records(&process,&status,&title,session,window,block))
+async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::time::Instant)
+    -> Result<(Vec<Value>, Vec<String>, bool)> {
+    let mut items = Vec::new();
+    let mut replaced = Vec::new();
+    let mut partial = false;
+    for batch in panes.chunks(8) {
+        if tokio::time::Instant::now() >= deadline {partial=true;break;}
+        let mut statuses=Vec::new();
+        for pane in batch {
+            let sid=pane["session"]["session_id"].as_str().context("missing session")?;
+            let bid=pane["block"]["block_id"].as_str().context("missing block")?;
+            statuses.push(super::engine::terminal_read(sid,bid,"program_status"));
+        }
+        let Ok(results)=tokio::time::timeout_at(deadline,control.read_batch(statuses)).await else {
+            partial=true;break;
+        };
+        let mut active=Vec::new();
+        let mut queries=Vec::new();
+        for (pane,status) in batch.iter().zip(results?) {
+            let sid=pane["session"]["session_id"].as_str().unwrap();
+            let bid=pane["block"]["block_id"].as_str().unwrap();
+            match status {
+                Ok(status) if status["records"].as_array().is_some_and(|v|!v.is_empty()) => {
+                    active.push((pane,status,pane_key(sid,bid)));
+                    queries.extend(["process","title"].map(|method|super::engine::terminal_read(sid,bid,method)));
+                }
+                Ok(_) => replaced.push(pane_key(sid,bid)),
+                Err(error) if super::engine::missing_terminal(&error) => replaced.push(pane_key(sid,bid)),
+                Err(_) => partial=true,
+            }
+        }
+        let Ok(results)=tokio::time::timeout_at(deadline,control.read_batch(queries)).await else {
+            partial=true;break;
+        };
+        let mut results=results?.into_iter();
+        for (pane,status,key) in active {
+            let process=results.next().unwrap();
+            let title=results.next().unwrap().unwrap_or(Value::Null);
+            if let Ok(process)=process {
+                replaced.push(key);
+                let found=records(&process,&status,&title,&pane["session"],&pane["window"],&pane["block"]);
+                let remaining=1024-items.len();
+                if found.len()>remaining {partial=true;}
+                items.extend(found.into_iter().take(remaining));
+            } else {partial=true;}
+        }
+        if items.len()==1024 {partial=true;break;}
+    }
+    Ok((items,replaced,partial))
 }
 pub async fn scan(endpoint: Endpoint)->Result<Value> {
     tokio::time::timeout(Duration::from_secs(15),async {
         let (mut control,sessions)=open(endpoint).await?;
-        let mut items=Vec::new();let mut panes=Vec::new();let mut partial=false;
+        let sessions=sessions.as_array().context("missing sessions")?;
+        let mut panes=Vec::new();
+        let mut partial=sessions.len()>64;
         let deadline=tokio::time::Instant::now()+Duration::from_secs(10);
-        'sessions: for (index,session) in sessions.as_array().into_iter().flatten().enumerate() {
-            if index>=64 || panes.len()>=256 || tokio::time::Instant::now()>deadline {partial=true;break;}
-            let Some(sid)=session["session_id"].as_str() else {continue;};
-            let view=match control.call("session.view",json!({"session_id":sid})).await {Ok(v)=>v,Err(_)=>{partial=true;continue;}};
-            for window in view["windows"].as_array().into_iter().flatten() {
-                for block in window["layers"].as_array().into_iter().flatten().flat_map(|l|l["blocks"].as_array().into_iter().flatten()) {
-                    if block["creator_name"]!="com.superlogical.terminal" {continue;}
-                    if panes.len()>=256 || items.len()>=1024 || tokio::time::Instant::now()>deadline {partial=true;break 'sessions;}
-                    let pane=json!({"session":{"session_id":sid,"label":plain(&session["label"],256)},
-                        "window":{"window_id":window["window_id"],"label":plain(&window["label"],256)},
-                        "block":{"block_id":block["block_id"],"label":plain(&block["label"],256)}});
-                    match read(&mut control,&pane).await {Ok(records)=>items.extend(records.into_iter().take(1024-items.len())),Err(_)=>partial=true}
-                    panes.push(pane);
+        'topology: for batch in sessions[..sessions.len().min(64)].chunks(8) {
+            let sessions:Vec<_>=batch.iter().filter(|s|s["session_id"].is_string()).collect();
+            let queries=sessions.iter().map(|s|("session.view".into(),json!({"session_id":s["session_id"]}))).collect();
+            let Ok(views)=tokio::time::timeout_at(deadline,control.read_batch(queries)).await else {partial=true;break;};
+            for (session,view) in sessions.into_iter().zip(views?) {
+                let Ok(view)=view else {partial=true;continue;};
+                for window in view["windows"].as_array().into_iter().flatten() {
+                    for block in window["layers"].as_array().into_iter().flatten().flat_map(|l|l["blocks"].as_array().into_iter().flatten()) {
+                        if block["creator_name"]!="com.superlogical.terminal" {continue;}
+                        if panes.len()>=256 {partial=true;break 'topology;}
+                        panes.push(json!({"session":{"session_id":session["session_id"],"label":plain(&session["label"],256)},
+                            "window":{"window_id":window["window_id"],"label":plain(&window["label"],256)},
+                            "block":{"block_id":block["block_id"],"label":plain(&block["label"],256)}}));
+                    }
                 }
             }
         }
+        let (items,_,incomplete)=read_panes(&mut control,&panes,deadline).await?;
         let _=control.close().await;
-        Ok::<_,anyhow::Error>(json!({"full":true,"items":items,"panes":panes,"partial":partial}))
+        Ok::<_,anyhow::Error>(json!({"full":true,"items":items,"panes":panes,"partial":partial || incomplete}))
     }).await.context("Activity refresh timed out")?
 }
 pub async fn refresh(endpoint: Endpoint,panes: Vec<Value>)->Result<Value> {
     tokio::time::timeout(Duration::from_secs(15),async {
-        let (mut control,_)=open(endpoint).await?;let mut items=Vec::new();let mut replaced=Vec::new();let mut partial=false;
-        for pane in panes.into_iter().take(256) {
-            match read(&mut control,&pane).await {
-                Ok(records)=>{replaced.push(pane_key(pane["session"]["session_id"].as_str().unwrap_or(""),pane["block"]["block_id"].as_str().unwrap_or("")));items.extend(records.into_iter().take(1024-items.len()));},
-                Err(_)=>partial=true,
-            }
-            if items.len()>=1024 {partial=true;break;}
-        }
+        let (mut control,_)=open(endpoint).await?;
+        let (items,replaced,partial)=read_panes(&mut control,&panes,tokio::time::Instant::now()+Duration::from_secs(10)).await?;
         let _=control.close().await;
         Ok::<_,anyhow::Error>(json!({"full":false,"items":items,"replace":replaced,"partial":partial}))
     }).await.context("Activity refresh timed out")?

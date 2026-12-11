@@ -328,6 +328,27 @@ impl Control {
         self.pending.remove(&id);
         result
     }
+    /// Pipeline independent reads on a dedicated metadata connection.
+    /// Per-request RPC errors stay associated with their original arguments.
+    pub async fn read_batch(&mut self, calls: Vec<(String, Value)>) -> Result<Vec<Result<Value>>> {
+        let mut results = Vec::with_capacity(calls.len());
+        let mut calls = calls.into_iter();
+        while calls.len() != 0 {
+            let mut pending = Vec::new();
+            for (method, args) in calls.by_ref().take(8) {
+                pending.push(self.start_call(&method, args).await?);
+            }
+            for request in pending {
+                match self.finish_call(request).await {
+                    Err(error) if error.downcast_ref::<RpcError>().is_none() => return Err(error),
+                    result => results.push(result),
+                }
+            }
+            self.drain_events();
+        }
+        Ok(results)
+    }
+
     pub async fn attach(&mut self, session: &str) -> Result<Value> {
         self.call("session.attach", json!({"session_id":session}))
             .await
