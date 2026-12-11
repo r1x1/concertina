@@ -46,13 +46,13 @@ class AboutSheetTest {
             assertTrue(copied.contains(info.type));assertTrue(copied.contains(info.commit))
         }
     }
-    @Test fun aboutProvidesProjectAndLicenseLinksAndCloses() {
+    @Test fun aboutOffersOnlyBuildCopyAndIssueReportingAndCloses() {
         val links=mutableListOf<String>();var closed=false
         ui.setContent {MaterialTheme {AboutSheetForTest({closed=true},{links.add(it)})}}
-        for(label in listOf("Source code","Apache License 2.0","Open-source notices","Report an issue")) ui.onNodeWithText(label).performScrollTo().performClick()
+        ui.onAllNodes(hasClickAction()).assertCountEquals(3) // Close, copy build info, report an issue.
+        ui.onNodeWithText("Report an issue").performScrollTo().performClick()
         ui.runOnIdle {
-            assertEquals(listOf("https://github.com/r1x1/concertina","https://github.com/r1x1/concertina/blob/main/LICENSE",
-                "https://github.com/r1x1/concertina/blob/main/THIRD_PARTY_NOTICES.md","https://github.com/r1x1/concertina/issues/new"),links)
+            assertEquals(listOf("https://github.com/r1x1/concertina/issues/new"),links)
         }
         ui.onNodeWithContentDescription("Close about").assertIsDisplayed().performClick()
         ui.runOnIdle {assertTrue(closed)}

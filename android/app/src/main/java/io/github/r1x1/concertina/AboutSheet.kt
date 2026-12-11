@@ -25,7 +25,6 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
     val description: String get()="Concertina $version (build $number)\n$type · $commit"
     companion object {
         val current get()=AppBuildInfo(BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE,BuildConfig.BUILD_TYPE,BuildConfig.GIT_REVISION,BuildConfig.LOCAL_CHANGES)
-        const val repository="https://github.com/r1x1/concertina"
     }
 }
 
@@ -67,24 +66,15 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
             AboutAction("Copy build info",icon=ChromeIcon.COPY,onClick={onCopy(info.description)})
             HorizontalDivider(Modifier.padding(start=24.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-            AboutAction("Source code",AppBuildInfo.repository.removePrefix("https://"),onClick={onOpen(AppBuildInfo.repository)})
-            HorizontalDivider(Modifier.padding(start=24.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-            AboutAction("Apache License 2.0",onClick={onOpen("${AppBuildInfo.repository}/blob/main/LICENSE")})
-            HorizontalDivider(Modifier.padding(start=24.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-            AboutAction("Open-source notices",onClick={onOpen("${AppBuildInfo.repository}/blob/main/THIRD_PARTY_NOTICES.md")})
-            HorizontalDivider(Modifier.padding(start=24.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-            AboutAction("Report an issue",onClick={onOpen("${AppBuildInfo.repository}/issues/new")})
+            AboutAction("Report an issue",onClick={onOpen("https://github.com/r1x1/concertina/issues/new")})
         }
     }
 }
 
-@Composable private fun AboutAction(title: String,subtitle: String="",icon: ChromeIcon=ChromeIcon.RIGHT,onClick: ()->Unit) {
+@Composable private fun AboutAction(title: String,icon: ChromeIcon=ChromeIcon.RIGHT,onClick: ()->Unit) {
     Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=onClick).padding(horizontal=24.dp,vertical=16.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-            Text(title,style=SettingsType.row,fontWeight=FontWeight.Normal)
-            if(subtitle.isNotEmpty()) Text(subtitle,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text(title,Modifier.weight(1f),style=SettingsType.row,fontWeight=FontWeight.Normal)
         ChromeSymbol(icon,Modifier.size(18.dp),MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
