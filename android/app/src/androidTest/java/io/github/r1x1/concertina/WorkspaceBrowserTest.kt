@@ -308,7 +308,7 @@ class WorkspaceBrowserTest {
         ui.onNodeWithText("Try preview").performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Workspace menu").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Workspace menu").performClick()
-        ui.onNodeWithText("Preferences").performClick()
+        ui.onNodeWithText("Settings").performClick()
         ui.onNodeWithText("Display").performClick()
         ui.onNodeWithText("Workspace view").performClick()
         ui.onNode(hasText("Overview") and isSelected()).assertIsDisplayed()
@@ -321,8 +321,8 @@ class WorkspaceBrowserTest {
             assertEquals(WorkspaceView.SIDEBAR, restored.workspaceView)
             assertEquals(WorkspaceView.OVERVIEW, WorkspaceView.restore("unknown"))
         }
-        ui.onNodeWithContentDescription("Back to preferences").performClick()
-        ui.onNodeWithContentDescription("Close preferences").performClick()
+        ui.onNodeWithContentDescription("Back to settings").performClick()
+        ui.onNodeWithContentDescription("Close settings").performClick()
         ui.onNodeWithContentDescription("Dismiss sidebar").assertDoesNotExist()
         ui.onNode(hasText("Terminal") and isSelected()).performClick()
         ui.onNodeWithContentDescription("Workspace browser").performClick()
@@ -436,18 +436,18 @@ class WorkspaceBrowserTest {
         dismiss.assertDoesNotExist()
     }
 
-    @Test fun preferencesNoticesDismissWithoutLeavingPreferences() {
+    @Test fun noticesDismissWithoutLeavingSettings() {
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
         val menu = hasContentDescription("Workspace menu")
         ui.waitUntil(5_000) { ui.onAllNodes(menu).fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(menu).performClick()
-        ui.onNodeWithText("Preferences").performClick()
+        ui.onNodeWithText("Settings").performClick()
         ui.runOnIdle { model.notificationNotice = "Tab closed" }
         ui.onNodeWithText("Tab closed").assertIsDisplayed()
         ui.onNodeWithText("Tab closed").performTouchInput { swipeRight() }
         ui.waitUntil { ui.onAllNodesWithText("Tab closed").fetchSemanticsNodes().isEmpty() }
-        ui.onNodeWithText("Preferences").assertIsDisplayed()
+        ui.onNodeWithText("Settings").assertIsDisplayed()
     }
 
     @Test fun anEmptyConnectedServerOffersCreationFromTheBrowser() {
@@ -761,7 +761,7 @@ class WorkspaceBrowserTest {
         show()
         ui.onNodeWithContentDescription("Manage servers").assertDoesNotExist()
         ui.onNodeWithContentDescription("Workspace menu").performClick()
-        listOf("Servers", "Port forwarding", "Preferences").forEach {
+        listOf("Servers", "Port forwarding", "Settings").forEach {
             ui.onAllNodesWithText(it).assertCountEquals(1)
             ui.onNodeWithText(it).assertIsDisplayed()
         }

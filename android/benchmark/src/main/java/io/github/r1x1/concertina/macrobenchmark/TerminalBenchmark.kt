@@ -32,7 +32,7 @@ class BaselineProfileGenerator {
         check(device.currentPackageName==APP)
         clickWhenVisible(By.desc("Workspace browser"))
         clickWhenVisible(By.desc("Workspace menu"))
-        clickWhenVisible(By.text("Preferences"))
+        clickWhenVisible(By.text("Settings"))
         clickWhenVisible(By.text("Display"))
         clickWhenVisible(By.text("Appearance"))
         clickWhenVisible(By.text("Light"))

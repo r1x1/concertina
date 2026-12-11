@@ -25,7 +25,7 @@ components and their own release key. [Build instructions](BUILDING.md)
 ## Security defaults
 
 - Use HTTPS, WSS or SSH for remote Rex servers. Native cleartext connections are limited to numeric loopback for local fixtures. Custom Headscale control and browser sign-in use HTTPS.
-- Remote terminal clipboard writes start disabled. Enable them per server in **Preferences → Network**. Terminal input requests private keyboard mode and suppresses suggestions by default. To use the keyboard microphone, turn on **Preferences → Keyboard → Terminal voice typing**. This lets your keyboard apply its usual learning settings to terminal input.
+- Remote terminal clipboard writes start disabled. Enable them per server in **Settings → Network**. Terminal input requests private keyboard mode and suppresses suggestions by default. To use the keyboard microphone, turn on **Settings → Keyboard → Terminal voice typing**. This lets your keyboard apply its usual learning settings to terminal input.
 - SSH keys are encrypted individually using Android Keystore. The connection path unlocks the assigned key on demand. Delete a key in **SSH keys** to erase its stored copy.
 - Every new phone port forward requires confirmation. An open TCP listener is reachable by other apps on the phone. Use services with their own authentication and stop the forward when finished.
 - Downloads are limited to 256 MiB and the free space available above a 64 MiB staging reserve. The native stream enforces the byte limit even if a server misstates its size.
@@ -38,7 +38,7 @@ components and their own release key. [Build instructions](BUILDING.md)
   optional built-in Tailscale and custom Headscale control servers. [Connection setup](docs/connections.md)
 - **Servers and sessions** — connect to multiple Rex servers, create and rename
   sessions, and restore your last session, tab and pane.
-- **Workspace browser** — the four-window button opens Workspace. In **Preferences → Display → Workspace view**, choose Overview for thumbnail contact sheets, Sidebar for a text outline beside the open terminal, or Focus for larger pane previews grouped by server, session and tab. Search finds matching panes and shows where they belong. Use a session, tab, or pane’s actions menu to reorder its siblings. To reorder servers, open **⋮ → Servers → Reorder**. Drag a row or tap its arrows. Server and session order is saved on this device. Tab and pane moves update the active Rex session.
+- **Workspace browser** — the four-window button opens Workspace. In **Settings → Display → Workspace view**, choose Overview for thumbnail contact sheets, Sidebar for a text outline beside the open terminal, or Focus for larger pane previews grouped by server, session and tab. Search finds matching panes and shows where they belong. Use a session, tab, or pane’s actions menu to reorder its siblings. To reorder servers, open **⋮ → Servers → Reorder**. Drag a row or tap its arrows. Server and session order is saved on this device. Tab and pane moves update the active Rex session.
 - **Automatic pane takeover** — opening a pane takes control and resizes its
   terminal to fit your screen, letting terminal applications reflow their text.
 - **Kitty graphics** — display terminal images through libghostty, including
@@ -54,7 +54,7 @@ components and their own release key. [Build instructions](BUILDING.md)
   or newer.
 - **Task status and alerts** — track working tasks, finished tasks and
   requests for attention directly in the workspace and optional background alerts.
-- **Display options** — follow Android’s colors by default or choose from nine Selene palettes separately for light and dark mode. Set appearance, terminal font size and status bar visibility in Preferences.
+- **Display options** — follow Android’s colors by default or choose from nine Selene palettes separately for light and dark mode. Set appearance, terminal font size and status bar visibility in Settings.
 
 
 See the [Android guide](android/README.md) for more details.

@@ -26,7 +26,7 @@ internal enum class WorkspaceView(val label: String, val detail: String) {
 }
 
 internal enum class PreferencesPage(val title: String) {
-    INDEX("Preferences"), DISPLAY("Display"), KEYBOARD("Keyboard");
+    INDEX("Settings"), DISPLAY("Display"), KEYBOARD("Keyboard");
 
     val depth get() = if (this == INDEX) 0 else 1
 }
@@ -45,9 +45,9 @@ internal enum class PreferencesPage(val title: String) {
     page: PreferencesPage,
     onPage: (PreferencesPage)->Unit,
 ) {
-    SettingsDrawer(page.title,"Close preferences",onClose,
+    SettingsDrawer(page.title,"Close settings",onClose,
         onBack=if(page==PreferencesPage.INDEX) null else ({onPage(PreferencesPage.INDEX)}),
-        backDescription="Back to preferences",depth=page.depth) {
+        backDescription="Back to settings",depth=page.depth) {
         when(page) {
             PreferencesPage.INDEX->PreferencesIndex(
                 onDisplay={onPage(PreferencesPage.DISPLAY)},onKeyboard={onPage(PreferencesPage.KEYBOARD)},

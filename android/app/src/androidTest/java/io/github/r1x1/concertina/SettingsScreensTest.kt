@@ -112,18 +112,19 @@ class SettingsScreensTest {
         app.deleteSharedPreferences(preferences)
     }
 
-    @Test fun indexContainsOnlyCurrentPreferenceDestinations() {
+    @Test fun settingsIndexShowsCurrentDestinations() {
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {PreferencesForTest(model)}}
+        ui.onNodeWithText("Settings").assertIsDisplayed()
         listOf("Display","Keyboard","Network","SSH keys","Background alerts","About").forEach {
             ui.onNodeWithText(it).assertIsDisplayed()
         }
         listOf("Tabs by window width","Panes by orientation","Compact top bar","Experimental","Port forwarding").forEach {
             ui.onNodeWithText(it).assertDoesNotExist()
         }
-        ui.onNodeWithContentDescription("Close preferences").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Close settings").assertIsDisplayed()
     }
 
-    @Test fun headerAndSystemBackReturnToTheSamePreferenceParent() {
+    @Test fun headerAndSystemBackReturnToTheSameSettingsPage() {
         var page by mutableStateOf(PreferencesPage.INDEX)
         var editingToolbar by mutableStateOf(false)
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
@@ -143,7 +144,7 @@ class SettingsScreensTest {
         ui.onNodeWithText("Keyboard toolbar").performClick()
         ui.onNodeWithContentDescription("Back to keyboard").performClick()
         ui.onNodeWithText("Arrow joystick").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Back to preferences").performClick()
+        ui.onNodeWithContentDescription("Back to settings").performClick()
         ui.onNodeWithText("Background alerts").assertIsDisplayed()
     }
 

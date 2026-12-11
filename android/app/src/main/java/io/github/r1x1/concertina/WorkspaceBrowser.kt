@@ -405,7 +405,7 @@ internal fun mergeWorkspaceCatalog(
                     RaisedDropdownMenu(menu, { menu = false }) {
                         MenuAction("Servers", ChromeIcon.SERVER) { menu = false; onServers() }
                         MenuAction("Port forwarding", ChromeIcon.FORWARD) { menu = false; onForwards() }
-                        MenuAction("Preferences", ChromeIcon.SETTINGS) { menu = false; onPreferences() }
+                        MenuAction(PreferencesPage.INDEX.title, ChromeIcon.SETTINGS) { menu = false; onPreferences() }
                     }
                 }
             }
