@@ -19,3 +19,6 @@
 .env
 .env.*
 __pycache__/
+
+# Local UI review gallery
+/docs/ui-review/
