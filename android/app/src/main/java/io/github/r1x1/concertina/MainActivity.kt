@@ -307,6 +307,21 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     fun pasteClipboard(): Boolean = runCatching {
         pasteTerminalClipboard(context,{uri->imageCommit(uri,{})},client::paste)
     }.getOrElse {model.images.notice="Could not read the clipboard file. Try Attach file instead.";false}
+    fun attachImageFromPane() {
+        dismissInput()
+        chooseImage()
+    }
+    fun attachFileFromPane() {
+        dismissInput()
+        chooseFile()
+    }
+    fun copyViewport() {
+        client.terminal.value?.let { screen ->
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(
+                ClipData.newPlainText("Terminal", screen.visibleText()),
+            )
+        }
+    }
     fun openLink(url: String) {
         val path=TerminalLinks.filePath(url)
         val local=LoopbackLink.parse(url)
@@ -415,15 +430,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         dimensions = client.screenDimensions,
                                         onControl = { if (controlled) client.releaseControl() else client.takeControl(false) },
                                         onPaste = ::pasteClipboard,
-                                        onImage = { dismissInput(); chooseImage() },
-                                        onFile = { dismissInput(); chooseFile() },
-                                        onCopy = {
-                                            client.terminal.value?.let { screen ->
-                                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(
-                                                    ClipData.newPlainText("Terminal", screen.visibleText()),
-                                                )
-                                            }
-                                        },
+                                        onImage = ::attachImageFromPane,
+                                        onFile = ::attachFileFromPane,
+                                        onCopy = ::copyViewport,
                                         onDismiss = { actionsOpen = false },
                                         onClosePane = {
                                             dismissInput()
@@ -468,6 +477,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         PaneInputRow(
                             model, client, state, controlled, ready, keyboardShown,
                             ::keyboard, ::pasteClipboard,
+                            onAttachFile = ::attachFileFromPane,
+                            onAttachImage = ::attachImageFromPane,
+                            onCopyViewport = ::copyViewport,
                             onKeyboardSettings = { destination ->
                                 go(when (destination) {
                                     KeyboardSettingsDestination.TOOLBAR -> Page.KEYBOARD

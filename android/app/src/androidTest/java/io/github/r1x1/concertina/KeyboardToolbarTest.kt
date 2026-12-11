@@ -29,8 +29,10 @@ class KeyboardToolbarTest {
         ui.onNodeWithContentDescription("Toolbar slot 3: Escape").assertExists()
         drag("Toolbar slot 3: Escape","Available toolbar buttons")
         ui.onNodeWithContentDescription("Available button: Escape").assertExists()
+        ui.onNodeWithText("Functions").performClick()
         drag("Available button: Paste","Toolbar slot 1: Ctrl")
         ui.onNodeWithContentDescription("Toolbar slot 1: Paste").assertExists()
+        ui.onNodeWithText("Keys").performClick()
         drag("Available button: Backspace","Toolbar slot 7: Enter")
         ui.onNodeWithContentDescription("Toolbar slot 7: Backspace").assertExists()
         ui.onNodeWithContentDescription("Available button: Enter").assertExists()
@@ -49,11 +51,13 @@ class KeyboardToolbarTest {
         ui.onNodeWithText("Reset defaults").assertIsNotEnabled()
         ui.onNodeWithContentDescription("Toolbar slot 3: Alt").performClick()
         ui.onNodeWithText("Replace Alt").assertIsDisplayed()
+        ui.onNodeWithText("Functions").performClick()
         ui.onNodeWithContentDescription("Available button: Paste").performClick()
         ui.onNodeWithContentDescription("Toolbar slot 3: Paste").assertIsSelected()
         ui.onNodeWithText("Replace Paste").assertIsDisplayed()
-        ui.onNodeWithText("Remove selected").performClick()
-        ui.onNodeWithText("Add a key").assertIsDisplayed()
+        ui.onNodeWithText("Remove button").performClick()
+        ui.onNodeWithText("Add a button").assertIsDisplayed()
+        ui.onNodeWithText("Keys").performClick()
         ui.onNodeWithContentDescription("Available button: Alt").performClick()
         ui.onNodeWithContentDescription("Toolbar slot 7: Alt").assertIsSelected()
         ui.onNodeWithText("Replace Alt").assertIsDisplayed()
@@ -74,12 +78,16 @@ class KeyboardToolbarTest {
 
         ui.onNodeWithText("Add row").performClick()
         ui.onNodeWithContentDescription("Row 2, Toolbar slot 1: Escape").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Available button: Arrows").assertIsDisplayed()
+        ui.onNodeWithText("Remove row 1").assertIsDisplayed()
+        ui.onNodeWithText("Remove button").assertIsNotEnabled()
+        ui.onNodeWithText("Functions").performClick()
         ui.onNodeWithContentDescription("Available button: Paste").performClick()
-        ui.onNodeWithText("Ctrl shortcuts").performClick()
+        ui.onNodeWithText("Ctrl shortcuts").performScrollTo().performClick()
         ui.onNodeWithContentDescription("Available toolbar buttons")
             .performScrollToNode(hasContentDescription("Available button: Switch pane"))
         ui.onNodeWithContentDescription("Available button: Switch pane").performClick()
-        ui.onNodeWithText("Macros").performClick()
+        ui.onNodeWithText("Macros").performScrollTo().performClick()
         ui.onNodeWithContentDescription("Available button: Status").performClick()
         ui.onNodeWithContentDescription("Row 1, Toolbar slot 3: Status").assertIsSelected()
 
@@ -91,10 +99,45 @@ class KeyboardToolbarTest {
         drag("Reorder toolbar row 1", "Reorder toolbar row 2", hold = false)
         ui.onNodeWithContentDescription("Row 1, Toolbar slot 1: Escape").assertIsDisplayed()
         ui.onNodeWithContentDescription("Row 2, Toolbar slot 3: Status").assertIsSelected()
+        ui.onNodeWithText("Remove row 2").assertIsDisplayed()
         ui.onNodeWithText("Save").performClick()
         ui.runOnIdle {
             assertEquals(ToolbarLayout.defaultRows.single(), saved.first())
             assertEquals(listOf(ToolbarKey.PASTE.id, shortcut.id, macro.id), saved.last().buttons)
+        }
+    }
+
+    @Test fun functionsCategoryOffersPasteAttachAndCopyWithAlignedTileHeights() {
+        var saved: List<ToolbarRow> = emptyList()
+        ui.setContent {
+            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                KeyboardToolbarSheet(ToolbarLayout.defaultRows, buttons, { saved = it }, {})
+            }
+        }
+        ui.onNodeWithText("Add row").performClick()
+        val arrowsHeight = ui.onNodeWithContentDescription("Available button: Arrows").getUnclippedBoundsInRoot()
+            .let { (it.bottom - it.top).value }
+        val ctrlHeight = ui.onNodeWithContentDescription("Available button: Ctrl").getUnclippedBoundsInRoot()
+            .let { (it.bottom - it.top).value }
+        assertEquals(ctrlHeight, arrowsHeight, 0.6f)
+
+        ui.onNodeWithText("Functions").performClick()
+        val functionLabels = listOf("Paste", "Attach file", "Attach image", "Copy viewport")
+        val heights = functionLabels.map { label ->
+            ui.onNodeWithContentDescription("Available button: $label").assertIsDisplayed()
+                .getUnclippedBoundsInRoot().let { (it.bottom - it.top).value }
+        }
+        for (height in heights) assertEquals(heights.first(), height, 0.6f)
+        for (label in functionLabels) {
+            ui.onNodeWithContentDescription("Available button: $label").performClick()
+        }
+        ui.onNodeWithText("No more functions to add").assertIsDisplayed()
+        ui.onNodeWithText("Save").performClick()
+        ui.runOnIdle {
+            assertEquals(
+                listOf(ToolbarKey.PASTE.id, ToolbarKey.ATTACH_FILE.id, ToolbarKey.ATTACH_IMAGE.id, ToolbarKey.COPY_VIEWPORT.id),
+                saved.first().buttons,
+            )
         }
     }
 
@@ -106,10 +149,13 @@ class KeyboardToolbarTest {
             }
         }
         ui.onNodeWithText("Add row").performClick()
+        ui.onNodeWithText("Remove row 1").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Reorder toolbar row 2").performTouchInput { click() }
+        ui.onNodeWithText("Remove row 2").assertIsDisplayed()
         drag("Row 2, Toolbar slot 1: Escape", "Toolbar row 1 drop area")
         ui.onNodeWithContentDescription("Row 1, Toolbar slot 1: Escape").assertIsSelected()
         ui.onNodeWithContentDescription("Row 2, Toolbar slot 1: Escape").assertDoesNotExist()
-        ui.onNodeWithContentDescription("Remove row").performClick()
+        ui.onNodeWithContentDescription("Remove row 1").performClick()
         ui.onNodeWithText("Save").performClick()
         ui.runOnIdle { assertEquals(ToolbarLayout.defaultRows.single().buttons.drop(1), saved.single().buttons) }
     }
@@ -117,7 +163,8 @@ class KeyboardToolbarTest {
     @Test fun tappingAndAccessibilityCanEditWithoutDraggingAndCancelKeepsTheOrder() {
         var saved: List<ToolbarKey>?=null
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {SingleRowEditor({saved=it},{})}}
-        ui.onNodeWithText("Remove selected").performClick()
+        ui.onNodeWithText("Remove button").performClick()
+        ui.onNodeWithText("Functions").performClick()
         ui.onNodeWithContentDescription("Available button: Paste").performClick()
         val actions=ui.onNodeWithContentDescription("Toolbar slot 7: Paste").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
         ui.runOnIdle {actions.first {it.label=="Move left"}.action()}
@@ -135,9 +182,11 @@ class KeyboardToolbarTest {
                 SingleRowEditor({}, {})
             }
         }}
-        val remove=ui.onNodeWithText("Remove selected").getUnclippedBoundsInRoot()
+        val addRow=ui.onNodeWithText("Add row").getUnclippedBoundsInRoot()
+        val removeButton=ui.onNodeWithText("Remove button").getUnclippedBoundsInRoot()
         val rail=ui.onNodeWithContentDescription("Your toolbar drop area").getUnclippedBoundsInRoot()
-        assertTrue(remove.bottom<=rail.top)
+        assertTrue(addRow.bottom<=rail.top)
+        assertTrue(rail.bottom<=removeButton.top)
         for (description in listOf("Fn, fixed toolbar control","Keyboard, fixed toolbar control")) {
             val control=ui.onNodeWithContentDescription(description).assertIsDisplayed().assertHasNoClickAction()
             val bounds=control.getUnclippedBoundsInRoot()
@@ -174,12 +223,13 @@ class KeyboardToolbarTest {
         val normalHeight = height("Home")
         assertEquals(58f, normalHeight, 0.6f)
         assertEquals(normalHeight, height("Delete"), 0.6f)
+        assertEquals(normalHeight, height("Backspace"), 0.6f)
 
         ui.runOnIdle { fontScale = 2f }
         val largeHeight = height("Home")
         assertTrue(largeHeight > normalHeight)
         assertEquals(largeHeight, height("Delete"), 0.6f)
-        assertEquals(largeHeight, height("Paste"), 0.6f)
+        assertEquals(largeHeight, height("Backspace"), 0.6f)
     }
     @Test fun paletteScrollingAndBoundaryFlingsNeverMoveOrDismissTheDrawer() {
         var closed=false
@@ -195,7 +245,7 @@ class KeyboardToolbarTest {
         repeat(4) {palette.performTouchInput {swipeUp(durationMillis=150)}}
         ui.onNodeWithContentDescription("Available button: F12").assertIsDisplayed()
         repeat(5) {palette.performTouchInput {swipeDown(durationMillis=150)}}
-        ui.onNodeWithContentDescription("Available button: Paste").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Available button: Backspace").assertIsDisplayed()
         ui.runOnIdle {assertFalse(closed)}
         assertEquals(initial,ui.onNodeWithText("Keyboard toolbar").fetchSemanticsNode().boundsInRoot.top,1f)
         ui.onNodeWithContentDescription("Close keyboard toolbar").performClick()

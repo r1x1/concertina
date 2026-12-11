@@ -23,33 +23,30 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import java.util.UUID
 import kotlin.math.abs
-
-private enum class ToolbarPalette(val label: String) {
-    KEYS("Keys"), SHORTCUTS("Ctrl shortcuts"), MACROS("Macros");
-
-    fun includes(button: ToolbarButton): Boolean = when (button) {
-        is ToolbarKey -> this == if (button.controlLetter.isEmpty()) KEYS else SHORTCUTS
-        is ToolbarButton.Shortcut -> this == SHORTCUTS
-        is ToolbarButton.Macro -> this == MACROS
-    }
-}
 
 private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
 
@@ -171,39 +168,62 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                 },
         ) {
             val compact = maxHeight < 380.dp
-            val wide = maxWidth >= 520.dp
             val previewHeight = maxOf(
                 ToolbarRowHeight + ToolbarVerticalPadding * 2,
                 maxHeight * (if (compact) .30f else .38f),
             )
             val colors = MaterialTheme.colorScheme
+            val selectedRowNumber = rowIds.indexOf(selectedRow) + 1
             Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp).heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("PREVIEW", Modifier.weight(1f).semantics { heading() },
-                        style = SettingsType.section, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(
-                        enabled = selectedButton != null && dragged == null,
-                        onClick = { updateRow(selected, selected.buttons.filterIndexed { index, _ -> index != selectedSlot }) },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                    ) { Text("Remove selected", style = SettingsType.detail) }
-                    TextButton(
-                        onClick = {
-                            val row = ToolbarRow(UUID.randomUUID().toString())
-                            encoded = ToolbarLayout.encode(listOf(row) + draft)
-                            select(row, 0)
-                            rowList.requestScrollToItem(0)
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                    ) { Text("Add row", style = SettingsType.detail) }
-                    if (draft.size > 1) {
-                        IconButton(onClick = { removeRow(selected) }) {
-                            ChromeSymbol(ChromeIcon.DELETE, Modifier.semantics { contentDescription = "Remove row" })
+                ResponsiveHeaderRow(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp).heightIn(min = 48.dp),
+                    leading = {
+                        Text(
+                            "PREVIEW",
+                            Modifier.padding(vertical = 8.dp).semantics { heading() },
+                            style = SettingsType.section,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    trailing = {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(
+                                enabled = dragged == null,
+                                onClick = {
+                                    val row = ToolbarRow(UUID.randomUUID().toString())
+                                    encoded = ToolbarLayout.encode(listOf(row) + draft)
+                                    select(row, 0)
+                                    rowList.requestScrollToItem(0)
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                ChromeSymbol(ChromeIcon.ADD, Modifier.size(16.dp), LocalContentColor.current)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Add row", style = SettingsType.detail, maxLines = 1)
+                            }
+                            if (draft.size > 1) {
+                                TextButton(
+                                    enabled = dragged == null,
+                                    onClick = { removeRow(selected) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                                    modifier = Modifier.semantics {
+                                        contentDescription = "Remove row $selectedRowNumber"
+                                    },
+                                ) {
+                                    ChromeSymbol(ChromeIcon.DELETE, Modifier.size(16.dp), LocalContentColor.current)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Remove row $selectedRowNumber", style = SettingsType.detail, maxLines = 1)
+                                }
+                            }
                         }
-                    }
-                }
+                    },
+                )
                 val fixedRow = draft.lastOrNull { it.buttons.isNotEmpty() } ?: draft.last()
                 LazyColumn(
                     state = rowList,
@@ -211,7 +231,14 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                     verticalArrangement = Arrangement.spacedBy(ToolbarRowGap),
                     modifier = Modifier.fillMaxWidth().heightIn(max = previewHeight)
                         .background(colors.surfaceContainer)
-                        .reorderGestures(rowIds, rowDrag, handleOnly = true) { id, before ->
+                        .reorderGestures(
+                            rowIds,
+                            rowDrag,
+                            handleOnly = true,
+                            onHandleTap = { id ->
+                                latestDraft.firstOrNull { it.id == id }?.let { select(it, 0) }
+                            },
+                        ) { id, before ->
                             val row = latestDraft.first { it.id == id }
                             val order = (latestDraft - row).toMutableList()
                             val index = order.indexOfFirst { it.id == before }
@@ -222,9 +249,22 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                     itemsIndexed(rowDrag.displayOrder(rowIds), key = { _, id -> id }) { index, id ->
                         val row = draft.first { it.id == id }
                         val active = row.id == selectedRow
+                        val rowBackground = when {
+                            rowDrag.id == id -> colors.surfaceContainerHighest
+                            active && rowIds.size > 1 -> lerp(colors.surfaceContainer, colors.primaryContainer, 0.22f)
+                            else -> colors.surfaceContainer
+                        }
+                        val accentBar = if (active && rowIds.size > 1) colors.primary else Color.Transparent
                         Row(
                             Modifier.fillMaxWidth().then(reorderItem(rowDrag, id))
-                                .background(if (rowDrag.id == id) colors.surfaceContainerHigh else colors.surfaceContainer),
+                                .background(rowBackground)
+                                .drawBehind {
+                                    if (accentBar != Color.Transparent) {
+                                        val barWidth = 3.dp.toPx()
+                                        val left = if (layoutDirection == LayoutDirection.Rtl) size.width - barWidth else 0f
+                                        drawRect(accentBar, Offset(left, 0f), Size(barWidth, size.height))
+                                    }
+                                },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (rowIds.size > 1) {
@@ -239,6 +279,10 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                                             })
                                             if (index < rowIds.lastIndex) add(CustomAccessibilityAction("Move row down") {
                                                 encoded = ToolbarLayout.encode(ToolbarLayout.move(draft, index, 1))
+                                                true
+                                            })
+                                            add(CustomAccessibilityAction("Remove row") {
+                                                removeRow(row)
                                                 true
                                             })
                                         }
@@ -268,23 +312,31 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                 val choosingLabel = when {
                     dragged?.sourceRow != null -> "Drop here to remove"
                     full && selectedButton != null -> "Replace ${selectedButton.label}"
-                    else -> "Add a key"
+                    else -> "Add a button"
                 }
                 val heading = if (rowIds.size > 1 && dragged?.sourceRow == null) {
-                    val number = rowIds.indexOf(selectedRow) + 1
-                    "Row $number · $choosingLabel"
+                    "Row $selectedRowNumber · $choosingLabel"
                 } else choosingLabel
                 ToolbarPaletteHeader(
-                    heading, if (overPalette && dragged?.sourceRow != null) colors.error else colors.onSurface,
-                    palette, sideBySide = wide,
+                    heading = heading,
+                    color = if (overPalette && dragged?.sourceRow != null) colors.error else colors.onSurface,
+                    palette = palette,
+                    removeEnabled = selectedButton != null && dragged == null,
+                    removeDescription = selectedButton?.let { "Remove ${it.label} from toolbar" } ?: "Remove button",
+                    onRemoveButton = {
+                        updateRow(selected, selected.buttons.filterIndexed { index, _ -> index != selectedSlot })
+                    },
                     onPalette = {
                         palette = it
                         paletteList.requestScrollToItem(0)
                     },
                 )
                 ToolbarButtonPalette(
-                    available, paletteList, dragged?.id?.takeIf { dragged?.sourceRow == null },
-                    selectedButton.takeIf { full },
+                    available = available,
+                    paletteLabel = palette.label,
+                    state = paletteList,
+                    dragged = dragged?.id?.takeIf { dragged?.sourceRow == null },
+                    replacing = selectedButton.takeIf { full },
                     onPositioned = { paletteBounds = it },
                     onButtonPositioned = { id, bounds -> availableBounds[id] = bounds },
                     onButtonDisposed = { availableBounds.remove(it) },
@@ -328,36 +380,92 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
     }
 }
 
-@Composable private fun ToolbarPaletteHeader(
-    heading: String,
-    color: Color,
-    palette: ToolbarPalette,
-    sideBySide: Boolean,
-    onPalette: (ToolbarPalette) -> Unit,
+@Composable private fun ResponsiveHeaderRow(
+    modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
 ) {
-    val label: @Composable (Modifier) -> Unit = { modifier ->
-        Text(heading, modifier.padding(horizontal = 8.dp, vertical = 6.dp).semantics { heading() },
-            style = SettingsType.row, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-    val filters: @Composable () -> Unit = {
-        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ToolbarPalette.entries.forEach { category ->
-                FilterChip(
-                    selected = palette == category, onClick = { onPalette(category) },
-                    label = { Text(category.label, style = SettingsType.detail) },
+    Layout(
+        modifier = modifier,
+        content = {
+            Box { leading() }
+            Box { trailing() }
+        },
+    ) { (lead, trail), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gap = 8.dp.roundToPx()
+        val trailingPlaceable = trail.measure(loose)
+        val beside = (constraints.maxWidth - trailingPlaceable.width - gap).coerceAtLeast(0)
+        val stacked = trailingPlaceable.width > 0 && lead.maxIntrinsicWidth(Constraints.Infinity) > beside
+        val leadingPlaceable = lead.measure(loose.copy(maxWidth = if (stacked) constraints.maxWidth else beside))
+        val height = constraints.constrainHeight(
+            if (stacked) leadingPlaceable.height + trailingPlaceable.height
+            else maxOf(leadingPlaceable.height, trailingPlaceable.height),
+        )
+        layout(constraints.maxWidth, height) {
+            if (stacked) {
+                leadingPlaceable.placeRelative(0, 0)
+                trailingPlaceable.placeRelative(
+                    (constraints.maxWidth - trailingPlaceable.width).coerceAtLeast(0),
+                    leadingPlaceable.height,
+                )
+            } else {
+                leadingPlaceable.placeRelative(0, (height - leadingPlaceable.height) / 2)
+                trailingPlaceable.placeRelative(
+                    constraints.maxWidth - trailingPlaceable.width,
+                    (height - trailingPlaceable.height) / 2,
                 )
             }
         }
     }
-    if (sideBySide) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            label(Modifier.weight(1f))
-            filters()
-        }
-    } else {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            label(Modifier.fillMaxWidth())
-            filters()
+}
+
+@Composable private fun ToolbarPaletteHeader(
+    heading: String,
+    color: Color,
+    palette: ToolbarPalette,
+    removeEnabled: Boolean,
+    removeDescription: String,
+    onRemoveButton: () -> Unit,
+    onPalette: (ToolbarPalette) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        ResponsiveHeaderRow(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 2.dp).heightIn(min = 44.dp),
+            leading = {
+                Text(
+                    heading,
+                    Modifier.padding(vertical = 6.dp).semantics { heading() },
+                    style = SettingsType.row,
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            trailing = {
+                TextButton(
+                    enabled = removeEnabled,
+                    onClick = onRemoveButton,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.semantics { contentDescription = removeDescription },
+                ) {
+                    ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(16.dp), LocalContentColor.current)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Remove button", style = SettingsType.detail, maxLines = 1)
+                }
+            },
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ToolbarPalette.entries.forEach { category ->
+                FilterChip(
+                    selected = palette == category,
+                    onClick = { onPalette(category) },
+                    label = { Text(category.label, style = SettingsType.detail, maxLines = 1) },
+                )
+            }
         }
     }
 }
@@ -395,12 +503,13 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
             val scroll = rememberScrollState()
             if (items.isEmpty()) {
                 val outline = if (selectedSlot != null || highlightedSlot != null) colors.primary else colors.outline
+                val fill = if (highlightedSlot != null) colors.primaryContainer.copy(alpha = 0.25f) else Color.Transparent
                 Box(
-                    Modifier.fillMaxSize().clip(DockKeyShape).border(1.dp, outline, DockKeyShape)
+                    Modifier.fillMaxSize().clip(DockKeyShape).background(fill).border(1.dp, outline, DockKeyShape)
                         .clickable(onClickLabel = "Select toolbar row") { onSelect(0) }
                         .semantics { this.selected = selectedSlot != null },
                     contentAlignment = Alignment.Center,
-                ) { Text("Add a key below", style = SettingsType.detail, color = colors.onSurfaceVariant) }
+                ) { Text("Add a button below", style = SettingsType.detail, color = colors.onSurfaceVariant) }
             } else {
                 Row(
                     Modifier.fillMaxSize().then(if (plan.scrollable) Modifier.horizontalScroll(scroll) else Modifier),
@@ -458,6 +567,7 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
 
 @Composable private fun ToolbarButtonPalette(
     available: List<ToolbarButton>,
+    paletteLabel: String,
     state: LazyGridState,
     dragged: String?,
     replacing: ToolbarButton?,
@@ -469,46 +579,106 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
 ) {
     val density = LocalDensity.current
     val minimumCellWidth = 86.dp * density.fontScale.coerceAtLeast(1f)
+    val gridPadding = 8.dp
+    val gridSpacing = 6.dp
+    val tileHorizontalPadding = 4.dp
     val tileVerticalPadding = 4.dp
     val shape = RoundedCornerShape(9.dp)
     val colors = MaterialTheme.colorScheme
     val textMeasurer = rememberTextMeasurer()
     val keyStyle = LocalTextStyle.current.merge(DockKeyLabelStyle)
-    val minimumCellHeight = remember(textMeasurer, density, keyStyle) {
-        with(density) {
-            val keyLine = textMeasurer.measure("Ag", style = keyStyle, maxLines = 1).size.height
-            val detailLine = textMeasurer.measure("Ag", style = SettingsType.detail, maxLines = 1).size.height
-            val keyHeight = maxOf(19.dp.roundToPx(), keyLine)
-            maxOf(58.dp, (keyHeight + detailLine).toDp() + tileVerticalPadding * 2)
-        }
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minimumCellWidth), state = state,
-        modifier = modifier.fillMaxWidth().onGloballyPositioned { onPositioned(it.boundsInRoot()) }
-            .semantics { contentDescription = "Available toolbar buttons" },
-        contentPadding = PaddingValues(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+    BoxWithConstraints(
+        modifier.fillMaxWidth().onGloballyPositioned { onPositioned(it.boundsInRoot()) },
     ) {
-        items(available, key = { it.id }) { item ->
-            DisposableEffect(item.id) { onDispose { onButtonDisposed(item.id) } }
-            Column(
-                Modifier.heightIn(min = minimumCellHeight).onGloballyPositioned { onButtonPositioned(item.id, it.boundsInRoot()) }
-                    .clip(shape).border(1.dp, colors.outline, shape)
-                    .graphicsLayer { alpha = if (dragged == item.id) .3f else 1f }
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = replacing?.let { "Replace ${it.label} with ${item.label}" } ?: "Add ${item.label}",
-                    ) { onChoose(item.id) }
-                    .semantics { contentDescription = "Available button: ${item.label}" }
-                    .padding(horizontal = 2.dp, vertical = tileVerticalPadding),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+        val columns = with(density) {
+            val availableWidthPx = (maxWidth - gridPadding * 2).coerceAtLeast(0.dp).roundToPx()
+            val spacingPx = gridSpacing.roundToPx()
+            val minCellPx = minimumCellWidth.roundToPx().coerceAtLeast(1)
+            maxOf(1, (availableWidthPx + spacingPx) / (minCellPx + spacingPx))
+        }
+        val labelWidthPx = with(density) {
+            val availableWidthPx = (maxWidth - gridPadding * 2).coerceAtLeast(0.dp).roundToPx()
+            val spacingPx = gridSpacing.roundToPx()
+            val cellWidthPx = (availableWidthPx - spacingPx * (columns - 1)) / columns
+            (cellWidthPx - (tileHorizontalPadding * 2).roundToPx()).coerceAtLeast(1)
+        }
+        val cellHeight = remember(available, labelWidthPx, textMeasurer, density, keyStyle) {
+            with(density) {
+                val keyLine = textMeasurer.measure("Ag", style = keyStyle, maxLines = 1).size.height
+                val detailLine = textMeasurer.measure("Ag", style = SettingsType.detail, maxLines = 1).size.height
+                val keyHeight = maxOf(19.dp.roundToPx(), keyLine)
+                val gapPx = 2.dp.roundToPx()
+                val baseHeight = maxOf(
+                    58.dp.roundToPx(),
+                    keyHeight + gapPx + detailLine + (tileVerticalPadding * 2).roundToPx(),
+                )
+                val tallest = available.maxOfOrNull { item ->
+                    val hasFace = item is ToolbarKey
+                    val hasLabel = item.showsIcon || item.keyCap != item.label || item !is ToolbarKey
+                    val faceHeight = if (!hasFace) 0 else if (item.showsIcon) 19.dp.roundToPx() else keyLine
+                    val labelHeight = if (!hasLabel) 0 else textMeasurer.measure(
+                        item.label,
+                        style = SettingsType.detail,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        constraints = Constraints(maxWidth = labelWidthPx),
+                    ).size.height
+                    val gap = if (hasFace && hasLabel) gapPx else 0
+                    faceHeight + gap + labelHeight + (tileVerticalPadding * 2).roundToPx()
+                } ?: 0
+                maxOf(baseHeight, tallest).toDp()
+            }
+        }
+        if (available.isEmpty()) {
+            Box(
+                Modifier.fillMaxSize().semantics { contentDescription = "Available toolbar buttons" }.padding(24.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                val needsLabel = item.showsIcon || item.keyCap != item.label
-                if (item is ToolbarKey) ToolbarButtonFace(item, if (item.showsIcon) colors.onSurfaceVariant else colors.onSurface)
-                if (needsLabel || item !is ToolbarKey) {
-                    Text(item.label, style = SettingsType.detail, color = colors.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "No more ${paletteLabel.lowercase()} to add",
+                    style = SettingsType.detail,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = state,
+                modifier = Modifier.fillMaxSize().semantics { contentDescription = "Available toolbar buttons" },
+                contentPadding = PaddingValues(gridPadding),
+                horizontalArrangement = Arrangement.spacedBy(gridSpacing),
+                verticalArrangement = Arrangement.spacedBy(gridSpacing),
+            ) {
+                items(available, key = { it.id }) { item ->
+                    DisposableEffect(item.id) { onDispose { onButtonDisposed(item.id) } }
+                    Column(
+                        Modifier.heightIn(min = cellHeight).onGloballyPositioned { onButtonPositioned(item.id, it.boundsInRoot()) }
+                            .clip(shape).border(1.dp, colors.outline, shape)
+                            .graphicsLayer { alpha = if (dragged == item.id) .3f else 1f }
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = replacing?.let { "Replace ${it.label} with ${item.label}" } ?: "Add ${item.label}",
+                            ) { onChoose(item.id) }
+                            .semantics { contentDescription = "Available button: ${item.label}" }
+                            .padding(horizontal = tileHorizontalPadding, vertical = tileVerticalPadding),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    ) {
+                        val needsLabel = item.showsIcon || item.keyCap != item.label
+                        if (item is ToolbarKey) ToolbarButtonFace(item, if (item.showsIcon) colors.onSurfaceVariant else colors.onSurface)
+                        if (needsLabel || item !is ToolbarKey) {
+                            Text(
+                                item.label,
+                                Modifier.fillMaxWidth(),
+                                style = SettingsType.detail,
+                                color = colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }

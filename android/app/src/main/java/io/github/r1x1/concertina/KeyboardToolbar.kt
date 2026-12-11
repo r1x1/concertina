@@ -41,6 +41,23 @@ internal sealed interface ToolbarButton {
     }
 }
 
+internal enum class ToolbarPalette(val label: String) {
+    KEYS("Keys"),
+    FUNCTIONS("Functions"),
+    SHORTCUTS("Ctrl shortcuts"),
+    MACROS("Macros");
+
+    fun includes(button: ToolbarButton): Boolean = when (button) {
+        is ToolbarKey -> when {
+            button.isFunction -> this == FUNCTIONS
+            button.controlLetter.isNotEmpty() -> this == SHORTCUTS
+            else -> this == KEYS
+        }
+        is ToolbarButton.Shortcut -> this == SHORTCUTS
+        is ToolbarButton.Macro -> this == MACROS
+    }
+}
+
 /** Stable preference IDs; terminal input behavior remains owned by KeyboardBar. */
 internal enum class ToolbarKey(
     override val id: String,
@@ -50,15 +67,19 @@ internal enum class ToolbarKey(
     val controlLetter: String = "",
     override val keyCap: String = label,
     val preferTextCap: Boolean = false,
+    val isFunction: Boolean = false,
 ) : ToolbarButton {
     ESCAPE("escape", "Escape", ChromeIcon.ESCAPE, "esc", keyCap = "Esc", preferTextCap = true),
     CONTROL("control", "Ctrl", ChromeIcon.CONTROL, keyCap = "Ctrl", preferTextCap = true),
     ALT("alt", "Alt", ChromeIcon.ALT, keyCap = "Alt", preferTextCap = true),
     SHIFT("shift", "Shift", ChromeIcon.SHIFT),
     TAB("tab", "Tab", ChromeIcon.TAB_KEY, "tab"),
-    ARROWS("arrows", "Arrows / joystick", ChromeIcon.ARROWS),
+    ARROWS("arrows", "Arrows", ChromeIcon.ARROWS),
     ENTER("enter", "Enter", ChromeIcon.ENTER, "enter"),
-    PASTE("paste", "Paste", ChromeIcon.PASTE),
+    PASTE("paste", "Paste", ChromeIcon.PASTE, isFunction = true),
+    ATTACH_FILE("attach-file", "Attach file", ChromeIcon.FILE, isFunction = true),
+    ATTACH_IMAGE("attach-image", "Attach image", ChromeIcon.IMAGE, isFunction = true),
+    COPY_VIEWPORT("copy-viewport", "Copy viewport", ChromeIcon.COPY, isFunction = true),
     BACKSPACE("backspace", "Backspace", ChromeIcon.BACKSPACE, "backspace"),
     DELETE("delete", "Delete", null, "delete", keyCap = "Del"),
     HOME("home", "Home", null, "home", keyCap = "Home"),

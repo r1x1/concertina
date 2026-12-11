@@ -126,6 +126,7 @@ internal class ReorderDrag(val list: LazyListState) {
     ids: List<String>,
     drag: ReorderDrag,
     handleOnly: Boolean = false,
+    onHandleTap: ((String) -> Unit)? = null,
     onDrop: (String, String?) -> Unit,
 ): Modifier {
     val density = LocalDensity.current
@@ -133,6 +134,7 @@ internal class ReorderDrag(val list: LazyListState) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptics = LocalHapticFeedback.current
     val drop by rememberUpdatedState(onDrop)
+    val tap by rememberUpdatedState(onHandleTap)
     val edgeSize = with(density) { 48.dp.toPx() }
     val maxScrollPerSecond = with(density) { 960.dp.toPx() }
     val edgeDirection by remember(drag, edgeSize) {
@@ -188,7 +190,8 @@ internal class ReorderDrag(val list: LazyListState) {
                         pending = 0f
                     }
                     if (!change.pressed) {
-                        drag.finish(drop)
+                        if (onHandle && !pickedUp) drag.id?.let { tap?.invoke(it) }
+                        else drag.finish(drop)
                         break
                     }
                 }

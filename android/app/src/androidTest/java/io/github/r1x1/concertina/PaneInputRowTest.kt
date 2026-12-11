@@ -1,6 +1,9 @@
 package io.github.r1x1.concertina
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -130,6 +133,64 @@ class PaneInputRowTest {
             assertEquals(keyboard.right, buttons.last().right)
             assertEquals(escape.top, bounds("More terminal keys").top)
             assertEquals(escape.top, keyboard.top)
+        } finally {
+            ui.runOnIdle { store.clear() }
+            application.deleteSharedPreferences(preferences)
+        }
+    }
+
+    @Test fun toolbarFunctionButtonsDispatchActionsAndRespectControlState() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = "pane-input-functions-${System.nanoTime()}"
+        val store = ViewModelStore()
+        lateinit var model: RexModel
+        ui.runOnIdle {
+            model = RexModel(application, preferences)
+            store.put("model", model)
+            model.changeToolbar(listOf(
+                ToolbarRow("fn", listOf(
+                    ToolbarKey.PASTE.id,
+                    ToolbarKey.ATTACH_FILE.id,
+                    ToolbarKey.ATTACH_IMAGE.id,
+                    ToolbarKey.COPY_VIEWPORT.id,
+                )),
+            ))
+        }
+        val calls = mutableListOf<String>()
+        var controlled by mutableStateOf(false)
+        try {
+            ui.setContent {
+                ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+                    PaneInputRow(
+                        model = model,
+                        client = model.activeClient,
+                        state = AppState(),
+                        controlled = controlled,
+                        ready = true,
+                        keyboard = false,
+                        onKeyboard = {},
+                        paste = { calls.add("paste"); true },
+                        onAttachFile = { calls.add("attach file") },
+                        onAttachImage = { calls.add("attach image") },
+                        onCopyViewport = { calls.add("copy viewport") },
+                        onKeyboardSettings = {},
+                    )
+                }
+            }
+            ui.onNodeWithContentDescription("Paste").assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Attach file").assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Attach image").assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Copy viewport").assertIsEnabled().performClick()
+            ui.runOnIdle {
+                assertEquals(listOf("copy viewport"), calls)
+                controlled = true
+            }
+            ui.onNodeWithContentDescription("Paste").assertIsEnabled().performClick()
+            ui.onNodeWithContentDescription("Attach file").assertIsEnabled().performClick()
+            ui.onNodeWithContentDescription("Attach image").assertIsEnabled().performClick()
+            ui.runOnIdle {
+                assertEquals(listOf("copy viewport", "paste", "attach file", "attach image"), calls)
+            }
         } finally {
             ui.runOnIdle { store.clear() }
             application.deleteSharedPreferences(preferences)

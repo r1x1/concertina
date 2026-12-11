@@ -80,6 +80,9 @@ private val FnSections = listOf(
     keyboard: Boolean,
     onKeyboard: () -> Unit,
     paste: () -> Boolean,
+    onAttachFile: () -> Unit = {},
+    onAttachImage: () -> Unit = {},
+    onCopyViewport: () -> Unit = {},
     onKeyboardSettings: (KeyboardSettingsDestination) -> Unit,
 ) {
     val target = client.keyTarget()
@@ -114,8 +117,9 @@ private val FnSections = listOf(
                             key(id) {
                                 Row(Modifier.toolbarRow()) {
                                     ShortcutKeyRail(
-                                        buttons, model, client, target, controlled, visualControlled, visualReady,
-                                        keyboard, action, paste, Modifier.weight(1f).fillMaxHeight(),
+                                        buttons, model, client, target, controlled, ready, visualControlled, visualReady,
+                                        keyboard, action, paste, onAttachFile, onAttachImage, onCopyViewport,
+                                        Modifier.weight(1f).fillMaxHeight(),
                                     )
                                 }
                             }
@@ -132,8 +136,9 @@ private val FnSections = listOf(
                     if (lastRow != null) {
                         key(lastRow.first) {
                             ShortcutKeyRail(
-                                lastRow.second, model, client, target, controlled, visualControlled, visualReady,
-                                keyboard, action, paste, Modifier.weight(1f).fillMaxHeight(),
+                                lastRow.second, model, client, target, controlled, ready, visualControlled, visualReady,
+                                keyboard, action, paste, onAttachFile, onAttachImage, onCopyViewport,
+                                Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
                     } else {
@@ -171,11 +176,15 @@ private val FnSections = listOf(
     client: RexConnection,
     target: String,
     controlled: Boolean,
+    ready: Boolean,
     visualControlled: Boolean,
     visualReady: Boolean,
     keyboard: Boolean,
     enterAction: ToolbarEnterAction,
     paste: () -> Boolean,
+    onAttachFile: () -> Unit,
+    onAttachImage: () -> Unit,
+    onCopyViewport: () -> Unit,
     modifier: Modifier,
 ) {
     val fontScale = LocalDensity.current.fontScale
@@ -250,6 +259,33 @@ private val FnSections = listOf(
                             icon = item.icon,
                             readable = visualControlled,
                             onClick = { paste() },
+                        )
+                        ToolbarKey.ATTACH_FILE -> DockKey(
+                            label = item.keyCap,
+                            enabled = controlled,
+                            description = item.label,
+                            modifier = itemModifier,
+                            icon = item.icon,
+                            readable = visualControlled,
+                            onClick = onAttachFile,
+                        )
+                        ToolbarKey.ATTACH_IMAGE -> DockKey(
+                            label = item.keyCap,
+                            enabled = controlled,
+                            description = item.label,
+                            modifier = itemModifier,
+                            icon = item.icon,
+                            readable = visualControlled,
+                            onClick = onAttachImage,
+                        )
+                        ToolbarKey.COPY_VIEWPORT -> DockKey(
+                            label = item.keyCap,
+                            enabled = ready || client.hasScreen,
+                            description = item.label,
+                            modifier = itemModifier,
+                            icon = item.icon,
+                            readable = visualReady || client.hasScreen,
+                            onClick = onCopyViewport,
                         )
                         ToolbarKey.ENTER -> DockKey(
                             label = enterAction.label,

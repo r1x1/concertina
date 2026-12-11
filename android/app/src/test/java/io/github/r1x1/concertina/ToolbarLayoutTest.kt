@@ -101,4 +101,27 @@ class ToolbarLayoutTest {
         assertTrue(ToolbarRailLayout.plan(buttons, availableWidthDp = 220f).scrollable)
     }
 
+    @Test fun functionsCategorySeparatesPaneFunctionsFromKeysAndArrowsHasConciseLabel() {
+        val shortcut = ToolbarButton.Shortcut(ControlShortcut("Switch pane", "w + w"))
+        val macro = ToolbarButton.Macro(FnMacro("status", "Status", "git status<Enter>"))
+        val catalog = ToolbarLayout.catalog(listOf(shortcut.shortcut), listOf(macro.macro)).values
+
+        assertEquals("Arrows", ToolbarKey.ARROWS.label)
+        assertEquals(
+            listOf(ToolbarKey.PASTE, ToolbarKey.ATTACH_FILE, ToolbarKey.ATTACH_IMAGE, ToolbarKey.COPY_VIEWPORT),
+            catalog.filter(ToolbarPalette.FUNCTIONS::includes),
+        )
+        assertTrue(ToolbarKey.ARROWS in catalog.filter(ToolbarPalette.KEYS::includes))
+        assertTrue(listOf(ToolbarKey.PASTE, ToolbarKey.ATTACH_FILE, ToolbarKey.ATTACH_IMAGE, ToolbarKey.COPY_VIEWPORT)
+            .none(ToolbarPalette.KEYS::includes))
+        assertTrue(ToolbarPalette.SHORTCUTS.includes(ToolbarKey.CTRL_C))
+        assertTrue(ToolbarPalette.SHORTCUTS.includes(shortcut))
+        assertTrue(ToolbarPalette.MACROS.includes(macro))
+
+        val functionRow = ToolbarRow("fn", listOf(
+            ToolbarKey.PASTE.id, ToolbarKey.ATTACH_FILE.id, ToolbarKey.ATTACH_IMAGE.id, ToolbarKey.COPY_VIEWPORT.id,
+        ))
+        assertEquals(listOf(functionRow), ToolbarLayout.decode(ToolbarLayout.encode(listOf(functionRow))))
+    }
+
 }
