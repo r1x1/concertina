@@ -624,12 +624,9 @@ internal data class WorkspaceStrip(val top: Int, val height: Int, val panes: Lis
     Box {
         ChromeButton(ChromeIcon.MORE, "Pane actions for $title", enabled = ready) { onExpandedChange(true) }
         RaisedDropdownMenu(expanded, { onExpandedChange(false) }) {
-            for (split in PaneSplit.entries) MenuAction(
-                split.label,
-                if (split == PaneSplit.RIGHT) ChromeIcon.SPLIT_RIGHT else ChromeIcon.SPLIT_BELOW,
-            ) {
+            MenuAction("New pane", ChromeIcon.ADD) {
                 onExpandedChange(false)
-                client.createPane(split, id)
+                client.createPane(id)
             }
             MenuAction("Rename pane", ChromeIcon.EDIT) {
                 onExpandedChange(false)

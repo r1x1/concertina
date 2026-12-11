@@ -53,6 +53,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     private val preferences=application.getSharedPreferences(preferenceName,0)
     internal val workspaceOutline = SavedWorkspaceOutline(preferences)
+    internal var newPaneDirection by mutableStateOf(PaneSplit.preferred(preferences))
+        private set
+    internal fun changeNewPaneDirection(direction: PaneSplit) {
+        newPaneDirection = direction
+        preferences.edit { putString(PaneSplit.PREFERENCE, direction.name) }
+    }
     private var serverSwitchSerial=0L
     internal var pendingImageTarget: ImageTarget?=null
     internal val images=ImageUploads(application,viewModelScope)

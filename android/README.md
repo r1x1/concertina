@@ -19,7 +19,8 @@ Run `task review:ui` to view the [portrait UI review](http://localhost:8090/) wi
   can keep several servers connected at once. [Connection setup](../docs/connections.md)
 - Tap the four-window button to browse sessions across connected servers. Scroll down through tabs and swipe across a tab’s row to see its panes. Search in place by session, tab, pane, program or directory.
 - Tap a thumbnail to open its terminal. Swipe horizontally in the terminal to switch between visible panes in that tab. The four-window button and Android Back return to the browser.
-- Use a tab or pane’s menu to rename, reorder or close it. Pane menus also offer splitting and the available float, minimize and dock actions. Supported servers offer Undo after closing a pane or tab.
+- Tap **+** in the terminal header or choose **New pane** from a pane’s menu. New panes open to the right by default. Choose **Below** in **Preferences → Display → New pane direction** to change their placement.
+- Use a tab or pane’s menu to rename, reorder or close it. Pane menus also offer the available float, minimize and dock actions. Supported servers offer Undo after closing a pane or tab.
 - Opening a live pane requests control and the phone’s grid size. The terminal menu offers Take control and Release control. Browsing thumbnails uses read-only snapshots.
 - The terminal streams snapshot plus incremental VT, with real Ghostty
   scrollback, copy selection, OSC 8/printed links, Nerd Fonts and mouse-aware

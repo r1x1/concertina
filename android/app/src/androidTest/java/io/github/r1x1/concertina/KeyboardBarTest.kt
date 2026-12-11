@@ -22,6 +22,29 @@ import org.junit.Test
 class KeyboardBarTest {
     @get:Rule val ui = createComposeRule()
 
+    @Test fun newPaneIsAvailableFromTheFirstPaneAndSitsBeforeTheSwitcher() {
+        val shell = PaneSibling("shell", "Shell", ProgramIdentity.Terminal)
+        val editor = PaneSibling("editor", "Editor", ProgramIdentity.Terminal)
+        val panes = mutableStateOf(listOf(shell))
+        val ready = mutableStateOf(true)
+        ui.setContent {
+            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                PaneStatusBar(
+                    title = shell.title, program = shell.program, status = null,
+                    phase = if (ready.value) "connected" else "reconnecting", networkAvailable = true,
+                    ready = ready.value, controlled = false, siblings = panes.value, selectedId = shell.id,
+                    onBrowser = {}, onNewPane = { panes.value = panes.value + editor }, onMenu = {},
+                )
+            }
+        }
+        val add = ui.onNodeWithContentDescription("New pane")
+        add.assertIsDisplayed().assertIsEnabled().performClick()
+        val switcher = ui.onNodeWithContentDescription("Pane 1 of 2, switch pane").assertIsDisplayed()
+        assertTrue(add.getUnclippedBoundsInRoot().right <= switcher.getUnclippedBoundsInRoot().left)
+        ui.runOnIdle { ready.value = false }
+        add.assertIsNotEnabled()
+    }
+
     @Test fun statusBarLivesAtTopAndShortcutsRemainAvailableWithKeyboardClosed() {
         val store = ViewModelStore()
         val application = ApplicationProvider.getApplicationContext<Application>()
@@ -55,6 +78,7 @@ class KeyboardBarTest {
                             siblings = siblings,
                             selectedId = "p1",
                             onBrowser = { browserOpens++ },
+                            onNewPane = {},
                             onSelectPane = { switchedPane = it },
                             onMenu = { menuOpens++ },
                         )

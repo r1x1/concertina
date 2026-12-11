@@ -79,6 +79,10 @@ internal enum class PreferencesPage(val title: String) {
                 onChange=model::changeImmersiveStatusBar)
             SettingsDivider(indented=false)
             SettingsNavigationRow("Keep screen awake",model.keepScreenAwake.label) {awakeDialog=true}
+            SettingsDivider(indented = false)
+            SettingsChoiceRow("New pane direction") {
+                PreferenceSegments(PaneSplit.entries, model.newPaneDirection, PaneSplit::label, model::changeNewPaneDirection)
+            }
         }
     }
     if(awakeDialog) AlertDialog(onDismissRequest={awakeDialog=false},title={Text("Keep screen awake",style=SettingsType.title)},text={

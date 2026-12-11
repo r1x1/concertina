@@ -175,6 +175,7 @@ internal fun resolvePaneStatusModel(
     siblings: List<PaneSibling> = emptyList(),
     selectedId: String = "",
     onBrowser: () -> Unit,
+    onNewPane: () -> Unit,
     onSelectPane: (String) -> Unit = {},
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
@@ -291,6 +292,12 @@ internal fun resolvePaneStatusModel(
                     }
                 }
             }
+            StatusBarIconButton(
+                icon = ChromeIcon.ADD,
+                description = "New pane",
+                enabled = ready && selectedIndex >= 0,
+                onClick = onNewPane,
+            )
             if (siblings.size > 1 && selectedIndex >= 0) {
                 PaneSiblingPill(
                     siblings = siblings,

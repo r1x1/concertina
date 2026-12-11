@@ -121,6 +121,21 @@ class SettingsScreensTest {
         }
     }
 
+    @Test fun newPanesDefaultToRightAndRememberBelow() {
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+            PreferencesForTest(model, page = PreferencesPage.DISPLAY)
+        } }
+        ui.onNodeWithText("Right").performScrollTo().assertIsSelected()
+        ui.onNodeWithText("Below").performClick().assertIsSelected()
+        ui.runOnIdle {
+            val restored = RexModel(app, preferences)
+            store.put("restored", restored)
+            Assert.assertEquals(PaneSplit.BELOW, restored.newPaneDirection)
+        }
+        ui.onNodeWithText("Right").performClick().assertIsSelected()
+        ui.runOnIdle { Assert.assertEquals(PaneSplit.RIGHT, model.newPaneDirection) }
+    }
+
     @Test fun displayKeepsThreeScreenAwakeModes() {
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
             PreferencesForTest(model,page=PreferencesPage.DISPLAY)

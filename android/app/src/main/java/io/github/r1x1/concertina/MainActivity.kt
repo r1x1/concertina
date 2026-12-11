@@ -344,6 +344,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                             sessionLabel = sessionLabel,
                             siblings = siblingItems,
                             selectedId = selected,
+                            onNewPane = { client.createPane(selected) },
                             onBrowser = ::showBrowser,
                             onSelectPane = ::openPane,
                             onMenu = { go(Page.ACTIONS) },
