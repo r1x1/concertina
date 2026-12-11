@@ -185,8 +185,8 @@ internal class RexConnection(application: Application, private val scope: Corout
         val current = state.value
         // Recheck the foreground program before sending a key from the rendered toolbar.
         val expected = ToolbarEnterAction.resolve(
-            !controlModifier && !altModifier && !shiftModifier && preferences.getBoolean(SEPARATE_SEND_AND_NEWLINE, false),
-            preferences.getBoolean(KEYBOARD_ENTER_SUBMITS, false),
+            !controlModifier && !altModifier && !shiftModifier && preferences.getBoolean(SEPARATE_SEND_AND_NEWLINE, DEFAULT_SEPARATE_SEND_AND_NEWLINE),
+            preferences.getBoolean(KEYBOARD_ENTER_SUBMITS, DEFAULT_KEYBOARD_ENTER_SUBMITS),
             current.programs[current.selectedBlock],
         )
         if (action != expected) return

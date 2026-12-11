@@ -88,6 +88,7 @@ class WorkspaceBrowserTest {
                         query=query,onQuery={query=it},onPane={opened=it},
                         onOpenCatalog={catalogPane=it;canOpenCatalog},onSelectSession={switched=it;true},
                         onServers={},onPreferences={},onForwards={},onNewSession={creationServer=it},onClose={closed=it},
+                        view=WorkspaceView.OVERVIEW,
                         sources=catalog,targets=sessions,activeServer=mac,onEditServer=onEditServer)
                 } }
             }
@@ -231,6 +232,7 @@ class WorkspaceBrowserTest {
     }
 
     @Test fun workspaceSlidesInFromTheLeftAndTheTerminalStaysInPlace() {
+        ui.runOnUiThread { model.changeWorkspaceView(WorkspaceView.OVERVIEW) }
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Search workspace").fetchSemanticsNodes().isNotEmpty() }
@@ -252,6 +254,7 @@ class WorkspaceBrowserTest {
     }
 
     @Test fun offlinePreviewBackPreservesSearchAndAnExplicitWorkspaceVisitCanBeReversed() {
+        ui.runOnUiThread { model.changeWorkspaceView(WorkspaceView.OVERVIEW) }
         lateinit var host: android.view.View
         var rootBacks = 0
         ui.setContent {
@@ -312,15 +315,19 @@ class WorkspaceBrowserTest {
         ui.onNodeWithText("Settings").performClick()
         ui.onNodeWithText("Display").performClick()
         ui.onNodeWithText("Workspace view").performClick()
-        ui.onNode(hasText("Overview") and isSelected()).assertIsDisplayed()
+        ui.onNode(hasText("Sidebar") and isSelected()).assertIsDisplayed()
         ui.onNodeWithText("Focus").assertIsDisplayed()
+        ui.onNodeWithText("Overview").performClick()
+        ui.onNodeWithText("Workspace view").performClick()
+        ui.onNode(hasText("Overview") and isSelected()).assertIsDisplayed()
         ui.onNodeWithText("Sidebar").performClick()
         ui.runOnIdle {
             assertEquals(WorkspaceView.SIDEBAR, model.workspaceView)
+            assertEquals("SIDEBAR", app.getSharedPreferences(preferences, 0).getString("workspace_view", null))
             val restored = RexModel(app, preferences)
             store.put("restored", restored)
             assertEquals(WorkspaceView.SIDEBAR, restored.workspaceView)
-            assertEquals(WorkspaceView.OVERVIEW, WorkspaceView.restore("unknown"))
+            assertEquals(WorkspaceView.SIDEBAR, WorkspaceView.restore("unknown"))
         }
         ui.onNodeWithContentDescription("Back to settings").performClick()
         ui.onNodeWithContentDescription("Close settings").performClick()
@@ -343,6 +350,7 @@ class WorkspaceBrowserTest {
     }
 
     @Test fun headerReturnClosesTheWorkspaceKeyboardAndKeepsTheSearch() {
+        ui.runOnUiThread { model.changeWorkspaceView(WorkspaceView.OVERVIEW) }
         lateinit var host: android.view.View
         ui.setContent {
             host = LocalView.current
@@ -393,6 +401,7 @@ class WorkspaceBrowserTest {
     }
 
     @Test fun twoFingerSwipeOpensTheSidebarAndTheButtonStillOpensOverview() {
+        ui.runOnUiThread { model.changeWorkspaceView(WorkspaceView.OVERVIEW) }
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
         val selected = hasText("Terminal") and isSelected()

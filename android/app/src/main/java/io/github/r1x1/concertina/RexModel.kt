@@ -17,11 +17,14 @@ import kotlinx.coroutines.delay
 
 internal val TerminalFontSizes=8f..20f
 internal const val TerminalFontSizeStep=1f
+private const val DefaultTerminalFontSize=11f
 private const val PORTRAIT_FONT_SIZE="font_size_portrait_sp"
 internal const val HIDE_KEYBOARD_AFTER_SENDING = "keyboard_hide_after_sending"
 private const val TERMINAL_VOICE_TYPING = "terminal_voice_typing"
 internal const val KEYBOARD_ENTER_SUBMITS = "keyboard_enter_submits"
+internal const val DEFAULT_KEYBOARD_ENTER_SUBMITS = true
 internal const val SEPARATE_SEND_AND_NEWLINE = "keyboard_separate_send_and_newline"
+internal const val DEFAULT_SEPARATE_SEND_AND_NEWLINE = true
 
 class RexModel @JvmOverloads constructor(application: Application, preferenceName: String="rex") : AndroidViewModel(application) {
     internal var openFocusedPane by mutableStateOf(false)
@@ -135,11 +138,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     private fun storedFontSize(key: String): Float? {
         if(!preferences.contains(key)) return null
-        return runCatching {preferences.getFloat(key,10f)}.getOrElse {preferences.getInt(key,10).toFloat()}
+        return runCatching {preferences.getFloat(key,DefaultTerminalFontSize)}
+            .getOrElse {preferences.getInt(key,DefaultTerminalFontSize.toInt()).toFloat()}
     }
     internal var fontSize by mutableFloatStateOf(((storedFontSize(PORTRAIT_FONT_SIZE)
         ?: storedFontSize("font_size_narrow_sp") ?: storedFontSize("font_size_narrow")
-        ?: storedFontSize("font_size") ?: 10f).takeIf {it.isFinite()} ?: 10f).coerceIn(TerminalFontSizes))
+        ?: storedFontSize("font_size"))?.takeIf {it.isFinite()} ?: DefaultTerminalFontSize).coerceIn(TerminalFontSizes))
         private set
     init {
         val stored=storedFontSize(PORTRAIT_FONT_SIZE)
@@ -194,10 +198,10 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         terminalVoiceTyping = value
         preferences.edit { putBoolean(TERMINAL_VOICE_TYPING, value) }
     }
-    internal var enterSubmits by mutableStateOf(preferences.getBoolean(KEYBOARD_ENTER_SUBMITS,false))
+    internal var enterSubmits by mutableStateOf(preferences.getBoolean(KEYBOARD_ENTER_SUBMITS, DEFAULT_KEYBOARD_ENTER_SUBMITS))
         private set
     internal fun changeEnterSubmits(value: Boolean) {enterSubmits=value;preferences.edit {putBoolean(KEYBOARD_ENTER_SUBMITS,value)}}
-    internal var separateSendAndNewline by mutableStateOf(preferences.getBoolean(SEPARATE_SEND_AND_NEWLINE, false))
+    internal var separateSendAndNewline by mutableStateOf(preferences.getBoolean(SEPARATE_SEND_AND_NEWLINE, DEFAULT_SEPARATE_SEND_AND_NEWLINE))
         private set
     internal fun changeSeparateSendAndNewline(value: Boolean) {
         separateSendAndNewline = value

@@ -21,7 +21,7 @@ internal enum class WorkspaceView(val label: String, val detail: String) {
     FOCUS("Focus", "Browse one session at a time with larger pane previews.");
 
     companion object {
-        fun restore(saved: String?) = entries.firstOrNull { it.name == saved } ?: OVERVIEW
+        fun restore(saved: String?) = entries.firstOrNull { it.name == saved } ?: SIDEBAR
     }
 }
 

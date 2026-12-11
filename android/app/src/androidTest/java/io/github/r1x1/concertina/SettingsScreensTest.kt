@@ -190,13 +190,23 @@ class SettingsScreensTest {
             PreferencesForTest(model,page=PreferencesPage.KEYBOARD)
         }}
         val joystick=ui.onNode(hasText("Arrow joystick") and isToggleable())
-        joystick.assertIsOn().performClick().assertIsOff()
-        ui.onNode(hasText("Android Enter sends") and isToggleable()).assertIsOff().performClick().assertIsOn()
+        joystick.performScrollTo().assertIsOn().performClick().assertIsOff()
+        ui.onNode(hasText("Android Enter sends") and isToggleable())
+            .performScrollTo().assertIsOn().performClick().assertIsOff()
+        ui.onNode(hasText("Adaptive toolbar Enter") and isToggleable())
+            .performScrollTo().assertIsOn().performClick().assertIsOff()
+        ui.onNode(hasText("Hide keyboard after sending a prompt") and isToggleable()).performScrollTo().assertIsOff()
+        ui.onNodeWithText("Hold").performScrollTo().assertIsSelected()
         ui.onNodeWithText("Double tap").performScrollTo().performClick().assertIsSelected()
         ui.runOnIdle {
             Assert.assertFalse(model.arrowJoystickEnabled)
-            Assert.assertTrue(model.enterSubmits)
+            Assert.assertFalse(model.enterSubmits)
+            Assert.assertFalse(model.separateSendAndNewline)
             Assert.assertEquals(ControlShortcutGesture.DOUBLE_TAP,model.shortcutGesture)
+            val restored = RexModel(app, preferences)
+            store.put("restored", restored)
+            Assert.assertFalse(restored.enterSubmits)
+            Assert.assertFalse(restored.separateSendAndNewline)
         }
         if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.S) {
             ui.onNode(hasText("Use system colors") and isToggleable()).performScrollTo().assertIsOff().performClick().assertIsOn()
@@ -223,7 +233,11 @@ class SettingsScreensTest {
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
             PreferencesForTest(model,page=PreferencesPage.DISPLAY)
         }}
-        ui.onNodeWithText("Keep screen awake").performClick()
+        ui.onNode(hasText("Workspace view") and hasText("Sidebar")).assertIsDisplayed()
+        ui.onNode(hasText("Terminal text size") and hasText("11 sp")).assertIsDisplayed()
+        ui.onNode(hasText("Immersive mode") and isToggleable()).performScrollTo().assertIsOff()
+        ui.onNodeWithText("Keep screen awake").performScrollTo().performClick()
+        ui.onNode(hasText("System default") and isSelected()).assertIsDisplayed()
         ui.onNodeWithText("While a terminal is visible").performClick()
         ui.runOnIdle {Assert.assertEquals(KeepScreenAwake.VISIBLE,model.keepScreenAwake)}
         ui.onNodeWithText("Appearance").assertIsDisplayed()
