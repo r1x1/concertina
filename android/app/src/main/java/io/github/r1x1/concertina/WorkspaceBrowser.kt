@@ -468,7 +468,7 @@ internal fun mergeWorkspaceCatalog(
                 val open = branchOpen(serverKey)
                 item(key = serverKey, contentType = "server") {
                     serverRow(group, open, { setOpen(serverKey, !open) },
-                        Modifier.padding(start = 4.dp, end = 4.dp,
+                        Modifier.padding(start = 4.dp, end = WorkspaceOutlineEndPadding,
                             top = if (groupIndex == 0) 0.dp else 12.dp))
                 }
                 if (!open) continue
@@ -500,7 +500,7 @@ internal fun mergeWorkspaceCatalog(
                                     setOpen(sectionKey, true)
                                 }
                             },
-                            modifier = sessionAppearance.padding(start = 8.dp, end = 8.dp),
+                            modifier = sessionAppearance.padding(start = 8.dp, end = WorkspaceOutlineEndPadding),
                         )
                     }
                     if (!expanded) continue
@@ -572,11 +572,13 @@ internal fun mergeWorkspaceCatalog(
     }
 }
 
+private val WorkspaceOutlineEndPadding = 8.dp
+
 @Composable private fun WorkspaceBranchBody(
     modifier: Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp), content = content)
+    Column(modifier.fillMaxWidth().padding(start = 12.dp, end = WorkspaceOutlineEndPadding), content = content)
 }
 
 @Composable private fun HeaderActionButton(

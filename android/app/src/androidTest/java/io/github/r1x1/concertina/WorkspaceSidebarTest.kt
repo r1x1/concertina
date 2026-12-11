@@ -106,7 +106,9 @@ class WorkspaceSidebarTest {
         assertTrue(label("Development").left < label(firstPane.label).left)
         assertTrue(label(firstPane.label).bottom < label("Build logs").top)
         ui.onNode(hasText(firstPane.label) and isSelected()).assertIsDisplayed()
-        ui.onNodeWithText("Working").assertIsDisplayed()
+        val shortPaneRow = ui.onNode(hasText(secondPane.label) and hasClickAction()).getUnclippedBoundsInRoot()
+        val shortPaneStatus = label("Working")
+        assertEquals((shortPaneRow.right - 4.dp).value, shortPaneStatus.right.value, 1f)
         ui.onNodeWithText("Remote shell").assertIsDisplayed()
         ui.onNodeWithText("· 2").assertDoesNotExist()
         for (description in listOf("Session actions for Work", "Tab actions for Development", "Pane actions for Build logs")) {
@@ -211,9 +213,10 @@ class WorkspaceSidebarTest {
             paneCatalog = PaneCatalogSnapshot(emptyList(), false, false),
         )
         var openedSettings = false
+        var width by mutableStateOf(260.dp)
         ui.setContent {
             ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
-                Surface(Modifier.width(260.dp), color = MaterialTheme.colorScheme.background) {
+                Surface(Modifier.width(width), color = MaterialTheme.colorScheme.background) {
                     WorkspaceBrowser(
                         model, model.activeClient, state, state.windows, session.id, pane.id, session.label,
                         ready = true, query = "", onQuery = {}, onPane = {}, onOpenCatalog = { false },
@@ -240,18 +243,32 @@ class WorkspaceSidebarTest {
         }
         assertEquals(21.sp, layout("Workspace").layoutInput.style.fontSize)
         assertEquals(14.sp, layout("Search workspace").layoutInput.style.fontSize)
-        ui.onNodeWithContentDescription("New pane in ${window.label}").assertIsDisplayed()
+        fun addButtonEnd(description: String) = ui.onNodeWithContentDescription(description)
+            .assertIsDisplayed().getUnclippedBoundsInRoot().right
+        val tabAddEnd = addButtonEnd("New tab in ${session.label}")
+        assertEquals(tabAddEnd, addButtonEnd("New session on ${server.label}"))
+        assertEquals(tabAddEnd, addButtonEnd("New pane in ${window.label}"))
 
-        val paneRow = ui.onNode(hasText(pane.label) and hasClickAction()).getUnclippedBoundsInRoot()
-        val paneTitle = ui.onNodeWithText(pane.label, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val paneTitle = ui.onNodeWithText(pane.label, useUnmergedTree = true)
+        val paneTitleBounds = paneTitle.getUnclippedBoundsInRoot()
         val cwd = ui.onNodeWithText(directory, useUnmergedTree = true).getUnclippedBoundsInRoot()
         val paneStatus = "Working · 42%"
-        val statusBounds = ui.onNodeWithText(paneStatus, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(paneTitle.left, cwd.left)
+        val status = ui.onNodeWithText(paneStatus, useUnmergedTree = true)
+        val statusBounds = status.getUnclippedBoundsInRoot()
+        assertEquals(paneTitleBounds.left, cwd.left)
         assertEquals((cwd.top + cwd.bottom).value, (statusBounds.top + statusBounds.bottom).value, 1f)
         assertTrue(cwd.right < statusBounds.left)
-        assertEquals((paneRow.right - 4.dp).value, statusBounds.right.value, 1f)
         assertFalse(layout(paneStatus).isLineEllipsized(0))
+        for (sidebarWidth in listOf(260.dp, 266.dp)) {
+            ui.runOnIdle { width = sidebarWidth }
+            val titleLayout = layout(pane.label)
+            assertTrue(titleLayout.isLineEllipsized(0))
+            with(titleLayout.layoutInput.density) {
+                val visibleTitleEnd = paneTitle.getUnclippedBoundsInRoot().left.toPx() + titleLayout.getLineRight(0)
+                assertEquals(visibleTitleEnd, status.getUnclippedBoundsInRoot().right.toPx(), 1f)
+            }
+        }
+        ui.runOnIdle { width = 260.dp }
 
         val serverRow = ui.onNode(hasText(server.label) and hasClickAction())
         val serverBounds = serverRow.getUnclippedBoundsInRoot()
