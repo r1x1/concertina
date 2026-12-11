@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -94,7 +95,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             networkAction=action;networkDenied=onDenied;localNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
         } else action()
     }
-    val imageCommit: (android.net.Uri,()->Unit)->Boolean={uri,release->
+    val imageCommit: (Uri,()->Unit)->Boolean={uri,release->
         val target=model.imageTarget()
         if(target==null) model.attachImage(uri,target,release)
         else {withUploadNetwork({model.attachImage(uri,target,release)}) {
@@ -102,10 +103,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             model.images.notice="Allow local network access to attach this file."
         };true}
     }
-    val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {uri->
-        val target=model.pendingImageTarget;model.pendingImageTarget=null
-        if(uri!=null) withUploadNetwork({model.attachImage(uri,target)})
+    fun attachSelection(uris: List<Uri>) {
+        val target = model.pendingImageTarget
+        model.pendingImageTarget = null
+        if (uris.isNotEmpty()) withUploadNetwork({ model.attachFiles(uris, target) })
     }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), ::attachSelection)
     fun chooseImage() {
         val target=model.imageTarget()
         if(target==null) {model.images.notice="Take control of a pane before attaching a file.";return}
@@ -118,10 +121,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         }
     }
     // Rex accepts any file type, so the document picker allows everything.
-    val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {uri->
-        val target=model.pendingImageTarget;model.pendingImageTarget=null
-        if(uri!=null) withUploadNetwork({model.attachImage(uri,target)})
-    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::attachSelection)
     fun chooseFile() {
         val target=model.imageTarget()
         if(target==null) {model.images.notice="Take control of a pane before attaching a file.";return}
@@ -149,7 +149,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     model.images.state?.let { upload ->
         val outcome = upload.phase.takeIf { it == ImagePhase.SUCCESS || it == ImagePhase.FAILED }
-        FloatingNotice(upload.target to outcome, timeout = if (outcome == ImagePhase.FAILED) 12_000L else null,
+        FloatingNotice(upload.target to outcome, timeout = if (outcome == ImagePhase.FAILED && upload.totalFiles == 1) 12_000L else null,
             onDismiss = { if (outcome == ImagePhase.FAILED && model.images.state == upload) model.images.cancel() }) {
             ImageUploadOverlay(upload, model.images::retry, model.images::cancel, retryable = model.images.retryable)
         }
@@ -174,7 +174,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
 @Composable private fun ConcertinaWorkspace(
     model: RexModel, client: RexConnection, pages: MutableState<List<Page>>,
     browserState: SaveableStateHolder, browserQuery: String, onBrowserQuery: (String)->Unit,
-    imageCommit: (android.net.Uri,()->Unit)->Boolean, chooseImage: ()->Unit, chooseFile: ()->Unit,
+    imageCommit: (Uri,()->Unit)->Boolean, chooseImage: ()->Unit, chooseFile: ()->Unit,
     withUploadNetwork: (()->Unit)->Unit,
 ) {
     val state by client.chromeState.collectAsState()

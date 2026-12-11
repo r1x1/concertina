@@ -124,6 +124,62 @@ class NativeImageUploadTest {
         } finally {main {uploads.close();scope.cancel()}}
     }
 
+    @Test fun retryResumesTheBatchAtTheFailedFileInTheOriginalPane() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val target = ImageTarget("fixture", "https://fixture", "s", "b", 1, 1, ProgramKind.CODEX, "Fixture")
+        val first = TestImageProvider.uri
+        val second = first.buildUpon().appendPath("bad").build()
+        val third = first.buildUpon().appendPath("last.png").build()
+        val calls = mutableListOf<Pair<ImageTarget, List<Byte>>>()
+        val uploads = ImageUploads(instrumentation.targetContext, scope, RexUploadBackend { destination, image, _ ->
+            calls.add(destination to image.file.readBytes().toList())
+            if (calls.size == 2) RexUploadResult("failed", "Connection closed") else RexUploadResult("done", "")
+        })
+        try {
+            main { assertTrue(uploads.start(listOf(first, second, third), target)) }
+            await { uploads.state?.phase == ImagePhase.FAILED }
+            main {
+                assertEquals(2, calls.size)
+                assertEquals(2, uploads.state?.fileNumber)
+                assertEquals(3, uploads.state?.totalFiles)
+                assertTrue(uploads.retryable)
+                uploads.retry()
+            }
+            await { uploads.state?.phase == ImagePhase.SUCCESS }
+            main {
+                assertEquals(3, uploads.state?.fileNumber)
+                assertEquals(List(4) { target }, calls.map { it.first })
+                val png = TestImageProvider.png.toList()
+                val file = byteArrayOf(1, 2, 3).toList()
+                assertEquals(listOf(png, file, file, png), calls.map { it.second })
+            }
+        } finally { main { uploads.close(); scope.cancel() } }
+    }
+
+    @Test fun cancelDiscardsTheRemainingFilesAndAllowsAnotherUpload() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val target = ImageTarget("fixture", "https://fixture", "s", "b", 1, 1, ProgramKind.CODEX, "Fixture")
+        val first = TestImageProvider.uri
+        val second = first.buildUpon().appendPath("bad").build()
+        val calls = mutableListOf<String>()
+        val uploads = ImageUploads(instrumentation.targetContext, scope, RexUploadBackend { _, image, _ ->
+            calls.add(image.name)
+            if (calls.size == 1) awaitCancellation()
+            RexUploadResult("done", "")
+        })
+        try {
+            main { assertTrue(uploads.start(listOf(first, second), target)) }
+            await { calls.size == 1 }
+            main {
+                uploads.cancel()
+                assertNull(uploads.state)
+                assertTrue(uploads.start(first, target))
+            }
+            await { uploads.state?.phase == ImagePhase.SUCCESS }
+            main { assertEquals(listOf("image.png", "image.png"), calls) }
+        } finally { main { uploads.close(); scope.cancel() } }
+    }
+
     @Test fun throttledNativeReceiverProducesIntermediateAndroidProgress() {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         val file=File(instrumentation.targetContext.cacheDir,"progress-fixture.png")

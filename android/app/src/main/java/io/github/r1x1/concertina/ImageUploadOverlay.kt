@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
     val scheme = MaterialTheme.colorScheme
     val failed = status.phase == ImagePhase.FAILED
     val success = status.phase == ImagePhase.SUCCESS
+    val multipleFiles = status.totalFiles > 1
     val uploading = status.phase == ImagePhase.UPLOADING && status.progress > 0f
     val fullWidth = LocalNoticeFillsWidth.current
     val width = if (fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp)
@@ -38,7 +39,7 @@ import kotlin.math.roundToInt
         ImagePhase.PREPARING -> "Preparing file"
         ImagePhase.UPLOADING -> "Uploading file"
         ImagePhase.FINISHING -> "Finishing upload"
-        ImagePhase.SUCCESS -> "File uploaded"
+        ImagePhase.SUCCESS -> if (multipleFiles) "${status.totalFiles} files uploaded" else "File uploaded"
         ImagePhase.FAILED -> "Upload failed"
     }
     BoxWithConstraints(
@@ -91,6 +92,10 @@ import kotlin.math.roundToInt
                         if (uploading) UploadPercentage((status.progress.coerceIn(0f, 1f) * 100).roundToInt())
                     }
                     Text(status.target.label, style = SettingsType.detail, color = scheme.onSurfaceVariant)
+                    if (multipleFiles && !success) {
+                        Text("File ${status.fileNumber} of ${status.totalFiles}", style = SettingsType.detail,
+                            color = scheme.onSurfaceVariant)
+                    }
                     if (failed && status.error.isNotBlank()) {
                         Text(
                             status.error, Modifier.padding(top = 4.dp),
@@ -103,10 +108,14 @@ import kotlin.math.roundToInt
             if (hasCancel && wrapAction) UploadCancelButton(onCancel, Modifier.align(Alignment.End).inlineTransferActions(fullWidth))
             if (failed) {
                 FlowRow(Modifier.align(Alignment.End).inlineTransferActions(fullWidth), horizontalArrangement = Arrangement.End) {
+                    val remaining = status.fileNumber < status.totalFiles
+                    val dismissLabel = if (remaining) "Cancel remaining uploads" else "Dismiss"
                     TextButton(
                         onClick = onCancel,
-                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Dismiss upload error" },
-                    ) { Text("Dismiss") }
+                        modifier = Modifier.heightIn(min = 48.dp).semantics {
+                            contentDescription = if (remaining) dismissLabel else "Dismiss upload error"
+                        },
+                    ) { Text(dismissLabel) }
                     if (retryable) {
                         TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
                     }

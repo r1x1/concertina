@@ -36,7 +36,7 @@ See [protocol details](PROTOCOL.md) and [device testing](TESTING.md).
 
 ## File and image uploads
 
-In a pane, use **⋮ → Attach file** to upload a file or **⋮ → Attach image** to pick a photo. You
-can also paste an image from the clipboard or a supported keyboard. Uploads use
-the connected Rex server and require Rex API revision 11 or newer. Rex inserts
-the uploaded path into the pane where you started the upload. [Upload validation](../BUILDING.md#native-upload-checks)
+In a pane, use **⋮ → Attach file** to choose one or more files or **⋮ → Attach image** to choose one or
+more photos. You can also paste an image from the clipboard or a supported keyboard. Uploads use
+the connected Rex server and require Rex API revision 11 or newer. Concertina uploads selected items
+one at a time, and Rex inserts each path into the pane where you started the upload. [Upload validation](../BUILDING.md#native-upload-checks)

@@ -8,12 +8,14 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.*
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class ImageTarget(val server: String,val endpoint: String,val session: String,val block: String,
     val navigation: Long,val serverSwitch: Long,val program: ProgramKind,val label: String)
 internal enum class ImagePhase { PREPARING, UPLOADING, FINISHING, SUCCESS, FAILED }
 internal data class ImageUploadStatus(val target: ImageTarget,val phase: ImagePhase,
-    val progress: Float=0f,val error: String="",val retrySafe: Boolean=true)
+    val progress: Float=0f,val error: String="",val retrySafe: Boolean=true,
+    val fileNumber: Int=1,val totalFiles: Int=1)
 internal data class StagedImage(val file: File,val name: String)
 internal const val MAX_IMAGE_BYTES=100L*1024*1024
 internal val imageMimeTypes=arrayOf("image/png","image/jpeg","image/webp","image/gif")
@@ -46,25 +48,53 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
     private var operation=0L
     private val directory=File(context.cacheDir,"image-uploads")
     private var preparing: File?=null
-    fun start(uri: Uri,target: ImageTarget,onCopied: ()->Unit={}): Boolean {
+    private var files = emptyList<Uri>()
+
+    fun start(uri: Uri,target: ImageTarget,onCopied: ()->Unit={}): Boolean = start(listOf(uri), target, onCopied)
+
+    fun start(uris: List<Uri>,target: ImageTarget,onCopied: ()->Unit={}): Boolean {
+        if (uris.isEmpty()) {onCopied();return false}
         if(state?.phase==ImagePhase.SUCCESS) clear()
         if(state!=null) {onCopied();notice="Finish or cancel the current upload first.";return false}
-        if(uri.scheme!="content") {onCopied();notice="Choose a file from your clipboard or file picker";return false}
-        val released=java.util.concurrent.atomic.AtomicBoolean(false)
-        val release={if(released.compareAndSet(false,true)) onCopied()}
-        val file=File(directory,UUID.randomUUID().toString());preparing=file
-        state=ImageUploadStatus(target,ImagePhase.PREPARING)
-        val id=++operation
-        job=scope.launch {
-            try {
-                staged=withContext(Dispatchers.IO) {stage(uri,file,release)}
-                preparing=null
-                if(id==operation) upload(id)
-            } catch(error: CancellationException) {throw error}
-            catch(error: Exception) {if(id==operation) state=state?.copy(phase=ImagePhase.FAILED,error=error.message ?: "Could not prepare this file")}
-        }
-        job?.invokeOnCompletion {release()}
+        if(uris.any {it.scheme!="content"}) {onCopied();notice="Choose a file from your clipboard or file picker";return false}
+        files = uris.toList()
+        state=ImageUploadStatus(target,ImagePhase.PREPARING,totalFiles=uris.size)
+        launchUpload(onCopied)
         return true
+    }
+
+    private fun launchUpload(onCopied: () -> Unit = {}) {
+        val released = AtomicBoolean(false)
+        val release = { if (released.compareAndSet(false, true)) onCopied() }
+        val id = ++operation
+        val uploadJob = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val current = checkNotNull(state)
+                for (index in (current.fileNumber - 1)..files.lastIndex) {
+                    state = current.copy(phase = ImagePhase.PREPARING, error = "", progress = 0f, fileNumber = index + 1)
+                    if (staged == null) {
+                        val uri = files[index]
+                        val file = File(directory, UUID.randomUUID().toString())
+                        preparing = file
+                        staged = withContext(Dispatchers.IO) { stage(uri, file, release) }
+                        preparing = null
+                    }
+                    if (!upload(id)) return@launch
+                    discardStagedFiles()
+                }
+                state = state?.copy(phase = ImagePhase.SUCCESS, progress = 1f)
+                delay(750)
+                if (id == operation) clear()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (id == operation) state = state?.copy(phase = ImagePhase.FAILED,
+                    error = error.message ?: if (staged == null) "Could not prepare this file" else "Upload failed")
+            }
+        }
+        job = uploadJob
+        uploadJob.invokeOnCompletion { release() }
+        uploadJob.start()
     }
     private suspend fun stage(uri: Uri,file: File,onCopied: ()->Unit): StagedImage {
         try {
@@ -86,33 +116,26 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
         } catch(error: Throwable) {file.delete();throw error}
         finally {onCopied()}
     }
-    private suspend fun upload(id: Long) {
-        val current=state ?: return
+    private suspend fun upload(id: Long): Boolean {
+        val current=checkNotNull(state)
         val image=staged ?: error("Choose the file again to retry")
-        state=current.copy(phase=ImagePhase.PREPARING,error="",progress=0f)
         val result=native.upload(current.target,image) {phase,progress->
             if(id==operation) state=state?.copy(phase=when(phase) {"preparing"->ImagePhase.PREPARING;"finishing"->ImagePhase.FINISHING;else->ImagePhase.UPLOADING},progress=progress)
         }
-        if(id!=operation) return
+        if(id!=operation) return false
         when(result.phase) {
-            "done"->{
-                state=state?.copy(phase=ImagePhase.SUCCESS,progress=1f)
-                delay(750)
-                if(id==operation) {job=null;clear()}
-                return
-            }
-            "uncertain"->{state=state?.copy(phase=ImagePhase.FAILED,error=result.error,retrySafe=false);return}
-            "failed"->{state=state?.copy(phase=ImagePhase.FAILED,error=result.error);return}
-            "canceled"->{job=null;clear();return}
-            "unsupported"->{state=state?.copy(phase=ImagePhase.FAILED,error="Update the Rex server to enable file uploads (API revision 11 or newer).");return}
+            "done"->return true
+            "uncertain"->state=state?.copy(phase=ImagePhase.FAILED,error=result.error,retrySafe=false)
+            "failed"->state=state?.copy(phase=ImagePhase.FAILED,error=result.error)
+            "canceled"->clear()
+            "unsupported"->state=state?.copy(phase=ImagePhase.FAILED,error="Update the Rex server to enable file uploads (API revision 11 or newer).")
             else->error("Unexpected upload state")
         }
+        return false
     }
     fun retry() {
         if(state?.phase!=ImagePhase.FAILED || !retryable) return
-        if(staged==null) {notice="This file could not be prepared. Cancel and choose it again.";return}
-        val id=++operation
-        job=scope.launch {try {upload(id)} catch(error: CancellationException) {throw error} catch(error: Exception) {if(id==operation) state=state?.copy(phase=ImagePhase.FAILED,error=error.message ?: "Upload failed")}}
+        launchUpload()
     }
     fun cancel() {
         if(state?.phase==ImagePhase.FINISHING) notice="Upload stopped while finishing. Check the original pane before trying again."
@@ -120,9 +143,14 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
     }
     private fun clear() {
         operation++;job?.cancel();job=null
-        val files=listOfNotNull(preparing,staged?.file).distinct()
-        preparing=null;staged=null;state=null
-        if(files.isNotEmpty()) scope.launch(Dispatchers.IO+NonCancellable) {files.forEach {it.delete()}}
+        files = emptyList()
+        discardStagedFiles()
+        state=null
+    }
+    private fun discardStagedFiles() {
+        val temporaryFiles=listOfNotNull(preparing,staged?.file).distinct()
+        preparing=null;staged=null
+        if(temporaryFiles.isNotEmpty()) scope.launch(Dispatchers.IO+NonCancellable) {temporaryFiles.forEach {it.delete()}}
     }
     fun forget(serverId: String) {if(state?.target?.server==serverId) cancel()}
     fun close()=cancel()
