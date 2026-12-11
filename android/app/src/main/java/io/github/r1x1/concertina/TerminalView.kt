@@ -783,19 +783,19 @@ class TerminalView(context: Context) : View(context) {
         selectionMode=startActionMode(object: ActionMode.Callback2() {
             override fun onCreateActionMode(mode: ActionMode,menu: Menu): Boolean {
                 menu.add(0,android.R.id.copy,0,"Copy").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-                menu.add(0,android.R.id.paste,1,"Paste").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0,android.R.id.paste,2,"Paste").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 menu.findItem(android.R.id.paste).isVisible=canPasteSelection()
-                menu.add(0,android.R.id.selectAll,2,"Select all").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                menu.add(0,android.R.id.selectAll,3,"Select all").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 if(frame.hasSemanticPrompt && onSemanticCopy!=null) {
-                    menu.add(0,0x524504,3,"Copy command").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-                    menu.add(0,0x524505,4,"Copy output").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                    menu.add(0,0x524504,6,"Copy command").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                    menu.add(0,0x524505,7,"Copy output").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
                 }
                 selectionLink?.let {link->
                     val isFile=TerminalLinks.filePath(link.url)!=null
                     val openLabel=if(isFile) "Download file" else "Open link"
-                    menu.add(0,0x524501,2,openLabel).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-                    menu.add(0,0x524502,3,"Copy link address").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-                    if(!isFile) menu.add(0,0x524503,4,"Share link").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                    menu.add(0,0x524501,4,openLabel).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                    menu.add(0,0x524502,1,"Copy link address").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                    if(!isFile) menu.add(0,0x524503,5,"Share link").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
                 }
                 return true
             }

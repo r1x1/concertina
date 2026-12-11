@@ -4,7 +4,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.view.ActionMode
 import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -22,6 +25,7 @@ import org.junit.runner.RunWith
 class TerminalLinkMenuTest {
     @get:Rule val ui=createComposeRule()
     private lateinit var view: TerminalView
+    private var selectionMode: ActionMode? = null
     private val intents=mutableListOf<Intent>()
     private var activations=0;private var input=0
     private val url="https://example.com/actual-target"
@@ -29,14 +33,29 @@ class TerminalLinkMenuTest {
         ui.setContent {
             val parent=LocalContext.current
             val context=remember {object: ContextWrapper(parent) {override fun startActivity(intent: Intent) {intents+=intent}}}
-            AndroidView(factory={TerminalView(context).also {
-                view=it;it.onActivate={activations++};it.onInput={input++}
-                it.screen=TerminalScreen(60,4,null,null,-1,0,"Docs".mapIndexed {i,c->TerminalCell(i,0,c.toString(),-1,0,0,1,if(link) url else null)})
-            }},modifier=Modifier.size(320.dp,200.dp))
+            AndroidView(factory={
+                view = TerminalView(context).also {
+                    it.onActivate={activations++};it.onInput={input++}
+                    it.screen=TerminalScreen(60,4,null,null,-1,0,"Docs".mapIndexed {i,c->TerminalCell(i,0,c.toString(),-1,0,0,1,if(link) url else null)})
+                }
+                object : FrameLayout(context) {
+                    override fun startActionModeForChild(child: View, callback: ActionMode.Callback, type: Int): ActionMode? =
+                        super.startActionModeForChild(child, callback, type).also { selectionMode = it }
+                }.apply { addView(view) }
+            },modifier=Modifier.size(320.dp,200.dp))
         }
         ui.runOnIdle {
             val event=MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,5f,5f,0);view.onTouchEvent(event);event.recycle()
             assertTrue(view.performLongClick());assertEquals("Docs",view.selectedText)
+        }
+    }
+    @Test fun copyAndCopyLinkAddressLeadTheNativeMenu() {
+        fixture()
+        ui.runOnIdle {
+            val menu = requireNotNull(selectionMode).menu
+            val actions = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }.map { it.title.toString() }
+            assertEquals(listOf("Copy", "Copy link address"), actions.take(2))
+            assertTrue("Open link" in actions && "Share link" in actions)
         }
     }
     @Test fun selectionPasteUsesTheClipboardRouteAndRejectsChangedTargetsOrLostControl() {
