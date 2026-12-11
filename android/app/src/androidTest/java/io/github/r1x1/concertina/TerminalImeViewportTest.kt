@@ -1,5 +1,6 @@
 package io.github.r1x1.concertina
 
+import android.animation.ValueAnimator
 import android.app.Application
 import android.view.WindowManager
 import android.content.res.Configuration
@@ -27,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -125,6 +127,83 @@ class TerminalImeViewportTest {
             }
         } finally {
             ui.runOnIdle { mounted?.hideKeyboard(); client.close(); scope.cancel() }
+        }
+    }
+
+    @Test fun keyboardMotionKeepsThePreviousGridUntilTheSamePaneAcknowledgesTheResize() {
+        assumeTrue(ValueAnimator.areAnimatorsEnabled())
+        var mounted by mutableStateOf<TerminalView?>(null)
+        val requests = mutableListOf<Pair<Int, Int>>()
+        val palette = TerminalPalette.Dark
+        fun frame(grid: Pair<Int, Int>) = TerminalScreen(
+            grid.first, grid.second, 1, grid.second - 1, palette.foreground, palette.background,
+            listOf(TerminalCell(0, grid.second - 1, "$", palette.foreground, palette.background, 0, 1)),
+        )
+        ui.runOnIdle {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first()
+            WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+            activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        ui.setContent {
+            TrackTerminalImeResize(mounted, enabled = true)
+            Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
+                AndroidView(
+                    factory = { context -> TerminalView(context).also { view ->
+                        view.controlled = true
+                        view.onImeDimensions = { columns, rows -> requests += columns to rows }
+                        mounted = view
+                    } },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        ui.waitUntil(5000) { mounted?.dimensions?.first?.let { it > 2 } == true }
+        val view = ui.runOnIdle { mounted!! }
+        val fullGrid = ui.runOnIdle { view.dimensions }
+        try {
+            ui.runOnIdle {
+                view.screen = frame(fullGrid)
+                view.keyboard()
+            }
+            ui.waitUntil(7000) { ui.runOnUiThread { requests.isNotEmpty() } }
+            val keyboardGrid = ui.runOnIdle {
+                val grid = requests.single()
+                assertEquals(fullGrid.first, grid.first)
+                assertTrue(grid.second < fullGrid.second)
+                assertEquals(fullGrid.second, view.screen?.rows)
+                assertTrue("The previous grid remains visible while Rex is still on the old size", view.showingImeSnapshot)
+                view.presentFrame(frame(fullGrid).copy(cursorBlinking = true))
+                assertTrue("A normal old-grid content update cannot cancel the IME handoff", view.showingImeSnapshot)
+                view.presentFrame(frame(grid))
+                assertTrue("The acknowledging grid starts the reveal", view.showingImeSnapshot)
+                grid
+            }
+            ui.waitUntil(2000) { ui.runOnUiThread { !view.showingImeSnapshot } }
+
+            ui.runOnIdle { view.hideKeyboard() }
+            ui.waitUntil(7000) { ui.runOnUiThread { requests.size == 2 } }
+            ui.runOnIdle {
+                assertEquals(fullGrid, requests.last())
+                assertEquals(keyboardGrid.second, view.screen?.rows)
+                assertTrue("The previous grid remains visible while the keyboard closes", view.showingImeSnapshot)
+                view.presentFrame(frame(fullGrid))
+            }
+            ui.waitUntil(2000) { ui.runOnUiThread { !view.showingImeSnapshot } }
+            ui.runOnIdle { assertEquals(listOf(keyboardGrid, fullGrid), requests) }
+
+            // Reverse before the smaller grid arrives. The current frame still matches the
+            // full viewport, but the remote must receive the request that undoes the first resize.
+            ui.runOnIdle { view.keyboard() }
+            ui.waitUntil(7000) { ui.runOnUiThread { requests.size == 3 } }
+            ui.runOnIdle {
+                assertTrue(requests.last().second < fullGrid.second)
+                assertEquals(fullGrid.second, view.screen?.rows)
+                view.hideKeyboard()
+            }
+            ui.waitUntil(7000) { ui.runOnUiThread { requests.size == 4 } }
+            ui.runOnIdle { assertEquals(fullGrid, requests.last()) }
+        } finally {
+            ui.runOnIdle { view.hideKeyboard() }
         }
     }
 }

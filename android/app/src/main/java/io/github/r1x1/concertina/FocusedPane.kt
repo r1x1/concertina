@@ -42,7 +42,42 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlin.math.abs
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun TrackTerminalImeResize(view: TerminalView?, enabled: Boolean, onStart: () -> Unit = {}) {
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val imeSource = WindowInsets.imeAnimationSource
+    val imeTarget = WindowInsets.imeAnimationTarget
+    val navigationBars = WindowInsets.navigationBars
+    LaunchedEffect(view, enabled, density, ime, imeSource, imeTarget, navigationBars) {
+        if (view == null || !enabled) return@LaunchedEffect
+        var destination: Int? = null
+        try {
+            snapshotFlow {
+                val navigation = navigationBars.getBottom(density)
+                Triple(
+                    maxOf(navigation, imeSource.getBottom(density)),
+                    maxOf(navigation, ime.getBottom(density)),
+                    maxOf(navigation, imeTarget.getBottom(density)),
+                )
+            }.collect { (source, current, target) ->
+                if (source != target && current != target && destination != target) {
+                    destination = target
+                    if (view.beginImeResize(heightChange = current - target)) onStart()
+                }
+                if (destination != null && (source == target || current == target)) {
+                    destination = null
+                    view.finishImeResize()
+                }
+            }
+        } finally {
+            view.cancelImeResize()
+        }
+    }
+}
 
 @Composable internal fun FocusedPane(
     client: RexConnection, state: AppState, block: String, fontSize: Float, controlled: Boolean,
@@ -67,6 +102,7 @@ import kotlin.math.abs
     var arrivedTab by remember(client, session) { mutableStateOf<SwipeNeighbor?>(null) }
     var width by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    TrackTerminalImeResize(mounted, controlled && acceptInput, client::cancelResizeForIme)
     val paneThreshold = with(density) { 48.dp.toPx() }
     val tabThreshold = with(density) { 76.dp.toPx() }
     val effectiveTabs = remember(tabs, panes, state.programs, state.titles) {
@@ -214,6 +250,7 @@ import kotlin.math.abs
                             if (mounted !== view) { mounted = view; latestOnView(view) }
                             view.setFocusedAppearance(fontSize, palette)
                             view.onDimensions = client::resize
+                            view.onImeDimensions = client::resizeAfterIme
                             view.keepAwakeMode = awake
                             view.interactive = acceptInput
                             view.terminalVoiceTyping = terminalVoiceTyping
@@ -224,7 +261,12 @@ import kotlin.math.abs
                             view.onPaste = onPaste
                             view.onNotice = onNotice
                             view.onOpenLink = onLink
-                            view.onInput = { input -> if (acceptInput && client.keyTarget() == target) client.type(input) }
+                            view.onInput = { input ->
+                                if (acceptInput && client.keyTarget() == target) {
+                                    view.dismissImeSnapshot()
+                                    client.type(input)
+                                }
+                            }
                             view.onMouseClick = client::click
                             view.mouseTarget = client::keyTarget
                             view.onActivate = { keyboard -> if (acceptInput) client.takeControl(keyboard) }

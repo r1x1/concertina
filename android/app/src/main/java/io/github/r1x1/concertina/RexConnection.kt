@@ -597,14 +597,21 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun scrollToBottom() {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"bottom" to true)}
     fun paste(text: String) { if (visible && state.value.controlled && !navigationRequest.pending) {flushImeComposition();command("paste", "text" to text,"session" to state.value.selectedSession,"block" to state.value.selectedBlock,"navigationId" to state.value.navigationId,"connectionEpoch" to state.value.connectionEpoch)} }
     fun resize(columns: Int, rows: Int) {
-        val size = columns.coerceIn(1, 512) to rows.coerceIn(1, 256)
+        resize(columns, rows, settleMillis = 150)
+    }
+    internal fun cancelResizeForIme() {resizeJob?.cancel()}
+    internal fun resizeAfterIme(columns: Int, rows: Int) {
+        resize(columns, rows, settleMillis = 0)
+    }
+    private fun resize(columns: Int, rows: Int, settleMillis: Long) {
+        val size = terminalResizeGrid(columns, rows)
         lastSize = size
         resizeJob?.cancel()
         claimActivePane()
         val current=state.value
         if (!visible || !foreground || !current.controlled || navigationRequest.pending) return
         resizeJob = scope.launch {
-            delay(150)
+            if (settleMillis > 0) delay(settleMillis)
             val latest=state.value
             if(!visible || !foreground || !latest.controlled || navigationRequest.pending || lastSize!=size ||
                 frameTarget(latest)!=frameTarget(current) || boundTarget!=frameTarget(current) || boundView?.get()?.isAttachedToWindow!=true) return@launch
@@ -620,3 +627,5 @@ internal class RexConnection(application: Application, private val scope: Corout
         handle = 0
     }
 }
+
+internal fun terminalResizeGrid(columns: Int, rows: Int): Pair<Int, Int> = columns.coerceIn(1, 512) to rows.coerceIn(1, 256)
