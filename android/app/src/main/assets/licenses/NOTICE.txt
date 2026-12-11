@@ -1,11 +1,17 @@
 Concertina
+Copyright (c) 2026 Concertina contributors
+Original Concertina contributions are licensed under MIT.
 
-Includes code and artwork from Rexling.
+This software includes code and artwork adapted from Rexling.
 Copyright 2026 Shulhi Sapli and contributors
-
-Licensed under the Apache License, Version 2.0.
+The upstream material is licensed under the Apache License, Version 2.0.
+Base revision: f733982752d4a22c3609c383194d49d9497c71d8.
+Smooth scrollback incorporates work by michael (michaelcosj) at
+601c3852fe4ff4db6fcb201d059266c1fe37506c. The expanded program catalog
+and SVG compiler incorporate work from lemon-supply-chain at
+ed05beb791122a005695ecbd5fbd51d9c12f2dfe.
 
 This is an independent, unofficial client for Superlogical Rex.
 Rex, third-party program names and logos belong to their respective owners.
 Third-party components retain their own copyright and license notices.
-See THIRD_PARTY_NOTICES.md and the Android app's assets/licenses directory.
+The APK includes license texts and attributions in assets/licenses.

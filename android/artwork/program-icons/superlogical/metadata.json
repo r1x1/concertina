@@ -1,7 +1,7 @@
 {
   "source": "https://icons.superlogical.com/",
   "catalog_version": "1.8.30",
-  "provided_by": "Existing catalog sources plus SVG additions retained from lemon-supply-chain/rexling",
+  "provided_by": "Existing catalog sources plus SVG additions from lemon-supply-chain",
   "rendering": "SVG sources compiled to cached native Canvas vector paths. Original 11 PNG references are retained; new icons remain vector-only.",
   "notice": "All trademarks and logos are the property of their respective owners. Their use does not imply affiliation or endorsement.",
   "sha256": {
@@ -316,7 +316,7 @@
     "zig": "1672666bd16a03d4ccf24ba99fa52f0032a8f8fb263cc465d1ee48548609d33f",
     "zsh": "192291e3ca811eb7a5240cbcca1003feb48f386ba7828dc3d32acd805335c704"
   },
-  "fork_source": "https://github.com/lemon-supply-chain/rexling/tree/ed05beb791122a005695ecbd5fbd51d9c12f2dfe/rexling-android/artwork/program-icons/superlogical",
+  "upstream_revision": "ed05beb791122a005695ecbd5fbd51d9c12f2dfe",
   "excluded_icons": {
     "cua": "Embedded raster logo unsupported by the vector-only renderer; retain terminal fallback."
   }

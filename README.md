@@ -65,4 +65,4 @@ Concertina is an independent, unofficial client maintained on a **best-effort ba
 Compatibility with future Rex versions and ongoing support are not guaranteed.
 The app is provided **AS IS**, under the terms of the license.
 
-Project code is licensed under the [Apache License 2.0](LICENSE). See the [project notice](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) for attribution and asset licenses.
+Concertina’s original code is licensed under the [MIT License](LICENSE). Upstream code and assets retain their respective licenses.

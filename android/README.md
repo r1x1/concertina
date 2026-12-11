@@ -32,7 +32,7 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
 - Reconnect notices expose input-paused state and Retry now. Network changes
   trigger a retry. Check the pane before resending input whose delivery is uncertain.
 
-See [protocol details](PROTOCOL.md) and [device testing](TESTING.md). Bundled third-party notices are in `app/src/main/assets/licenses/`. [Project license](../LICENSE) · [Third-party notices](../THIRD_PARTY_NOTICES.md)
+See [protocol details](PROTOCOL.md) and [device testing](TESTING.md).
 
 ## File and image uploads
 
