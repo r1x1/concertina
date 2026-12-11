@@ -31,7 +31,12 @@ class ExtraKeysButtonTest {
 
     private lateinit var terminal: TerminalView
 
-    private fun fixture(withEditor: Boolean = false, macros: List<FnMacro> = FnMacroConfig.defaults) {
+    private var editing = false
+    private fun fixture(
+        withEditor: Boolean = false,
+        macros: List<FnMacro> = FnMacroConfig.defaults,
+        menu: List<FnMenuSection> = FnMenuLayout.defaults,
+    ) {
         if (withEditor) ui.runOnIdle {
             val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first()
             WindowCompat.setDecorFitsSystemWindows(activity.window, false)
@@ -45,10 +50,16 @@ class ExtraKeysButtonTest {
                         modifier = Modifier.fillMaxSize(),
                     )
                     Box(Modifier.height(48.dp)) {
-                        var hidden by remember { mutableStateOf(emptySet<String>()) }
-                        ExtraKeysButton(controlled, ToolbarEnterAction.SEND, target, { sent += it }, { sent += "send" },
-                            hidden, { hidden = if (it.id in hidden) hidden - it.id else hidden + it.id },
-                            macros, { sent += it.sequence })
+                        ExtraKeysButton(controlled, target, menu,
+                            ToolbarLayout.catalog(ControlShortcutConfig.defaults, macros),
+                            ToolbarEnterAction.SEND, canCopy = true, isActive = { false },
+                            onActivate = { item ->
+                                sent += when (item) {
+                                    ToolbarKey.ENTER -> "send"
+                                    is ToolbarButton.Macro -> item.macro.sequence
+                                    else -> item.id
+                                }
+                            }, onEdit = { editing = true })
                     }
                 }
             }
@@ -108,23 +119,16 @@ class ExtraKeysButtonTest {
         ui.runOnIdle { terminal.hideKeyboard() }
     }
 
-    @Test fun editTogglesKeyVisibilityWithoutSendingInput() {
-        fixture()
-        fn.performClick()
-        val edit = ui.onNodeWithContentDescription("Edit Fn menu")
-        val done = ui.onNodeWithContentDescription("Done editing Fn menu")
-        edit.assertHeightIsEqualTo(32.dp).performTouchInput { click() }
-        f12.assertIsOn().performClick().assertIsOff()
-        done.assertHeightIsEqualTo(32.dp).performTouchInput { click() }
-        f12.assertDoesNotExist()
-        androidx.test.espresso.Espresso.pressBack()
+    @Test fun emptyMenuStillOpensTheEditorWithoutSendingInput() {
+        fixture(menu = emptyList())
         fn.performClick()
         f12.assertDoesNotExist()
-        edit.performClick()
-        f12.assertIsOff().performClick()
-        done.performClick()
-        f12.performClick()
-        ui.runOnIdle { assertEquals(listOf("f12"), sent) }
+        ui.onNodeWithContentDescription("Edit Fn menu").performClick()
+        ui.onNodeWithContentDescription("Fn menu").assertDoesNotExist()
+        ui.runOnIdle {
+            assertTrue(editing)
+            assertTrue(sent.isEmpty())
+        }
     }
 
     @Test fun holdTracksTheFingerAndSendsOnlyTheReleasedKey() {
@@ -142,8 +146,8 @@ class ExtraKeysButtonTest {
         ui.runOnIdle { assertEquals(listOf("f12"), sent) }
     }
 
-    @Test fun releaseOnTheOptionalEnterActionSendsIt() {
-        fixture()
+    @Test fun releaseOnTheSelectedEnterActionSendsIt() {
+        fixture(menu = listOf(FnMenuSection("test", "Test", listOf("f12", "enter"))))
         hold()
         touch(MotionEvent.ACTION_UP, ui.onNodeWithText("Send prompt"))
         f12.assertDoesNotExist()
@@ -184,9 +188,9 @@ class ExtraKeysButtonTest {
         ui.runOnIdle { assertEquals(listOf("f12", "f12"), sent) }
     }
 
-    @Test fun onlyEnabledMacrosAppearAndRunByTapOrHoldWithControl() {
-        val claude = FnMacroConfig.defaults.first().copy(enabled = true)
-        fixture(macros = listOf(claude) + FnMacroConfig.defaults.drop(1))
+    @Test fun onlySelectedMacrosAppearAndRunByTapOrHoldWithControl() {
+        val claude = FnMacroConfig.defaults.first()
+        fixture(menu = listOf(FnMenuSection("test", "Test", listOf("macro:claude", "f12"))))
         val macro = ui.onNodeWithText(claude.label)
         fn.performClick()
         ui.onNodeWithText("Codex").assertDoesNotExist()
@@ -206,21 +210,18 @@ class ExtraKeysButtonTest {
         ui.runOnIdle { assertEquals(List(2) { claude.sequence }, sent) }
     }
 
-    @Test fun enabledMacrosWrapInACompactBottomTrayBelowFunctionKeys() {
-        val enabled = FnMacroConfig.defaults.map { it.copy(enabled = true) }
-        fixture(macros = enabled)
+    @Test fun longMenusJumpToNamedSectionsAndRunTheLastButton() {
+        val macros = List(300) { FnMacro("m$it", "Command $it", "run $it") }
+        fixture(macros = macros, menu = listOf(
+            FnMenuSection("first", "Commands", macros.dropLast(1).map { "macro:${it.id}" }),
+            FnMenuSection("last", "Favorites", listOf("macro:m299")),
+        ))
         fn.performClick()
-        val f12Bounds = f12.screenBounds()
-        val claudeBounds = ui.onNodeWithText("Claude").screenBounds()
-        val codexBounds = ui.onNodeWithText("Codex").screenBounds()
-        assertTrue(claudeBounds.top > f12Bounds.bottom)
-        assertTrue(claudeBounds.height() < f12Bounds.height())
-        assertEquals(claudeBounds.top, codexBounds.top)
-        assertTrue(codexBounds.left > claudeBounds.right)
-
-        ui.onNodeWithContentDescription("Edit Fn menu").performClick()
-        ui.onNodeWithText("Claude").assertDoesNotExist()
-        ui.onNodeWithContentDescription("Done editing Fn menu").performClick()
-        ui.onNodeWithText("Claude").assertIsDisplayed()
+        ui.onNodeWithText("Command 0").assertIsDisplayed()
+        ui.onNodeWithText("Command 299").assertDoesNotExist()
+        ui.onNodeWithText("Jump to section").performClick()
+        ui.onNodeWithText("Favorites").performClick()
+        ui.onNodeWithText("Command 299").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(listOf("run 299"), sent) }
     }
 }

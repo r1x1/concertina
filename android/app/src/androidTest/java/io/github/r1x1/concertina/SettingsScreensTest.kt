@@ -171,6 +171,40 @@ class SettingsScreensTest {
         }
     }
 
+    @Test fun keyboardSettingsOpenTheSharedFnEditorAndSaveItIndependentlyOfTheToolbar() {
+        var open by mutableStateOf(false)
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+            SettingsWindow {
+                if (open) FnMenuSheet(model.fnMenu, model.toolbarButtons, model::changeFnMenu) { open = false }
+                else PreferencesForTest(model, page = PreferencesPage.KEYBOARD, onFnMenu = { open = true })
+            }
+        } }
+        ui.onNodeWithText("Fn menu").performClick()
+        ui.onNodeWithText("Navigation").performClick()
+        ui.onNodeWithContentDescription("Remove Home").performClick()
+        ui.runOnIdle {
+            model.changeToolbar(emptyList())
+            val restored = RexModel(app, preferences)
+            store.put("restored", restored)
+            Assert.assertEquals(model.fnMenu, restored.fnMenu)
+            Assert.assertFalse(restored.fnMenu.flatMap { it.buttons }.any { it == "home" || it == "enter" })
+        }
+    }
+
+    @Test fun renamingThenDeletingAMacroKeepsItsPositionThenRemovesIt() {
+        ui.runOnIdle {
+            val original = model.fnMacros.first()
+            val section = FnMenuSection("mixed", "Tools", listOf("paste", "macro:${original.id}", "f1"))
+            model.changeFnMenu(listOf(section))
+            model.saveFnMacros(listOf(original.copy(label = "New label")))
+            Assert.assertEquals(listOf(section), model.fnMenu)
+            model.saveFnMacros(emptyList())
+            val restored = RexModel(app, preferences)
+            store.put("restored", restored)
+            Assert.assertEquals(listOf("paste", "f1"), restored.fnMenu.single().buttons)
+        }
+    }
+
     @Test fun keyboardSettingsLetYouEditAddAndDeleteMacros() {
         var listOpen by mutableStateOf(false)
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
@@ -180,24 +214,25 @@ class SettingsScreensTest {
             }
         } }
         ui.onNodeWithText("Fn macros").performClick()
-        ui.onNode(hasText("Claude") and hasText("Disabled")).performClick()
-        ui.onNodeWithText("Show in Fn menu").assertIsOff().performClick().assertIsOn()
+        ui.onNodeWithText("Claude").performClick()
+        ui.onNodeWithText("Show in Fn menu").assertDoesNotExist()
+        ui.onNodeWithText("Name").performTextReplacement("Claude Code")
         ui.onNodeWithText("Save").performClick()
-        ui.onNode(hasText("Claude") and hasText("Enabled")).assertIsDisplayed()
+        ui.onNodeWithText("Claude Code").assertIsDisplayed()
 
         ui.onNodeWithText("Add macro").performClick()
         ui.onNodeWithText("Save").assertIsNotEnabled()
         ui.onNodeWithText("Name").performTextInput("Status")
         ui.onNodeWithText("Sequence").performTextInput("git status<Enter>")
         ui.onNodeWithText("Save").performClick()
-        ui.onNode(hasText("Status") and hasText("Disabled")).assertIsDisplayed().performClick()
+        ui.onNodeWithText("Status").assertIsDisplayed().performClick()
         ui.onNodeWithText("Delete macro").performScrollTo().performClick()
         ui.onNodeWithText("Status").assertDoesNotExist()
 
         ui.runOnIdle {
             val stored = app.getSharedPreferences(preferences, 0).getString("fn_macros", null)
             Assert.assertEquals(model.fnMacros, FnMacroConfig.restore(stored))
-            Assert.assertEquals(listOf("Claude"), model.fnMacros.filter { it.enabled }.map { it.label })
+            Assert.assertEquals(FnMenuLayout.defaults, model.fnMenu)
         }
     }
 
@@ -288,7 +323,7 @@ class SettingsScreensTest {
 }
 
 @Composable private fun PreferencesForTest(model: RexModel,page: PreferencesPage=PreferencesPage.INDEX,
-    onPage: (PreferencesPage)->Unit={},onToolbar: ()->Unit={},onFnMacros: ()->Unit={}) {
-    PreferencesSheet(model,onAppearance={},onFont={},onToolbar=onToolbar,onControlItems={},onFnMacros=onFnMacros,
+    onPage: (PreferencesPage)->Unit={},onToolbar: ()->Unit={},onFnMenu: ()->Unit={},onFnMacros: ()->Unit={}) {
+    PreferencesSheet(model,onAppearance={},onFont={},onToolbar=onToolbar,onControlItems={},onFnMenu=onFnMenu,onFnMacros=onFnMacros,
         onNetwork={},onSshKeys={},onAlerts={},onAbout={},onClose={},page=page,onPage=onPage)
 }

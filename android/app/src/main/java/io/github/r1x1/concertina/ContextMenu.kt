@@ -47,7 +47,6 @@ private val defaultActionMenuWidth = 256.dp
     focusable: Boolean = false,
     triggerBounds: Rect? = null,
     fitAvailableHeight: Boolean = false,
-    bottomTailColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
     BackHandler(enabled = !focusable, onBack = onDismissRequest)
@@ -60,7 +59,7 @@ private val defaultActionMenuWidth = 256.dp
         val maxHeight = if (fitAvailableHeight) {
             with(LocalDensity.current) { positioner.availableHeight?.toDp() } ?: Dp.Infinity
         } else Dp.Infinity
-        SpeechBubble(positioner, modifier.heightIn(max = maxHeight), bottomTailColor, content)
+        SpeechBubble(positioner, modifier.heightIn(max = maxHeight), content)
     }
 }
 

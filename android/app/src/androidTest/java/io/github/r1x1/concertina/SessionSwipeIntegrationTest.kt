@@ -100,6 +100,10 @@ class SessionSwipeIntegrationTest {
                 }
 
                 showKeyboard.performTouchInput { longClick() }
+                ui.onNodeWithText("Fn menu").performClick()
+                ui.onNodeWithText("Add section").assertIsDisplayed()
+                ui.onNodeWithContentDescription("Close Fn menu").performClick()
+                showKeyboard.performTouchInput { longClick() }
                 fnMacros.performClick()
                 ui.onNodeWithText("Add macro").assertIsDisplayed()
                 ui.onNodeWithContentDescription("Close Fn macros").performClick()
@@ -115,11 +119,12 @@ class SessionSwipeIntegrationTest {
         val store = ViewModelStore()
         val preferenceName = "fn-macro-${System.nanoTime()}"
         val prefs = app.getSharedPreferences(preferenceName, 0)
-        val macro = FnMacroConfig.defaults.first().copy(enabled = true)
+        val macro = FnMacroConfig.defaults.first()
         Peer().use { peer ->
             val profile = ServerProfile.create("Loopback", peer.endpoint, "macro-peer")
             prefs.edit().putString("servers", SavedServers.encode(listOf(profile)))
                 .putStringSet("connected_servers", setOf(profile.id))
+                .putString("fn_menu", FnMenuLayout.encode(listOf(FnMenuSection("m", "Macros", listOf("macro:claude")))))
                 .putString("fn_macros", FnMacroConfig.encode(listOf(macro))).commit()
             try {
                 val model = ui.runOnUiThread {
@@ -130,7 +135,6 @@ class SessionSwipeIntegrationTest {
                 ui.waitUntil(15_000) { ui.runOnUiThread { client.hasScreen && client.chromeState.value.controlled } }
                 ui.runOnIdle {
                     client.macroForTarget(macro, "stale-pane")
-                    client.macroForTarget(macro.copy(enabled = false), client.keyTarget())
                     client.toggleAlt()
                     client.toggleShift()
                 }

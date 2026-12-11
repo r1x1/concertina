@@ -29,6 +29,10 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
 - The keyboard dock offers modifiers, a hold-and-slide arrow joystick, a dedicated Enter key,
   hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12. In **Settings → Keyboard → Keyboard toolbar**,
   add rows of keys, functions, Ctrl shortcuts or macros. New rows start at the top. Drag the grip beside a row to move it.
+- Open **Settings → Keyboard → Fn menu**, long-press the keyboard button and choose **Fn menu**, or tap the pencil in Fn.
+  Add a section or tap an existing one, then use **Choose buttons** to search for keys, actions, Ctrl shortcuts and macros.
+  Drag a grip to reorder buttons or whole sections, or tap it for move actions. Changes save automatically.
+  Tap **Fn** to scroll or jump to a section. Hold **Fn** and slide to a visible button to use it on release.
 - In **Settings → Display → Appearance**, choose **Light**, **Dark**, or **System**. Tap a palette to preview it immediately. The light and dark choices are saved separately, and **System** follows the device’s light or dark mode. **Device colors** is the light default. **Device dim** is the dark default and uses softer backgrounds. **Device black** uses the original near-black backgrounds and keeps any previously saved dark **Device colors** selection. These palettes use Android’s dynamic colors on Android 12 and later and standard Material colors on earlier versions. The terminal uses Graphite’s dark ANSI colors and Folio’s light ANSI colors.
 - Reconnect notices expose input-paused state and Retry now. Network changes
   trigger a retry. Check the pane before resending input whose delivery is uncertain.

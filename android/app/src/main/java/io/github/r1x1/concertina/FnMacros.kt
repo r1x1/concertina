@@ -5,7 +5,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.util.Locale
 
-internal data class FnMacro(val id: String, val label: String, val sequence: String, val enabled: Boolean = false)
+internal data class FnMacro(val id: String, val label: String, val sequence: String)
 
 internal object FnMacroConfig {
     val defaults = listOf(
@@ -38,7 +38,7 @@ internal object FnMacroConfig {
     fun encode(macros: List<FnMacro>): String = JSONArray().apply {
         macros.forEach { macro ->
             put(JSONObject().put("id", macro.id).put("label", macro.label)
-                .put("sequence", macro.sequence).put("enabled", macro.enabled))
+                .put("sequence", macro.sequence))
         }
     }.toString()
 
@@ -55,7 +55,7 @@ internal object FnMacroConfig {
             val label = item.optString("label")
             val sequence = item.optString("sequence")
             if (id.isBlank() || !validLabel(label) || terminalInput(sequence) == null) return@objects null
-            FnMacro(id, label, sequence, item.optBoolean("enabled"))
+            FnMacro(id, label, sequence)
         }.filterNotNull().distinctBy { it.id }
     }
 }

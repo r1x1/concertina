@@ -23,11 +23,11 @@ import java.util.UUID
         }) {
             LazyColumn(Modifier.fillMaxSize()) {
                 if (macros.isEmpty()) item {
-                    Text("Add a macro to send text and keys from the Fn menu.",
+                    Text("Create a macro, then add it to the toolbar or Fn menu.",
                         Modifier.padding(24.dp), style = SettingsType.body)
                 }
                 items(macros, key = FnMacro::id) { macro ->
-                    SettingsNavigationRow(macro.label, if (macro.enabled) "Enabled" else "Disabled") {
+                    SettingsNavigationRow(macro.label) {
                         editingId = macro.id
                     }
                     SettingsDivider(indented = false)
@@ -61,7 +61,6 @@ import java.util.UUID
 ) {
     var label by rememberSaveable { mutableStateOf(macro.label) }
     var sequence by rememberSaveable { mutableStateOf(macro.sequence) }
-    var enabled by rememberSaveable { mutableStateOf(macro.enabled) }
     val validSequence = remember(sequence) { FnMacroConfig.terminalInput(sequence) != null }
     val sequenceError = sequence.isNotEmpty() && !validSequence
 
@@ -69,7 +68,7 @@ import java.util.UUID
         depth = 1, headerActions = {
             TextButton(
                 enabled = FnMacroConfig.validLabel(label) && validSequence,
-                onClick = { onSave(macro.copy(label = label.trim(), sequence = sequence, enabled = enabled)) },
+                onClick = { onSave(macro.copy(label = label.trim(), sequence = sequence)) },
             ) { Text("Save") }
         }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -87,8 +86,6 @@ import java.util.UUID
                     },
                 )
             }
-            SettingsDivider(indented = false)
-            SettingsToggleRow("Show in Fn menu", checked = enabled, onChange = { enabled = it })
             if (onDelete != null) {
                 SettingsDivider(indented = false)
                 TextButton(onClick = onDelete, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

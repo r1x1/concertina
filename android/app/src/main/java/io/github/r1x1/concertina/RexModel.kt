@@ -174,7 +174,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         private set
     internal fun saveControlShortcuts(text: String): String? = runCatching {
         val items=ControlShortcutConfig.parse(text)
-        controlItems=items;preferences.edit {putString("control_shortcut_items",ControlShortcutConfig.editorText(items))}
+        controlItems = items
+        saveCatalog("control_shortcut_items", ControlShortcutConfig.editorText(items))
     }.exceptionOrNull()?.message
     internal var toolbarRows by mutableStateOf(ToolbarLayout.decode(preferences.getString("keyboard_toolbar",null)))
         private set
@@ -182,18 +183,36 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         toolbarRows = ToolbarLayout.normalize(rows)
         preferences.edit { putString("keyboard_toolbar", ToolbarLayout.encode(toolbarRows)) }
     }
-    internal var hiddenFnKeys by mutableStateOf(preferences.getStringSet("hidden_fn_keys", null).orEmpty().toSet())
-        private set
-    internal fun toggleFnKey(key: ToolbarKey) {
-        hiddenFnKeys = if (key.id in hiddenFnKeys) hiddenFnKeys - key.id else hiddenFnKeys + key.id
-        preferences.edit { putStringSet("hidden_fn_keys", hiddenFnKeys) }
-    }
     internal var fnMacros by mutableStateOf(FnMacroConfig.restore(preferences.getString("fn_macros", null)))
         private set
     internal val toolbarButtons by derivedStateOf { ToolbarLayout.catalog(controlItems, fnMacros) }
+    internal var fnMenu by mutableStateOf(restoreFnMenu())
+        private set
+    private fun restoreFnMenu(): List<FnMenuSection> {
+        val available = toolbarButtons.keys
+        preferences.getString("fn_menu", null)?.let { return FnMenuLayout.decode(it, available) }
+        val menu = FnMenuLayout.migrate(preferences.getStringSet("hidden_fn_keys", null).orEmpty(),
+            toolbarRows, preferences.getString("fn_macros", null), available)
+        preferences.edit {
+            putString("fn_menu", FnMenuLayout.encode(menu))
+            remove("hidden_fn_keys")
+        }
+        return menu
+    }
+    internal fun changeFnMenu(sections: List<FnMenuSection>) {
+        fnMenu = FnMenuLayout.normalize(sections, toolbarButtons.keys)
+        preferences.edit { putString("fn_menu", FnMenuLayout.encode(fnMenu)) }
+    }
+    private fun saveCatalog(key: String, value: String) {
+        fnMenu = FnMenuLayout.normalize(fnMenu, toolbarButtons.keys)
+        preferences.edit {
+            putString(key, value)
+            putString("fn_menu", FnMenuLayout.encode(fnMenu))
+        }
+    }
     internal fun saveFnMacros(macros: List<FnMacro>) {
         fnMacros = macros
-        preferences.edit { putString("fn_macros", FnMacroConfig.encode(macros)) }
+        saveCatalog("fn_macros", FnMacroConfig.encode(macros))
     }
     internal var arrowJoystickEnabled by mutableStateOf(preferences.getBoolean("arrow_joystick_enabled",true))
         private set

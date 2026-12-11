@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, FN_MACROS, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, NETWORK, SSH }
+private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, FN_MENU, FN_MACROS, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, NETWORK, SSH }
 
 @Composable internal fun ConcertinaApp(model: RexModel) {
     FloatingNoticeLayer { ConcertinaContent(model) }
@@ -484,6 +484,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 go(when (destination) {
                                     KeyboardSettingsDestination.TOOLBAR -> Page.KEYBOARD
                                     KeyboardSettingsDestination.CTRL_SHORTCUTS -> Page.CTRL
+                                    KeyboardSettingsDestination.FN_MENU -> Page.FN_MENU
                                     KeyboardSettingsDestination.FN_MACROS -> Page.FN_MACROS
                                 })
                             },
@@ -517,11 +518,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         val serverListState = rememberLazyListState()
         when(page) {
             Page.PREFERENCES -> PreferencesSheet(model,onAppearance={go(Page.APPEARANCE)},onFont={go(Page.FONT)},onToolbar={go(Page.KEYBOARD)},
-                onControlItems={go(Page.CTRL)},onFnMacros={go(Page.FN_MACROS)},onNetwork={go(Page.NETWORK)},onSshKeys={go(Page.SSH)},
+                onControlItems={go(Page.CTRL)},onFnMenu={go(Page.FN_MENU)},onFnMacros={go(Page.FN_MACROS)},onNetwork={go(Page.NETWORK)},onSshKeys={go(Page.SSH)},
                 onAlerts={go(Page.ALERTS)},onAbout={go(Page.ABOUT)},onClose=::back,page=preferencePage,onPage={preferencePage=it})
             Page.APPEARANCE -> AppearanceSheet(model.appearance,model.themes,model.theme(false),model.theme(true),model::changeAppearance,model::chooseTheme,onClose=::back)
             Page.FONT -> FontSizeDialog(model.fontSize,model::changeFontSize,onClose=::back)
             Page.CTRL -> ControlShortcutsSheet(model.controlItems,model::saveControlShortcuts,onClose=::back)
+            Page.FN_MENU -> FnMenuSheet(model.fnMenu, model.toolbarButtons, model::changeFnMenu, onClose = ::back)
             Page.FN_MACROS -> FnMacrosSheet(model.fnMacros,model::saveFnMacros,onClose=::back)
             Page.KEYBOARD -> KeyboardToolbarSheet(model.toolbarRows, model.toolbarButtons, model::changeToolbar, onClose = ::back)
             Page.NETWORK -> NetworkSheet(model.activeServer,state.connected,onClose=::back)

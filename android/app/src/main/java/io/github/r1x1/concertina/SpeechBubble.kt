@@ -10,9 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
@@ -80,7 +78,6 @@ internal class SpeechBubblePositioner(private val edge: Int,private val tail: In
 @Composable internal fun SpeechBubble(
     positioner: SpeechBubblePositioner,
     modifier: Modifier = Modifier,
-    bottomTailColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val shape = remember(positioner.tip, positioner.above) { SpeechBubbleShape(positioner.tip, positioner.above) }
@@ -91,13 +88,7 @@ internal class SpeechBubblePositioner(private val edge: Int,private val tail: In
             .graphicsLayerWithOutsets(8.dp) { alpha = opacity.value }
             .dropShadow(shape, bubbleShadow)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .drawBehind {
-                if (positioner.above && bottomTailColor != null) {
-                    val tailPx = bubbleTail.toPx()
-                    drawRect(bottomTailColor, Offset(0f, size.height - tailPx - 1f), Size(size.width, tailPx + 1f))
-                }
-            },
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Box(
             Modifier.padding(

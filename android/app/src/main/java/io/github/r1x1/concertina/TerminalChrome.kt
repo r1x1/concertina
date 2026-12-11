@@ -202,6 +202,7 @@ internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
 
 internal enum class KeyboardSettingsDestination(val label: String, val icon: ChromeIcon) {
     TOOLBAR("Edit toolbar", ChromeIcon.EDIT),
+    FN_MENU("Fn menu", ChromeIcon.GRID),
     CTRL_SHORTCUTS("Ctrl shortcuts", ChromeIcon.CONTROL),
     FN_MACROS("Fn macros", ChromeIcon.KEYBOARD),
 }

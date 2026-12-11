@@ -27,6 +27,7 @@ internal enum class PreferencesPage(val title: String) {
     onFont: ()->Unit,
     onToolbar: ()->Unit,
     onControlItems: ()->Unit,
+    onFnMenu: ()->Unit,
     onFnMacros: ()->Unit,
     onNetwork: ()->Unit,
     onSshKeys: ()->Unit,
@@ -44,7 +45,7 @@ internal enum class PreferencesPage(val title: String) {
                 onDisplay={onPage(PreferencesPage.DISPLAY)},onKeyboard={onPage(PreferencesPage.KEYBOARD)},
                 onNetwork=onNetwork,onSshKeys=onSshKeys,onAlerts=onAlerts,onAbout=onAbout)
             PreferencesPage.DISPLAY->DisplayPreferences(model,onAppearance,onFont)
-            PreferencesPage.KEYBOARD->KeyboardPreferences(model,onToolbar,onControlItems,onFnMacros)
+            PreferencesPage.KEYBOARD->KeyboardPreferences(model,onToolbar,onControlItems,onFnMenu,onFnMacros)
         }
     }
 }
@@ -103,10 +104,12 @@ internal enum class PreferencesPage(val title: String) {
     },confirmButton={},dismissButton={TextButton(onClick={awakeDialog=false}) {Text("Cancel")}})
 }
 
-@Composable private fun KeyboardPreferences(model: RexModel,onToolbar: ()->Unit,onControlItems: ()->Unit,onFnMacros: ()->Unit) {
+@Composable private fun KeyboardPreferences(model: RexModel,onToolbar: ()->Unit,onControlItems: ()->Unit,onFnMenu: ()->Unit,onFnMacros: ()->Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             SettingsNavigationRow("Keyboard toolbar",onClick=onToolbar)
+            SettingsDivider(indented=false)
+            SettingsNavigationRow("Fn menu",onClick=onFnMenu)
             SettingsDivider(indented=false)
             SettingsNavigationRow("Ctrl shortcuts",onClick=onControlItems)
             SettingsDivider(indented=false)

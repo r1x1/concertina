@@ -140,21 +140,31 @@ private val arrowIcons=mapOf("left" to ChromeIcon.LEFT,"down" to ChromeIcon.DOWN
             modifier = Modifier.width(212.dp).semantics { contentDescription = "Arrow key popup" },
             triggerBounds = screenAnchor,
         ) {
-            val colors = MaterialTheme.colorScheme
-            Column(Modifier.padding(8.dp)) {
-                ArrowKeyPad(enabled,Modifier.fillMaxWidth().height(98.dp),latest,readable,inputKey)
-                if(onPrompt!=null) {
-                    HorizontalDivider(Modifier.padding(vertical=6.dp),color=colors.outline.copy(alpha=.35f))
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                        val chipShape=RoundedCornerShape(9.dp)
-                        listOf(-1 to "Prev command",1 to "Next command").forEach {(step,label)->
-                            Box(Modifier.weight(1f).height(32.dp).clip(chipShape)
-                                .background(colors.surfaceVariant.copy(alpha=.82f))
-                                .border(1.dp,colors.outline.copy(alpha=.45f),chipShape)
-                                .clickable(role=Role.Button) {onPrompt(step)},contentAlignment=Alignment.Center) {
-                                Text(label,fontSize=11.sp,fontWeight=FontWeight.Medium,color=colors.onSurface)
-                            }
-                        }
+            ArrowPopupContent(enabled, latest, readable, inputKey, onPrompt)
+        }
+    }
+}
+
+@Composable internal fun ArrowPopupContent(
+    enabled: Boolean,
+    onKey: (String) -> Unit,
+    readable: Boolean,
+    inputKey: String,
+    onPrompt: ((Int) -> Unit)?,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.padding(8.dp)) {
+        ArrowKeyPad(enabled,Modifier.fillMaxWidth().height(98.dp),onKey,readable,inputKey)
+        if(onPrompt!=null) {
+            HorizontalDivider(Modifier.padding(vertical=6.dp),color=colors.outline.copy(alpha=.35f))
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                val chipShape=RoundedCornerShape(9.dp)
+                listOf(-1 to "Prev command",1 to "Next command").forEach {(step,label)->
+                    Box(Modifier.weight(1f).height(32.dp).clip(chipShape)
+                        .background(colors.surfaceVariant.copy(alpha=.82f))
+                        .border(1.dp,colors.outline.copy(alpha=.45f),chipShape)
+                        .clickable(role=Role.Button) {onPrompt(step)},contentAlignment=Alignment.Center) {
+                        Text(label,fontSize=11.sp,fontWeight=FontWeight.Medium,color=colors.onSurface)
                     }
                 }
             }

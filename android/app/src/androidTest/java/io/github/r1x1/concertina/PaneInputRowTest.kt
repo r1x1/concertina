@@ -49,6 +49,8 @@ class PaneInputRowTest {
             ui.runOnIdle {model.changeToolbar(emptyList())}
             ui.onNodeWithContentDescription("Send prompt").assertDoesNotExist()
             ui.onNodeWithContentDescription("More terminal keys").performClick()
+            ui.onNodeWithText("Send prompt").assertDoesNotExist()
+            ui.runOnIdle { model.changeFnMenu(listOf(FnMenuSection("submit", "Submit", listOf("enter")))) }
             ui.onNodeWithText("Send prompt").assertExists()
         } finally {
             ui.runOnIdle {store.clear()}
@@ -190,7 +192,23 @@ class PaneInputRowTest {
             ui.onNodeWithContentDescription("Attach image").assertIsEnabled().performClick()
             ui.runOnIdle {
                 assertEquals(listOf("copy viewport", "paste", "attach file", "attach image"), calls)
+                calls.clear()
+                model.changeFnMenu(listOf(FnMenuSection("actions", "Actions", model.toolbarRows.single().buttons)))
+                model.changeToolbar(emptyList())
+                controlled = false
             }
+            val fn = ui.onNodeWithContentDescription("More terminal keys")
+            fn.performClick()
+            ui.onNodeWithContentDescription("Paste").assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Attach file").assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Attach image").assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Copy viewport").assertIsEnabled().performClick()
+            ui.runOnIdle { controlled = true }
+            for (label in listOf("Paste", "Attach file", "Attach image")) {
+                fn.performClick()
+                ui.onNodeWithContentDescription(label).assertIsEnabled().performClick()
+            }
+            ui.runOnIdle { assertEquals(listOf("copy viewport", "paste", "attach file", "attach image"), calls) }
         } finally {
             ui.runOnIdle { store.clear() }
             application.deleteSharedPreferences(preferences)
