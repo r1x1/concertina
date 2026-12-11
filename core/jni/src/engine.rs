@@ -242,28 +242,61 @@ fn terminal_edit_call(windows:&Value,session:&str,value:&Value)->Result<(&'stati
 }
 
 #[derive(Default)]
-struct ServerVersion {
+pub(crate) struct ServerVersion {
     version: String,
-    windows: bool,
+    platform: String,
+    api_revision: Option<u64>,
+    commit: String,
+    built_at: String,
 }
 
 impl ServerVersion {
-    fn from_reply(reply: &Value) -> Self {
-        let version = reply["rex_version"].as_str().unwrap_or("").trim()
-            .chars().filter(|c| !c.is_control()).take(100).collect();
-        let platform = reply["platform"].as_str().unwrap_or("");
-        Self { version, windows: platform.split('_').next() == Some("windows") }
+    pub(crate) fn from_reply(reply: &Value) -> Self {
+        let field = |key: &str, limit| {
+            reply[key].as_str().unwrap_or("").trim()
+                .chars().filter(|c| !c.is_control()).take(limit).collect()
+        };
+        Self {
+            version: field("rex_version", 100),
+            platform: field("platform", 64),
+            api_revision: reply["api_revision"].as_u64(),
+            commit: field("commit", 64),
+            built_at: field("built_at", 40),
+        }
     }
 
-    fn shell_layout(&self, cwd: Option<&str>) -> Value {
+    pub(crate) fn metadata(&self) -> Value {
+        json!({
+            "version": self.version, "platform": self.platform, "apiRevision": self.api_revision,
+            "commit": self.commit, "builtAt": self.built_at
+        })
+    }
+
+    fn is_windows(&self) -> bool {
+        self.platform.split('_').next() == Some("windows")
+    }
+
+    fn shell_layout(&self, cwd: Option<&str>, preference: Option<&str>) -> Value {
+        let windows = self.is_windows();
+        let shell = if windows {
+            match preference {
+                Some("server") => None,
+                Some("powershell") => Some("powershell.exe"),
+                Some("pwsh") => Some("pwsh.exe"),
+                Some("cmd") => Some("cmd.exe"),
+                _ => Some("wsl.exe"),
+            }
+        } else {
+            None
+        };
         let mut block = json!({"flavor":"com.superlogical.terminal.shell"});
-        if self.windows {
-            block["options"] = json!({"shell":"wsl.exe"});
+        if let Some(shell) = shell {
+            block["options"]["shell"] = json!(shell);
         }
         if let Some(cwd) = cwd {
-            if self.windows && cwd.starts_with('/') {
+            if shell == Some("wsl.exe") && cwd.starts_with('/') {
                 block["options"]["args"] = json!(["--cd", cwd]);
-            } else {
+            } else if !windows || crate::shell_directory::windows_path(cwd) {
                 block["options"]["cwd"] = json!(cwd);
             }
         }
@@ -596,7 +629,8 @@ impl Actor {
                 "terminalProgress":crate::progress::selected(&self.progress_reports,&self.selected_session),"identity":self.identity,"error":self.error,"notice":self.notice,"clipboard":self.clipboard,"sessions":self.sessions,
                 "mirrorWaiting":self.mirror_waiting,"windows":self.windows,"selectedSession":self.selected_session,"staleSession":self.stale_session,
                 "awaitingPaneSelection":self.awaiting_pane_selection,
-                "serverVersion":self.server_version.version, "supportsProgramResume":supports_program_resume, "programResume":resume.map(|watch|&watch.status),
+                "serverVersion":self.server_version.version, "serverInfo":self.server_version.metadata(),
+                "supportsProgramResume":supports_program_resume, "programResume":resume.map(|watch|&watch.status),
                 "supportsUndoClose":self.phase=="connected" && self.supports_undo_close,
                 "recentClose":self.recent_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "undoClose":self.recent_close.as_ref().filter(|_|self.supports_undo_close).map(|close|json!({"serial":close.serial,"tab":close.tab})),
@@ -1061,7 +1095,7 @@ impl Actor {
             .as_str()
             .unwrap_or("Connected")
             .to_owned();
-        // Only shell creation needs the platform. Existing panes can open immediately.
+        // Existing panes can open while server details load.
         if !self.monitoring && let Ok(reply) = control.start_call("server.version", json!({})).await {
             self.server_version_reply = Some(Box::pin(reply.receive()));
         }
@@ -1750,7 +1784,7 @@ impl Actor {
                     label.chars().count() <= 128,
                     "Use a session name of at most 128 characters"
                 );
-                let layout = self.new_shell_layout().await?;
+                let layout = self.new_shell_layout(value["windowsShell"].as_str()).await?;
                 let result=self.control.as_mut().context("not connected")?.call("session.create",json!({"label":label,"initial_windows":[{"window_label":"shell","layout":layout}]})).await?;
                 let id = result["session_id"]
                     .as_str()
@@ -2023,7 +2057,7 @@ impl Actor {
                 self.error.clear();
                 self.publish();
                 // Creation is sent once. A lost reply must never duplicate a shell.
-                args["layout"] = self.new_shell_layout().await?;
+                args["layout"] = self.new_shell_layout(value["windowsShell"].as_str()).await?;
                 let result = self
                     .control
                     .as_mut()
@@ -2259,14 +2293,14 @@ impl Actor {
         }
         Ok(())
     }
-    async fn new_shell_layout(&mut self) -> Result<Value> {
+    async fn new_shell_layout(&mut self, preference: Option<&str>) -> Result<Value> {
         let cwd = crate::shell_directory::resolve(
             self.control.as_mut().context("not connected")?,
             &self.selected_session,
             &self.selected_block,
-            self.server_version.windows,
+            self.server_version.is_windows(),
         ).await;
-        Ok(self.server_version.shell_layout(cwd.as_deref()))
+        Ok(self.server_version.shell_layout(cwd.as_deref(), preference))
     }
     async fn open_block(&mut self, block: String) -> Result<()> {
         self.open_block_with_layout(block,false).await
@@ -3044,22 +3078,45 @@ mod tests {
         assert_eq!(actor.titles["a"],"Task");assert_eq!(actor.working,json!(["a"]));
     }
     #[test]
+    fn server_version_metadata_includes_available_build_fields() {
+        let server = ServerVersion::from_reply(&json!({
+            "rex_version": "1.0.2", "platform": "windows_amd64", "api_revision": 37,
+            "commit": "08104eed97b", "built_at": "2026-12-07T23:10:15Z",
+        }));
+        assert_eq!(server.metadata(), json!({
+            "version": "1.0.2", "platform": "windows_amd64", "apiRevision": 37,
+            "commit": "08104eed97b", "builtAt": "2026-12-07T23:10:15Z",
+        }));
+        assert!(ServerVersion::from_reply(&json!({})).metadata()["apiRevision"].is_null());
+    }
+    #[test]
     fn shell_layout_uses_the_remote_servers_platform() {
         let default_layout = json!({"block":{"flavor":"com.superlogical.terminal.shell"}});
         let wsl_layout = json!({"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"wsl.exe"}}});
         for platform in ["windows_amd64", "windows_arm64"] {
             let server = ServerVersion::from_reply(&json!({"platform":platform}));
-            assert_eq!(server.shell_layout(None), wsl_layout);
-            assert_eq!(server.shell_layout(Some("/home/me/a b"))["block"]["options"],
+            assert_eq!(server.shell_layout(None, None), wsl_layout);
+            assert_eq!(server.shell_layout(Some("/home/me/a b"), Some("wsl"))["block"]["options"],
                 json!({"shell":"wsl.exe","args":["--cd","/home/me/a b"]}));
-            assert_eq!(server.shell_layout(Some(r"C:\work"))["block"]["options"],
+            assert_eq!(server.shell_layout(Some(r"C:\work"), None)["block"]["options"],
                 json!({"shell":"wsl.exe","cwd":r"C:\work"}));
+            assert_eq!(server.shell_layout(None, Some("server")), default_layout);
+            for (preference, shell) in [
+                ("cmd", "cmd.exe"), ("powershell", "powershell.exe"), ("pwsh", "pwsh.exe")
+            ] {
+                assert_eq!(server.shell_layout(Some(r"C:\work"), Some(preference))["block"]["options"],
+                    json!({"shell":shell,"cwd":r"C:\work"}));
+                assert_eq!(server.shell_layout(Some("/home/me"), Some(preference))["block"]["options"],
+                    json!({"shell":shell}));
+            }
+            assert_eq!(server.shell_layout(Some(r"\\host\work"), Some("server"))["block"]["options"],
+                json!({"cwd":r"\\host\work"}));
         }
         for reply in [json!({"platform":"linux_amd64"}), json!({"platform":"darwin_arm64"}),
                       json!({"platform":"freebsd_amd64"}), json!({})] {
             let server = ServerVersion::from_reply(&reply);
-            assert_eq!(server.shell_layout(None), default_layout);
-            assert_eq!(server.shell_layout(Some("/home/me/a b"))["block"]["options"],
+            assert_eq!(server.shell_layout(None, Some("cmd")), default_layout);
+            assert_eq!(server.shell_layout(Some("/home/me/a b"), Some("pwsh"))["block"]["options"],
                 json!({"cwd":"/home/me/a b"}));
         }
     }

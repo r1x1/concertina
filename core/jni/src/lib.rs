@@ -263,7 +263,7 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_probeServer(
         result
     }));
     let response = match result {
-        Ok(Ok(version)) => serde_json::json!({"version":version["rex_version"]}),
+        Ok(Ok(version)) => engine::ServerVersion::from_reply(&version).metadata(),
         Ok(Err(error)) => serde_json::json!({"error":format!("{error:#}")}),
         Err(_) => serde_json::json!({"error":"Connection check failed"}),
     };

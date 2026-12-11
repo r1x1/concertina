@@ -314,6 +314,24 @@ async fn new_shells_inherit_the_selected_pane_directory_even_when_splitting_anot
     }
 }
 
+#[tokio::test]
+async fn windows_shell_preference_applies_to_new_sessions_tabs_and_panes() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let (mut actor, _) = peer.actor(1, false).await;
+    actor.server_version = ServerVersion::from_reply(&json!({"platform": "windows_amd64"}));
+    actor.windows = json!([{"blocks": [{"id": "block:test"}]}]);
+    for (command, layout_path, shell) in [
+        (json!({"type": "new_session", "windowsShell": "cmd"}), "/initial_windows/0/layout", "cmd.exe"),
+        (json!({"type": "new_tab", "session": "session:test", "windowsShell": "powershell"}), "/layout", "powershell.exe"),
+        (json!({"type": "new_pane", "session": "session:test", "anchor": "block:test", "windowsShell": "pwsh"}), "/layout", "pwsh.exe"),
+    ] {
+        actor.execute_command(command).await;
+        let request = peer.creations.lock().unwrap().pop().expect("creation request");
+        let options = &request["payload"].pointer(layout_path).unwrap()["block"]["options"];
+        assert_eq!(options, &json!({"shell": shell}));
+    }
+}
+
 async fn until(mut condition: impl FnMut() -> bool) {
     tokio::time::timeout(Duration::from_secs(4), async {
         while !condition() {

@@ -7,9 +7,12 @@ fn windows_drive(path: &str) -> bool {
     matches!(path.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic())
 }
 
+pub(super) fn windows_path(path: &str) -> bool {
+    windows_drive(path) || path.starts_with(r"\\")
+}
+
 fn usable_path(path: &str, windows: bool) -> bool {
-    !path.contains('\0')
-        && (path.starts_with('/') || (windows && (windows_drive(path) || path.starts_with(r"\\"))))
+    !path.contains('\0') && (path.starts_with('/') || (windows && windows_path(path)))
 }
 
 fn reported_path(pwd: &str, windows: bool) -> Option<String> {
