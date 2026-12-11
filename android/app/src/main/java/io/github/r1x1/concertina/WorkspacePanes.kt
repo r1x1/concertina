@@ -17,9 +17,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
@@ -29,7 +31,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -115,17 +119,29 @@ internal fun ColorScheme.raisedMenuBorder() = BorderStroke(1.dp, onSurfaceVarian
 @Composable internal fun RaisedDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    anchor: Offset? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismissRequest,
-        shape = RaisedMenuShape,
-        containerColor = colors.surfaceContainerHigh,
-        border = colors.raisedMenuBorder(),
-        content = content,
-    )
+    val menu: @Composable () -> Unit = {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismissRequest,
+            shape = RaisedMenuShape,
+            containerColor = colors.surfaceContainerHigh,
+            border = colors.raisedMenuBorder(),
+            content = content,
+        )
+    }
+    if (anchor == null) {
+        menu()
+    } else {
+        var offset by remember(anchor) { mutableStateOf<IntOffset?>(null) }
+        // A point-sized anchor lets DropdownMenu position itself within the window.
+        Box(Modifier.onGloballyPositioned { offset = it.screenToLocal(anchor).round() }) {
+            offset?.let { position -> Box(Modifier.absoluteOffset { position }) { menu() } }
+        }
+    }
 }
 
 @Composable internal fun MenuAction(
@@ -296,6 +312,7 @@ private fun workspacePaneInfo(
     val colors = MaterialTheme.colorScheme
     val canLongPress = longPressMenus && window != null && !preview && ready
     var tabMenuOpen by remember(canLongPress, window?.id) { mutableStateOf(false) }
+    val tabMenuPress = remember(canLongPress, window?.id) { WorkspaceMenuPress() }
     var rename by remember { mutableStateOf<TerminalRenameTarget?>(null) }
     var dock by remember { mutableStateOf<String?>(null) }
 
@@ -310,11 +327,12 @@ private fun workspacePaneInfo(
             }
             Row(
                 Modifier.fillMaxWidth()
+                    .observeWorkspaceMenuPress(tabMenuPress.takeIf { canLongPress })
                     .combinedClickable(
                         role = Role.Button,
                         onClickLabel = if (expanded) "Collapse tab" else "Expand tab",
                         onLongClickLabel = "Tab actions for $title".takeIf { canLongPress },
-                        onLongClick = if (canLongPress) ({ tabMenuOpen = true }) else null,
+                        onLongClick = if (canLongPress) ({ tabMenuPress.capture(); tabMenuOpen = true }) else null,
                         onClick = onToggle,
                     )
                     .semantics {
@@ -353,6 +371,7 @@ private fun workspacePaneInfo(
                     window, state.selectedSession, title, tabMenuOpen, { tabMenuOpen = false },
                     onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose,
                     onNewPane = paneAnchor?.let { anchor -> { client.createPane(anchor.id) } },
+                    anchor = tabMenuPress.anchor,
                 )
             }
             if (expanded && !sidebar) Spacer(Modifier.height(4.dp))
@@ -368,6 +387,7 @@ private fun workspacePaneInfo(
                         val info = workspacePaneInfo(target, window, state, selected, badges, activity)
                         val hasActions = window != null && !preview
                         var menuOpen by remember(ready) { mutableStateOf(false) }
+                        val menuPress = remember(ready) { WorkspaceMenuPress() }.takeIf { longPressMenus && hasActions && ready }
                         WorkspacePaneRow(
                             title = info.title,
                             program = info.program,
@@ -377,12 +397,12 @@ private fun workspacePaneInfo(
                             placement = info.placement,
                             enabled = window == null || ready || preview,
                             onOpen = { onOpen(target) },
-                            modifier = Modifier.padding(start = 36.dp),
-                            onLongClick = if (hasActions && ready) ({ menuOpen = true }) else null,
+                            modifier = Modifier.padding(start = 36.dp).observeWorkspaceMenuPress(menuPress),
+                            onLongClick = if (hasActions && ready) ({ menuPress?.capture(); menuOpen = true }) else null,
                             actions = if (window != null && !preview) ({
                                 PaneActions(client, state, window, target, info.title, info.placement, ready,
                                     menuOpen, { menuOpen = it }, { onReorderPanes(target.pane.block) },
-                                    { rename = it }, { dock = target.pane.block }, onClose, longPressMenus)
+                                    { rename = it }, { dock = target.pane.block }, onClose, longPressMenus, menuPress?.anchor)
                             }) else null,
                         )
                     }
@@ -505,8 +525,9 @@ private fun workspacePaneInfo(
     onRename: (TerminalRenameTarget) -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
     onNewPane: (() -> Unit)? = null,
+    anchor: Offset? = null,
 ) {
-    RaisedDropdownMenu(expanded, onDismiss) {
+    RaisedDropdownMenu(expanded, onDismiss, anchor) {
         if (onNewPane != null) MenuAction("New pane", ChromeIcon.ADD) {
             onDismiss()
             onNewPane()
@@ -769,12 +790,13 @@ private fun workspacePaneInfo(
     onDock: () -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
     longPressMenu: Boolean = false,
+    anchor: Offset? = null,
 ) {
     val id = target.pane.block
     val session = target.session.id
     Box {
         if (!longPressMenu) ChromeButton(ChromeIcon.MORE, "Pane actions for $title", enabled = ready) { onExpandedChange(true) }
-        RaisedDropdownMenu(expanded, { onExpandedChange(false) }) {
+        RaisedDropdownMenu(expanded, { onExpandedChange(false) }, anchor) {
             if (!longPressMenu) MenuAction("New pane", ChromeIcon.ADD) {
                 onExpandedChange(false)
                 client.createPane(id)

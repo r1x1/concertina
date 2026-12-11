@@ -185,6 +185,7 @@ internal fun Modifier.sessionBodyBorder(
     val busy = target.key == model.closingSessionKey || target.key == model.renamingSessionKey
     val actionsReady = model.closingSessionKey.isBlank() && model.renamingSessionKey.isBlank()
     val canLongPress = longPressMenus && !preview && !busy && actionsReady
+    val menuPress = remember(canLongPress) { WorkspaceMenuPress() }
     val colors = MaterialTheme.colorScheme
     val borderColor = sessionContainerBorderColor(current)
     val shape = if (hasBody) {
@@ -204,7 +205,7 @@ internal fun Modifier.sessionBodyBorder(
     val highlightStatus = status.state == ActivityState.BLOCKED || status.state == ActivityState.ERROR || status.unread > 0
     val detail = SettingsType.detail.copy(fontSize = 13.sp, lineHeight = 17.sp).forWorkspaceSidebar(sidebar)
     val sessionMenu: @Composable () -> Unit = {
-        RaisedDropdownMenu(menu, { menu = false }) {
+        RaisedDropdownMenu(menu, { menu = false }, menuPress.anchor) {
             if (!current) MenuAction("Switch to session", ChromeIcon.RIGHT) { menu = false; onSelect() }
             MenuAction("Rename session", ChromeIcon.EDIT) { menu = false; rename = true }
             if (onReorder != null) MenuAction("Reorder sessions", ChromeIcon.MOVE) { menu = false; onReorder() }
@@ -229,6 +230,7 @@ internal fun Modifier.sessionBodyBorder(
             Row(
                 Modifier
                     .weight(1f)
+                    .observeWorkspaceMenuPress(menuPress.takeIf { canLongPress })
                     .combinedClickable(
                         role = Role.Button,
                         onClickLabel = when {
@@ -237,7 +239,7 @@ internal fun Modifier.sessionBodyBorder(
                             else -> "Expand session"
                         },
                         onLongClickLabel = "Session actions for $label".takeIf { canLongPress },
-                        onLongClick = if (canLongPress) ({ menu = true }) else null,
+                        onLongClick = if (canLongPress) ({ menuPress.capture(); menu = true }) else null,
                         onClick = onToggle,
                     )
                     .semantics {

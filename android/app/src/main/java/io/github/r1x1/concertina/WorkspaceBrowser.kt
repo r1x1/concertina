@@ -359,8 +359,9 @@ internal fun mergeWorkspaceCatalog(
     }) else null
 
     val haptics = LocalHapticFeedback.current
+    val menuPress = remember(sidebar) { WorkspaceMenuPress() }
     val workspaceMenu: @Composable () -> Unit = {
-        RaisedDropdownMenu(menu, { menu = false }) {
+        RaisedDropdownMenu(menu, { menu = false }, menuPress.anchor) {
             MenuAction("Servers", ChromeIcon.SERVER) { menu = false; onServers() }
             MenuAction("Port forwarding", ChromeIcon.FORWARD) { menu = false; onForwards() }
             MenuAction(PreferencesPage.INDEX.title, ChromeIcon.SETTINGS) { menu = false; onPreferences() }
@@ -380,14 +381,16 @@ internal fun mergeWorkspaceCatalog(
             }
             Column(
                 Modifier.weight(1f).then(if (sidebar) {
-                    Modifier.pointerInput(haptics) {
-                        detectTapGestures(onLongPress = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            menu = true
-                        })
-                    }
+                    Modifier.observeWorkspaceMenuPress(menuPress)
+                        .pointerInput(haptics, menuPress) {
+                            detectTapGestures(onLongPress = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuPress.capture()
+                                menu = true
+                            })
+                        }
                         .semantics(mergeDescendants = true) {
-                            onLongClick(label = "Workspace menu") { menu = true; true }
+                            onLongClick(label = "Workspace menu") { menuPress.capture(); menu = true; true }
                         }
                 } else Modifier),
                 verticalArrangement = Arrangement.spacedBy(1.dp),

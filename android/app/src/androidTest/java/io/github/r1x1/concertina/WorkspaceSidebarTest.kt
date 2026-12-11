@@ -27,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import kotlin.math.abs
 
 class WorkspaceSidebarTest {
     @get:Rule val ui = createComposeRule()
@@ -41,6 +42,26 @@ class WorkspaceSidebarTest {
 
     @After fun clearModel() {
         ui.runOnUiThread { store.clear(); app.deleteSharedPreferences(preferences) }
+    }
+
+    private fun longPressMenu(
+        row: SemanticsNodeInteraction,
+        horizontalFraction: Float = .35f,
+        nearTopEdge: Boolean = false,
+    ) {
+        val rowBounds = row.screenBounds()
+        row.performTouchInput { longClick(percentOffset(horizontalFraction, .5f)) }
+        val popup = ui.onNode(isPopup()).screenBounds()
+        val pressX = rowBounds.left + rowBounds.width() * horizontalFraction
+        val pressY = rowBounds.exactCenterY()
+        assertTrue("Menu should align with press at x=$pressX, bounds=$popup",
+            abs(popup.left - pressX) <= 2f || abs(popup.right - pressX) <= 2f)
+        if (nearTopEdge) {
+            assertTrue("Menu should be below the press near the top edge, bounds=$popup", popup.top >= pressY - 2f)
+        } else {
+            assertTrue("Menu should align with press at y=$pressY, bounds=$popup",
+                abs(popup.top - pressY) <= 2f || abs(popup.bottom - pressY) <= 2f)
+        }
     }
 
     @Test fun textRowsKeepHierarchyStatusAndExistingActionsWithoutSamplingPreviews() {
@@ -92,15 +113,16 @@ class WorkspaceSidebarTest {
             ui.onNodeWithContentDescription(description).assertDoesNotExist()
         }
 
-        fun longPress(text: String) = ui.onNode(hasText(text) and hasClickAction()).performTouchInput { longClick() }
-        longPress("Work")
+        fun longPress(text: String, horizontalFraction: Float = .35f) =
+            longPressMenu(ui.onNode(hasText(text) and hasClickAction()), horizontalFraction)
+        longPressMenu(ui.onNode(hasText("Work") and hasClickAction()), nearTopEdge = true)
         ui.onNodeWithText("Reorder sessions").performClick()
         assertEquals("session", ordered)
         longPress("Development")
         ui.onNodeWithText("New pane").assertIsDisplayed().assertHasClickAction()
         ui.onNodeWithText("Reorder tabs").performClick()
         assertEquals("tab", ordered)
-        longPress("Build logs")
+        longPress("Build logs", horizontalFraction = .95f)
         ui.onNodeWithText("New pane").assertDoesNotExist()
         ui.onNodeWithText("Reorder panes").performClick()
         assertEquals(secondPane.id, ordered)
@@ -183,7 +205,7 @@ class WorkspaceSidebarTest {
         assertTrue(pixels[dotX, dotY].luminance() > pixels[0, 0].luminance() + 0.05f)
 
         ui.onNodeWithContentDescription("Workspace menu").assertDoesNotExist()
-        ui.onNodeWithText("Workspace").performTouchInput { longClick() }
+        longPressMenu(ui.onNodeWithText("Workspace"), nearTopEdge = true)
         ui.onNodeWithText("Settings").performClick()
         ui.runOnIdle { assertTrue(openedSettings) }
     }
