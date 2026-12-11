@@ -19,12 +19,16 @@ import (
 )
 
 func testSSH(t *testing.T, keyAuth bool) (string, string, string) {
+	return testSSHServer(t, keyAuth, nil)
+}
+
+func testSSHServer(t *testing.T, keyAuth bool, banner func(ssh.ConnMetadata) string) (string, string, string) {
 	t.Helper()
 	_, private, _ := ed25519.GenerateKey(rand.Reader)
 	host, _ := ssh.NewSignerFromKey(private)
 	_, userKey, _ := ed25519.GenerateKey(rand.Reader)
 	user, _ := ssh.NewSignerFromKey(userKey)
-	config := &ssh.ServerConfig{NoClientAuth: !keyAuth}
+	config := &ssh.ServerConfig{NoClientAuth: !keyAuth, BannerCallback: banner}
 	if keyAuth {
 		config.PublicKeyCallback = func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			if string(key.Marshal()) != string(user.PublicKey().Marshal()) {
@@ -523,5 +527,52 @@ func TestSSHKeyLookupDiscardsAChangedBinding(t *testing.T) {
 	key := ""
 	if _, err := getSSH(ctx, url, &key, false); err == nil || err.Error() != "SSH settings changed" {
 		t.Fatalf("resumed an obsolete key lookup: %v", err)
+	}
+}
+
+func TestBulkSSHFallsBackWhenASecondLoginNeedsApproval(t *testing.T) {
+	endpoint, key, fingerprint := testSSHServer(t, true, func(ssh.ConnMetadata) string { return "Approval required" })
+	u, _ := url.Parse(endpoint)
+	reset(t, configuration{Trusted: map[string]string{hostIdentity(u): fingerprint}})
+	defer reset(t, configuration{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	terminal, err := dialStream(ctx, endpoint, &key, terminalStream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Close()
+	state.Lock()
+	primary := state.clients[endpoint]
+	primary.channelRTT = 30 * time.Millisecond
+	state.Unlock()
+	bulk, err := dialStream(ctx, endpoint, &key, bulkStream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bulk.Close()
+	if _, err := bulk.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	var echo [1]byte
+	if _, err := io.ReadFull(bulk, echo[:]); err != nil || echo[0] != 'x' {
+		t.Fatalf("fallback echo = %v, %v", echo, err)
+	}
+	state.Lock()
+	defer state.Unlock()
+	if state.bulk[endpoint] != nil || state.clients[endpoint] != primary || state.banners[endpoint] != "" || !time.Now().Before(primary.bulkRetry) {
+		t.Fatal("supplemental login did not fall back quietly to the live SSH transport")
+	}
+}
+
+func TestTailStateOmitsSSHPrompts(t *testing.T) {
+	reset(t, configuration{})
+	for _, field := range []string{"hosts", "banners"} {
+		if _, ok := status("tail_state")[field]; ok {
+			t.Fatalf("tailnet-only state includes %s", field)
+		}
+		if _, ok := status("prompts")[field]; !ok {
+			t.Fatalf("prompt status is missing %s", field)
+		}
 	}
 }

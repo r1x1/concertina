@@ -709,8 +709,8 @@ func dialStream(ctx context.Context, endpoint string, key *string, purpose strea
 	state.Unlock()
 	if isolate {
 		attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
 		secondary, err := getSSH(attempt, u, key, true)
-		cancel()
 		if errors.Is(err, needSSHKey) {
 			return nil, err
 		}
@@ -725,7 +725,7 @@ func dialStream(ctx context.Context, endpoint string, key *string, purpose strea
 			}
 			state.Unlock()
 			if valid {
-				conn, err := openChannel(ctx, secondary, u)
+				conn, err := openChannel(attempt, secondary, u)
 				release := func() { state.Lock(); defer state.Unlock(); secondary.users--; scheduleBulkClose(endpoint, secondary) }
 				if err == nil {
 					return &trackedStream{Conn: conn, release: release}, nil
@@ -850,16 +850,16 @@ func dialProbe(ctx context.Context, endpoint string, options probeOptions) (net.
 func status(kind string) map[string]any {
 	state.Lock()
 	builtIn := state.config.tailscaleEnabled()
-	prompts := make([]hostPrompt, 0, len(state.prompts))
-	for _, p := range state.prompts {
-		prompts = append(prompts, p)
-	}
-	banners := make(map[string]string, len(state.banners))
-	for k, v := range state.banners {
-		banners[k] = v
+	value := map[string]any{"built_in": builtIn}
+	if kind != "tail_state" {
+		prompts := make([]hostPrompt, 0, len(state.prompts))
+		for _, p := range state.prompts {
+			prompts = append(prompts, p)
+		}
+		value["hosts"] = prompts
+		value["banners"] = maps.Clone(state.banners)
 	}
 	state.Unlock()
-	value := map[string]any{"built_in": builtIn, "hosts": prompts, "banners": banners}
 	if kind != "prompts" && builtIn {
 		server, err := tailServer()
 		if err != nil {
