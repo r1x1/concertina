@@ -25,6 +25,15 @@ class NavigationRequestTest {
         assertFalse(pending.acknowledge(prior.copy(error = "session closed")).pending)
         assertFalse(pending.acknowledge(AppState()).pending)
     }
+    @Test fun aMatchingBlockIdInTheSourceSessionCannotAcknowledgeTheDestination() {
+        val request = NavigationRequest(session = "tools", block = "shell", id = 4)
+        val old = AppState(phase = "connected", selectedSession = "studio", selectedBlock = "shell", screen = emptyScreen, navigationId = 4)
+        assertEquals(request, request.acknowledge(old))
+        val switching = request.acknowledge(old.copy(selectedSession = "tools", screen = null))
+        assertEquals("shell", switching.block)
+        assertFalse(switching.acknowledge(old.copy(selectedSession = "tools")).pending)
+    }
+
     @Test fun returningToTheOriginalTabWaitsForItsOwnAcknowledgement() {
         val request = NavigationRequest(block = "original", id = 3)
         val old = AppState(phase = "connected", selectedBlock = "original", screen = emptyScreen, navigationId = 1)

@@ -247,6 +247,13 @@ internal class RexConnection(application: Application, private val scope: Corout
                                     is TerminalUpdate.Full -> decoded.state
                                 }
                                 navigationRequest = navigationRequest.acknowledge(next)
+                                pendingSwipeHistory?.let { (intent, apply) ->
+                                    if (navigationRequest.id != intent.id || !navigationRequest.pending) {
+                                        pendingSwipeHistory = null
+                                        if (navigationRequest.id == intent.id && next.navigationId == intent.id && next.error.isBlank() && next.connected &&
+                                            next.selectedSession == intent.session && next.selectedBlock == intent.block && next.screen != null) apply()
+                                    }
+                                }
                                 pendingTabOrder=pendingTabOrder?.keepFor(next)
                                 pendingPaneOrder=pendingPaneOrder?.keepFor(next)
                                 clipboardDelivery.deliver(next,visible && foreground && !navigationRequest.pending,NetworkSettings.remoteClipboardAllowed(savedEndpoint))
@@ -401,17 +408,26 @@ internal class RexConnection(application: Application, private val scope: Corout
         return command("block", "id" to id, "navigationId" to navigationRequest.id,"keepTiled" to keepTiled,
             "restoreMinimized" to restoreMinimized)
     }
-    fun openPane(session: String,block: String): Boolean {
+    private var pendingSwipeHistory: Pair<NavigationRequest, () -> Unit>? = null
+    fun openPane(session: String,block: String,requireVisibleTab: String? = null,onOpened: (() -> Unit)? = null): Boolean {
         val current=state.value
-        if(!visible || !foreground || !current.connected || current.creating) return false
+        if(handle == 0L || !visible || !foreground || !current.connected || current.creating) return false
         presentation.flush()
-        if(current.selectedSession.isNotBlank() && current.selectedSession!=session) {
+        if(requireVisibleTab == null && current.selectedSession.isNotBlank() && current.selectedSession!=session) {
             lastSessionId=current.selectedSession;preferences.edit {putString("last_session:${current.endpoint}",lastSessionId)}
         }
         cancelDisplay();cancelKeyRepeats();resizeJob?.cancel();activation.navigate();resetModifiers();keyboardRequest=""
-        restoreWorkspace=false;workspace.request(session,block)
+        restoreWorkspace=false
+        if (requireVisibleTab == null) workspace.request(session,block)
         navigationRequest=NavigationRequest(session=session,block=block,id=++navigationSerial)
-        return command("session","id" to session,"block" to block,"navigationId" to navigationRequest.id,"restoreMinimized" to true)
+        return if (requireVisibleTab == null) {
+            command("session", "id" to session, "block" to block, "navigationId" to navigationRequest.id, "restoreMinimized" to true)
+        } else {
+            val intent = navigationRequest
+            val sent = command("session", "id" to session, "block" to block, "navigationId" to intent.id, "requireVisibleTab" to requireVisibleTab)
+            if (sent && onOpened != null) pendingSwipeHistory = intent to onOpened
+            sent
+        }
     }
     fun rememberCurrentTerminal() {
         val current=state.value
@@ -440,9 +456,16 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun jumpLastSession() { if(state.value.sessions.any { it.id==lastSessionId }) selectSession(lastSessionId) }
     fun refreshSessionDetails() { if(state.value.connected) command("sessions_info") }
     private var thumbnailRequests=emptyList<Pair<String,String>>()
+    private var browserCatalogOpen = false
+    private var swipeCatalogOpen = false
     internal fun requestPaneCatalog(open: Boolean, refresh: Boolean=false) {
-        if(!open) thumbnailRequests=emptyList()
-        command("pane_catalog","open" to open,"refresh" to refresh)
+        browserCatalogOpen = open
+        if (!open) requestCatalogThumbnails(emptyList())
+        command("pane_catalog", "open" to (open || swipeCatalogOpen), "refresh" to refresh)
+    }
+    internal fun watchSessionSwipeEdges(open: Boolean) {
+        swipeCatalogOpen = open
+        if (!browserCatalogOpen) command("pane_catalog", "open" to open)
     }
     internal fun requestCatalogThumbnails(targets: List<PaneCatalogTarget>) {
         val requests=targets.asSequence().map {it.session.id to it.pane.block}.distinct().take(16).toList()

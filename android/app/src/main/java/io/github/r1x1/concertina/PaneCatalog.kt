@@ -10,6 +10,7 @@ data class PaneCatalogEntry(
     val title: String,
     val directory: String,
     val tab: String = "",
+    val minimized: Boolean = false,
 )
 
 data class PaneCatalogTab(val session: String, val id: String, val label: String)
@@ -26,7 +27,7 @@ data class PaneCatalogSnapshot(val items: List<PaneCatalogEntry>, val partial: B
                 PaneCatalogEntry(
                     session, block, pane.display("label", 256),
                     ProgramIdentity.resolve(pane.optJSONArray("programs").objects { it as String }),
-                    pane.display("title", 256), pane.display("directory", 1024), pane.optString("tab"),
+                    pane.display("title", 256), pane.display("directory", 1024), pane.optString("tab"), pane.optBoolean("minimized"),
                 )
             }
             val tabs=value.optJSONArray("tabs").objects {it as? JSONObject}.mapNotNull {tab->
@@ -72,6 +73,7 @@ internal object PaneCatalog {
         }
         val cached = snapshot?.items.orEmpty().filter { it.session == state.selectedSession }.associateBy { it.block }
         val live = state.windows.flatMap { window ->
+            val minimized = window.layout.filter { it.minimized }.mapTo(hashSetOf()) { it.id }
             window.blocks.map { block ->
                 val fallback = cached[block.id]
                 PaneCatalogEntry(
@@ -79,6 +81,7 @@ internal object PaneCatalog {
                     state.programs[block.id]?.takeUnless { it.pending } ?: fallback?.program ?: ProgramIdentity.Terminal,
                     state.titles[block.id].orEmpty().ifBlank { fallback?.title.orEmpty() },
                     state.directories[block.id].orEmpty().ifBlank { fallback?.directory.orEmpty() }, window.id,
+                    minimized = block.id in minimized,
                 )
             }
         }

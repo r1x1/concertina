@@ -10,8 +10,10 @@ data class NavigationRequest(val session: String? = null, val block: String? = n
         return copy(
             session = session?.takeUnless { next.selectedSession == it },
             block = block?.takeUnless { requested ->
-                (next.selectedBlock == requested && next.screen != null) ||
-                    next.windows.any {window->window.layout.any {it.id==requested && it.minimized}}
+                (session == null || session == next.selectedSession) && (
+                    (next.selectedBlock == requested && next.screen != null) ||
+                        next.windows.any {window->window.layout.any {it.id==requested && it.minimized}}
+                    )
             },
         )
     }

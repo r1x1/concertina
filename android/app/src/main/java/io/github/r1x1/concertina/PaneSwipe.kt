@@ -42,7 +42,27 @@ internal data class SwipeNeighbor(
     val crossesTab: Boolean,
     val session: SwipeSession? = null,
     val crossesSession: Boolean = false,
-)
+    val sessionStep: Int = 0,
+) {
+    val crossesBoundary: Boolean get() = crossesTab || crossesSession
+}
+
+internal data class SwipePickerSelection(val serial: Long, val target: SwipeNeighbor)
+
+internal fun swipeLocation(tabs: List<SwipeTab>, paneId: String, session: SwipeSession?): SwipeNeighbor? {
+    val tab = tabs.firstOrNull { candidate -> candidate.panes.any { it.id == paneId } } ?: return null
+    val index = tab.panes.indexOfFirst { it.id == paneId }
+    return SwipeNeighbor(tab.panes[index], tab, index, crossesTab = false, session = session)
+}
+
+internal fun swipePreviewFrame(
+    frames: Map<String, TerminalScreen>,
+    session: String,
+    pane: String,
+    activeSession: String,
+    scopedOnly: Boolean = false,
+): TerminalScreen? = (if (!scopedOnly && session == activeSession) frames[pane] else null)
+    ?: frames[catalogThumbnailKey(session, pane)]
 
 internal fun buildSwipeTabs(windows: List<WindowItem>, state: AppState): List<SwipeTab> {
     val populated = windows.mapIndexedNotNull { windowIndex, window ->
@@ -105,9 +125,9 @@ internal fun resolveSwipeNeighbor(
     )
 }
 
-internal fun paneSwipeStep(distance: Float, velocity: Float, threshold: Float): Int {
+internal fun paneSwipeStep(distance: Float, velocity: Float, threshold: Float, deliberate: Boolean = false): Int {
     val far = abs(distance) >= threshold
-    val fast = abs(distance) >= threshold / 3 && distance * velocity > 0 && abs(velocity) >= threshold * 18
+    val fast = !deliberate && abs(distance) >= threshold / 3 && distance * velocity > 0 && abs(velocity) >= threshold * 18
     return when {
         !far && !fast -> 0
         distance < 0 -> 1
@@ -115,15 +135,28 @@ internal fun paneSwipeStep(distance: Float, velocity: Float, threshold: Float): 
     }
 }
 
+/** A session switch must commit the destination the user actually saw arm. */
+internal fun releasedSwipeNeighbor(
+    presented: SwipeNeighbor?,
+    presentedDirection: Int,
+    armed: Boolean,
+    resolved: SwipeNeighbor?,
+    releaseDirection: Int,
+): SwipeNeighbor? = when {
+    presented?.crossesSession == true && presentedDirection == releaseDirection -> presented.takeIf { armed }
+    resolved?.crossesSession == true -> null
+    else -> resolved
+}
+
 /** Gentle pre-threshold resistance gives tab boundaries a tangible physical edge. */
-internal fun tabSwipeVisualOffset(rawDistance: Float, width: Float, threshold: Float): Float {
+internal fun tabSwipeVisualOffset(rawDistance: Float, width: Float, threshold: Float, resistance: Float = .78f): Float {
     if (width <= 0f || rawDistance == 0f) return 0f
     val mag = abs(rawDistance)
     val t = threshold.coerceAtLeast(1f)
     val eased = if (mag <= t) {
-        mag * 0.78f
+        mag * resistance
     } else {
-        t * 0.78f + (mag - t) * 1.0f
+        t * resistance + (mag - t)
     }
     return (eased * sign(rawDistance)).coerceIn(-width, width)
 }
@@ -140,13 +173,17 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
         private set
     var origin by mutableStateOf("")
         private set
+    var originSession by mutableStateOf("")
+        private set
+    var originSessionLabel by mutableStateOf("")
+        private set
     var originTab by mutableStateOf<SwipeTab?>(null)
         private set
     var neighbor by mutableStateOf("")
         private set
     var target by mutableStateOf<SwipeNeighbor?>(null)
         private set
-    var crossesTab by mutableStateOf(false)
+    var crossesBoundary by mutableStateOf(false)
         private set
     var armed by mutableStateOf(false)
         private set
@@ -158,7 +195,7 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
         private set
     private var settling: Job? = null
 
-    /** Returns true when a cross-tab drag crosses into or out of the armed commit zone. */
+    /** Returns true when a boundary drag crosses into or out of the armed commit zone. */
     fun drag(
         block: String,
         sourceTab: SwipeTab?,
@@ -166,41 +203,52 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
         distance: Float,
         width: Int,
         threshold: Float,
+        sourceSession: String = "",
+        sourceSessionLabel: String = "",
     ): Boolean {
         settling?.cancel()
         origin = block
+        originSession = sourceSession
+        originSessionLabel = sourceSessionLabel
         originTab = sourceTab
         neighbor = adjacent.pane.id
         target = adjacent
-        crossesTab = adjacent.crossesTab
+        crossesBoundary = adjacent.crossesBoundary
         committing = false
         direction = if (distance < 0f) 1 else if (distance > 0f) -1 else 0
         departingFrame = null
         val prevArmed = armed
-        val nextArmed = adjacent.crossesTab && abs(distance) >= threshold
+        val nextArmed = adjacent.crossesBoundary && abs(distance) >= threshold
         armed = nextArmed
-        offset = if (adjacent.crossesTab) {
-            tabSwipeVisualOffset(distance, width.toFloat(), threshold)
+        offset = if (adjacent.crossesBoundary) {
+            tabSwipeVisualOffset(distance, width.toFloat(), threshold, if (adjacent.crossesSession) .50f else .78f)
         } else {
             distance.coerceIn(-width.toFloat(), width.toFloat())
         }
-        return adjacent.crossesTab && prevArmed != nextArmed
+        return adjacent.crossesBoundary && prevArmed != nextArmed
     }
 
     fun cancel() {
         settling?.cancel()
         offset = 0f
+        clearTarget()
+    }
+
+    private fun clearTarget() {
+        origin = ""
+        originSession = ""
+        originSessionLabel = ""
         neighbor = ""
         originTab = null
         target = null
-        crossesTab = false
+        crossesBoundary = false
         armed = false
         committing = false
         direction = 0
         departingFrame = null
     }
 
-    fun settle(end: Float, frame: TerminalScreen? = null, durationMillis: Int = if (crossesTab) TabNavigationMillis else NavigationMillis) {
+    fun settle(end: Float, frame: TerminalScreen? = null, durationMillis: Int = if (crossesBoundary) TabNavigationMillis else NavigationMillis) {
         settling?.cancel()
         departingFrame = frame
         committing = end != 0f
@@ -212,14 +260,7 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
                 animationSpec = tween(durationMillis, easing = FastOutSlowInEasing),
             ) { value, _ -> offset = value }
             offset = 0f
-            neighbor = ""
-            originTab = null
-            target = null
-            crossesTab = false
-            armed = false
-            committing = false
-            direction = 0
-            departingFrame = null
+            clearTarget()
         }
     }
 }

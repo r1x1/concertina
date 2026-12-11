@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
@@ -189,8 +190,9 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
     val sessionLabel=if(preview) "Preview" else state.sessions.firstOrNull {it.id==session}?.label.orEmpty()
     val window=windows.firstOrNull {w->w.blocks.any {it.id==selected}}
     val block=window?.blocks?.firstOrNull {it.id==selected}
-    val program=state.programs[selected] ?: ProgramIdentity.Terminal
-    val title=program.paneTitle(block?.label.orEmpty(),state.titles[selected].orEmpty())
+    val currentSession = preview || session == state.selectedSession
+    val program = if (currentSession) state.programs[selected] ?: ProgramIdentity.Terminal else ProgramIdentity.Loading
+    val title = program.paneTitle(block?.label.orEmpty(), state.titles[selected].takeIf { currentSession }.orEmpty())
     val ready=state.connected && !nav.pending && !state.creating
     val controlled=ready && state.controlled && client.hasScreen
     val phase=if(model.activeConnectionRequested && state.phase in listOf("disconnected","paused")) {
@@ -337,6 +339,24 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                         val swipeTabs = remember(windows, state.programs, state.titles) {
                             buildSwipeTabs(windows, state)
                         }
+                        val currentSwipeSession = remember(state.sessions, session) { swipeSessionPosition(state.sessions, session) }
+                        val boundaryTab = remember(swipeTabs, selected) {
+                            swipeTabs.firstOrNull { tab -> tab.panes.any { it.id == selected } }
+                        }
+                        val atSessionEdge = currentSwipeSession != null && boundaryTab != null && (
+                            (currentSwipeSession.index > 0 && boundaryTab.index == 0) ||
+                            (currentSwipeSession.index < currentSwipeSession.totalSessions - 1 && boundaryTab.index == boundaryTab.totalTabs - 1))
+                        val watchEdges = showingPane && ready && !preview && atSessionEdge
+                        DisposableEffect(client, state.connectionEpoch, watchEdges) {
+                            if (watchEdges) client.watchSessionSwipeEdges(true)
+                            onDispose { if (watchEdges) client.watchSessionSwipeEdges(false) }
+                        }
+                        val sessionEdges = remember(watchEdges, state.sessions, session, state.paneCatalog) {
+                            if (watchEdges) listOf(-1, 1).associateWith { step ->
+                                adjacentSessionPane(state.sessions, session, state.paneCatalog, step)
+                            } else emptyMap()
+                        }
+                        var pickerSelection by remember(client) { mutableStateOf<SwipePickerSelection?>(null) }
                         val canNavigatePanes = (state.connected && !state.creating) || preview
                         val steadyControlled = rememberSteadyFlag(controlled, state.connected || preview)
                         val activityByBlock = remember(state.activity, session) {
@@ -345,7 +365,7 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                                 .groupBy { it.block }
                                 .mapValues { (_, items) -> items.minByOrNull { it.state.priority } }
                         }
-                        val paneStatus = paneTileStatus(state, activityByBlock[selected], selected, unread = 0)
+                        val paneStatus = if (currentSession) paneTileStatus(state, activityByBlock[selected], selected, unread = 0) else PaneTileStatus(null, "", null, false, 0, null)
                         val siblingItems = visibleBlocks.map { item ->
                             val siblingProgram = state.programs[item.id] ?: ProgramIdentity.Terminal
                             val siblingTitle = siblingProgram.paneTitle(item.label, state.titles[item.id].orEmpty())
@@ -360,15 +380,22 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                             networkAvailable = model.networkAvailable,
                             ready = ready,
                             controlled = steadyControlled,
-                            directory = state.directories[selected].orEmpty(),
+                            directory = state.directories[selected].takeIf { currentSession }.orEmpty(),
                             sessionLabel = sessionLabel,
                             siblings = siblingItems,
                             selectedId = selected,
                             onNewPane = { client.createPane(selected) },
                             onBrowser = ::openWorkspaceFromPane,
-                            onSelectPane = ::openPane,
+                            onSelectPane = { id ->
+                                if (id != selected && focusPaneTarget(id)) {
+                                    swipeLocation(swipeTabs, id, currentSwipeSession)?.let { location ->
+                                        pickerSelection = SwipePickerSelection((pickerSelection?.serial ?: 0L) + 1L, location)
+                                    }
+                                }
+                            },
                             onMenu = { go(Page.ACTIONS) },
                         )
+                        var noticeHeight by remember { mutableIntStateOf(0) }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             FocusedPane(
                                 client, state, selected, model.fontSize, controlled, showingPane, model.enterSubmits,
@@ -382,9 +409,21 @@ private enum class Page { WORKSPACE, ACTIONS, PREFERENCES, APPEARANCE, FONT, KEY
                                 onNotice = { model.notificationNotice = it },
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
                                 onOpenPane = ::focusPaneTarget,
+                                swipeSession = currentSwipeSession,
+                                adjacentSession = { step -> sessionEdges[step] },
+                                onOpenSwipe = { target ->
+                                    if (target.crossesSession) model.openSessionSwipe(client, paneTarget, target)
+                                    else focusPaneTarget(target.pane.id)
+                                },
+                                swipeThumbnail = { id, pane -> client.paneFrames[catalogThumbnailKey(id, pane)] },
+                                pickerSelection = pickerSelection,
+                                swipeIndicatorTop = with(LocalDensity.current) { noticeHeight.toDp() },
                                 terminalVoiceTyping = model.terminalVoiceTyping,
                             )
                             OtherOwnerNotice(selected,state.otherOwner && !controlled,ready,client.screenDimensions,{client.takeControl(false)})
+                            Box(Modifier.align(Alignment.TopCenter).onSizeChanged { noticeHeight = it.height }) {
+                                if (!browsing) ContentNoticeHost()
+                            }
                         }
                         PaneInputRow(
                             model, client, state, controlled, ready, keyboardShown,

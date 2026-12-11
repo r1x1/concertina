@@ -175,6 +175,15 @@ fn visible_target(windows: &Value, block: String) -> String {
         .unwrap_or_default().to_owned()
 }
 
+fn view_has_visible_terminal(view: &Value, tab: &str, block: &str) -> bool {
+    view["windows"].as_array().into_iter().flatten()
+        .filter(|window| window["window_id"] == tab)
+        .flat_map(|window| window["layers"].as_array().into_iter().flatten())
+        .filter(|layer| layer["state"] != "minimized")
+        .flat_map(|layer| layer["blocks"].as_array().into_iter().flatten())
+        .any(|pane| pane["block_id"] == block && pane["creator_name"] == "com.superlogical.terminal")
+}
+
 fn terminal_edit_call(windows:&Value,session:&str,value:&Value)->Result<(&'static str,Value)> {
     ensure!(value["session"].as_str()==Some(session),"The selected session changed");
     let kind=value["type"].as_str().context("terminal action required")?;
@@ -1840,6 +1849,31 @@ impl Actor {
                     .as_str()
                     .context("session ID required")?
                     .to_owned();
+                let verified = if let Some(tab) = value["requireVisibleTab"].as_str()
+                    .filter(|_| self.selected_session != session)
+                {
+                    // A swipe specifies an exact visible pane from a passive catalog.
+                    // Confirm it on the destination attachment before dismantling the live source.
+                    let block = value["block"].as_str().context("Swipe pane ID required")?;
+                    let control = self.control.as_mut().context("not connected")?;
+                    let attached = control.attach(&session).await;
+                    let superseded = value["navigationId"].as_u64()
+                        .is_some_and(|id| id < self.latest_navigation.load(Ordering::Acquire));
+                    if !superseded && attached.as_ref().is_ok_and(|reply| view_has_visible_terminal(&reply["view"], tab, block)) {
+                        Some(attached?)
+                    } else {
+                        if attached.is_ok() || attached.as_ref().is_err_and(|error| !missing_terminal(error)) {
+                            let _ = tokio::time::timeout(Duration::from_millis(350),
+                                control.call("session.detach", json!({"session_id":session}))).await;
+                        }
+                        if superseded { return Ok(()); }
+                        self.invalidate_pane_catalog();
+                        attached.context("Could not verify the destination session. Try again.")?;
+                        anyhow::bail!("The destination pane is no longer visible. Refresh Workspace and try again.");
+                    }
+                } else {
+                    None
+                };
                 if self.selected_session != session {
                     self.recent_close = None;
                     self.preview_task = None;
@@ -1864,7 +1898,11 @@ impl Actor {
                     }
                 }
                 self.navigation_id = value["navigationId"].as_u64().unwrap_or(0);
-                let attached = match self.control.as_mut().context("not connected")?.attach(&session).await {
+                let attached = match verified {
+                    Some(attached) => Ok(attached),
+                    None => self.control.as_mut().context("not connected")?.attach(&session).await,
+                };
+                let attached = match attached {
                     Ok(attached) => attached,
                     Err(error) if missing_terminal(&error) => {
                         self.clear_ended_session(session);

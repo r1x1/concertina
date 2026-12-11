@@ -380,6 +380,30 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         openFocusedPane=true
         return true
     }
+    internal fun openSessionSwipe(client: RexConnection, origin: Pair<String, String>, target: SwipeNeighbor): Boolean {
+        val destination = target.session ?: return false
+        val state = client.chromeState.value
+        if (client !== activeClient || !foreground || !state.connected || state.creating || client.navigationRequest.pending ||
+            origin.first != state.selectedSession || origin.second != state.selectedBlock) return false
+        val sourceIndex = state.sessions.indexOfFirst { it.id == origin.first }
+        val targetIndex = state.sessions.indexOfFirst { it.id == destination.id }
+        if (sourceIndex < 0 || targetIndex < 0 || targetIndex == sourceIndex) return false
+        val step = targetIndex.compareTo(sourceIndex)
+        if (step != target.sessionStep) return false
+        val tabs = buildSwipeTabs(client.orderedWindows(state), state)
+        if (tabs.none { tab -> tab.panes.any { it.id == origin.second } } ||
+            resolveSwipeNeighbor(tabs, origin.second, step) != null) return false
+        val next = adjacentSessionPane(state.sessions, origin.first, state.paneCatalog, step) ?: return false
+        if (next.session?.id != destination.id || next.pane.id != target.pane.id || next.tab.id != target.tab.id) return false
+        val previousKey = sessionKey(activeServerId, origin.first)
+        return client.openPane(destination.id, target.pane.id, requireVisibleTab = target.tab.id) {
+            if (activeClient === client) {
+                lastSessionKey = previousKey
+                preferences.edit { putString("last_global_session", previousKey) }
+            }
+        }
+    }
+
     internal fun createSessionOn(server: ServerProfile,label: String): Boolean {
         val client=connections[server.id] ?: return false
         if(!foreground || client.savedEndpoint!=server.endpoint || !client.createSession(label)) return false
