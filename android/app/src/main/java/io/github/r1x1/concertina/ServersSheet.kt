@@ -255,30 +255,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     label={Text(if(server==null) "Name (optional)" else "Name")},singleLine=true,
                     enabled=!busy,textStyle=SettingsType.body,shape=shape)
             }
-            OutlinedTextField(endpoint,{endpoint=it;error=null},Modifier.fillMaxWidth(),label={Text("Server URL")},singleLine=true,
-                enabled=!busy,isError=urlState is ServerUrlCheck.Error,textStyle=SettingsType.body.copy(fontFamily=MonoUi),shape=shape,
-                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),
-                placeholder={Text("https://host.tailnet.ts.net",style=SettingsType.detail,fontFamily=MonoUi)},
-                supportingText={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                    ServerUrlStatus(urlState)
-                    changeImpact?.let {Text(it.description,style=SettingsType.detail,color=colors.onSurfaceVariant)}
-                }})
-            if(route==ServerNetworkRoute.PHONE && urlState is ServerUrlCheck.Error)
-                LocalNetworkPermissionAction(onGranted={checkAttempt++})
-            if (info != null) {
-                ServerDetails(
-                    info, status.identity.takeIf { reachable }.orEmpty(),
-                    Modifier.fillMaxWidth().background(colors.surfaceContainerLow, shape).padding(12.dp),
-                )
-                if (info.windows) {
-                    WindowsShellField(windowsShell, enabled = !busy) { choice ->
-                        shellChoice = choice
-                        shellEndpoint = normalized
-                        error = null
-                    }
-                }
-            }
-            if(normalized!=null) {
+            val connectionNetwork: @Composable ()->Unit = {
                 Column {
                     ExposedDropdownMenuBox(routesOpen,{if(!busy) routesOpen=it}) {
                         OutlinedTextField(route.label,{},Modifier.fillMaxWidth()
@@ -302,8 +279,33 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         Text("Tailscale settings",style=SettingsType.detail)
                     }
                 }
-                if(ssh) SshKeyEditor(selectedKey,enabled=!busy) {selectedKey=it}
             }
+            if(server!=null && normalized!=null) connectionNetwork()
+            OutlinedTextField(endpoint,{endpoint=it;error=null},Modifier.fillMaxWidth(),label={Text("Server URL")},singleLine=true,
+                enabled=!busy,isError=urlState is ServerUrlCheck.Error,textStyle=SettingsType.body.copy(fontFamily=MonoUi),shape=shape,
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri),
+                placeholder={Text("https://host.tailnet.ts.net",style=SettingsType.detail,fontFamily=MonoUi)},
+                supportingText={Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    ServerUrlStatus(urlState)
+                    changeImpact?.let {Text(it.description,style=SettingsType.detail,color=colors.onSurfaceVariant)}
+                }})
+            if(route==ServerNetworkRoute.PHONE && urlState is ServerUrlCheck.Error)
+                LocalNetworkPermissionAction(onGranted={checkAttempt++})
+            if (info != null) {
+                ServerDetails(
+                    info, status.identity.takeIf { reachable }.orEmpty(),
+                    Modifier.fillMaxWidth().background(colors.surfaceContainerLow, shape).padding(12.dp),
+                )
+                if (info.windows) {
+                    WindowsShellField(windowsShell, enabled = !busy) { choice ->
+                        shellChoice = choice
+                        shellEndpoint = normalized
+                        error = null
+                    }
+                }
+            }
+            if(server==null && normalized!=null) connectionNetwork()
+            if(ssh) SshKeyEditor(selectedKey,enabled=!busy) {selectedKey=it}
             error?.let {Text(it,color=colors.error,style=SettingsType.detail)}
             if(server!=null && (onDisconnect!=null || onRemove!=null)) {
                 HorizontalDivider(color=colors.outlineVariant.copy(alpha=.55f))

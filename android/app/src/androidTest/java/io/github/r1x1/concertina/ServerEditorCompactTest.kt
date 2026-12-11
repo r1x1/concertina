@@ -33,6 +33,14 @@ class ServerEditorCompactTest {
         ui.waitUntil(5_000) {saved==("studio" to "https://studio.example")}
     }
 
+    @Test fun editingAServerShowsConnectionNetworkAboveServerUrl() {
+        val server=ServerProfile.create("Studio","https://studio.example")
+        ui.setContent {ServerEditor(server,{},status=ServerStatus("connected")) {null}}
+        val network=ui.onNodeWithText("Connection network").getUnclippedBoundsInRoot()
+        val url=ui.onNodeWithText("Server URL").getUnclippedBoundsInRoot()
+        assertTrue(network.bottom<=url.top)
+    }
+
     @Test fun disconnectRequiresConfirmationAndKeepsTheDraft() {
         val server=ServerProfile.create("Shipyard","https://shipyard.example")
         var connected by mutableStateOf(true)
