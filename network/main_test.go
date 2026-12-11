@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"golang.org/x/crypto/ssh"
 	"io"
@@ -441,5 +442,74 @@ func TestStatusLimit(t *testing.T) {
 	}
 	if _, err := boundedStatus(strings.NewReader(strings.Repeat("x", maxStatusBytes+1))); err == nil {
 		t.Fatal("accepted oversized response")
+	}
+}
+
+func TestSharedSSHStreamsSurviveRejectAndUseSeparateBulkTransport(t *testing.T) {
+	endpoint, key, fp := testSSH(t, true)
+	u, _ := url.Parse(endpoint)
+	reset(t, configuration{Trusted: map[string]string{hostIdentity(u): fp}})
+	defer reset(t, configuration{})
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	live, err := dialStream(ctx, endpoint, &key, terminalStream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
+	state.Lock()
+	primary := state.clients[endpoint]
+	primary.channelRTT = 30 * time.Millisecond
+	state.Unlock()
+	large, err := dialStream(ctx, endpoint, &key, bulkStream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer large.Close()
+	state.Lock()
+	secondary := state.bulk[endpoint]
+	state.Unlock()
+	if secondary == nil || secondary == primary {
+		t.Fatal("large transfer shared the busy terminal transport")
+	}
+	bad := *u
+	bad.Path = "/missing"
+	if _, err := openChannel(ctx, primary, &bad); err == nil {
+		t.Fatal("invalid socket accepted")
+	}
+	for _, conn := range []net.Conn{live, large} {
+		if _, err := conn.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		var echo [1]byte
+		if _, err := io.ReadFull(conn, echo[:]); err != nil || echo[0] != 'x' {
+			t.Fatalf("echo %v %v", echo, err)
+		}
+	}
+}
+
+func TestCancellingLastSSHWaiterStopsHandshake(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	endpoint, _ := url.Parse("ssh://tester@" + listener.Addr().String())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() { key := ""; _, err := sshClient(ctx, endpoint, &key); finished <- err }()
+	c, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	cancel()
+	if err := <-finished; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	c.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := io.Copy(io.Discard, c); err != nil {
+		t.Fatalf("unwanted login still active: %v", err)
 	}
 }

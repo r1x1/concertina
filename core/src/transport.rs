@@ -3,7 +3,7 @@ use futures_util::{Sink, Stream};
 use percent_encoding::percent_decode_str;
 use std::time::Duration;
 use tokio_tungstenite::{
-    client_async_with_config, connect_async_with_config,
+    client_async_with_config, Connector,
     tungstenite::{self, Message, client::IntoClientRequest, protocol::WebSocketConfig},
 };
 use url::Url;
@@ -27,6 +27,25 @@ impl<T> Socket for T where
 {
 }
 pub type Ws = Box<dyn Socket>;
+
+// Session tickets belong to the verified server and route that issued them.
+fn tls_connector(url: &Url, scope: u64, draft: bool) -> Option<Connector> {
+    if !matches!(url.scheme(),"https"|"wss") {return None}
+    use std::{collections::VecDeque,sync::{Arc,LazyLock,Mutex}};
+    type Entry=(String,u64,Arc<rustls::ClientConfig>);
+    static CONFIGS: LazyLock<Mutex<VecDeque<Entry>>>=LazyLock::new(Mutex::default);
+    let mut configs=CONFIGS.lock().unwrap_or_else(|error|error.into_inner());
+    if !draft && let Some((_,_,config))=configs.iter().find(|(origin,route,_)|origin==url.as_str() && *route==scope) {
+        return Some(Connector::Rustls(config.clone()))
+    }
+    let roots=rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config=Arc::new(rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth());
+    if !draft {
+        if configs.len()>=32 {configs.pop_front();}
+        configs.push_back((url.to_string(),scope,config.clone()));
+    }
+    Some(Connector::Rustls(config))
+}
 
 #[derive(Clone)]
 pub struct Endpoint {
@@ -84,6 +103,12 @@ impl Endpoint {
     pub(crate) fn address(&self)->&str { self.url.as_str() }
 
     pub async fn open(&self, path: &str, protocol: &str) -> Result<Ws> {
+        self.open_stream(path,protocol,false).await
+    }
+
+    pub(crate) async fn open_stream(&self,path:&str,protocol:&str,large_upload:bool) -> Result<Ws> {
+        #[cfg(not(target_os="android"))]
+        let _=large_upload;
         let unix = self.url.scheme() == "unix";
         let ssh = self.url.scheme() == "ssh";
         let mut url = if unix || ssh {
@@ -129,20 +154,38 @@ impl Endpoint {
                     bail!("Unix sockets are unsupported on this platform");
                 }
             } else {
-                #[cfg(target_os = "android")]
-                if ssh || crate::network::enabled() || self.probe_options.is_some() {
-                    let stream = crate::network::connect(self.url.to_string(), self.timeout, self.probe_options.clone()).await?;
-                    let (ws, response) = tokio_tungstenite::client_async_tls_with_config(request, stream, Some(config), None).await?;
-                    ensure!(response.headers().get("Sec-WebSocket-Protocol").and_then(|h|h.to_str().ok()) == Some(protocol), "server did not negotiate {protocol}");
-                    return Ok(Box::new(ws) as Ws);
+                #[cfg(target_os="android")]
+                {
+                    trait ByteStream: tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin+Send {}
+                    impl<T:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin+Send> ByteStream for T {}
+                    let route=crate::network::route(self.address())?;
+                    let draft=self.probe_options.is_some();
+                    let connector=tls_connector(&self.url,route & !2,draft);
+                    let stream:Box<dyn ByteStream>=if ssh || route & 1 != 0 || draft {
+                        let purpose=if large_upload {2} else if protocol==TERMINAL {1} else {0};
+                        Box::new(crate::network::connect(self.url.to_string(),self.timeout,self.probe_options.clone(),purpose).await?)
+                    } else {
+                        let host=self.url.host_str().context("missing server host")?.trim_matches(['[',']']);
+                        let port=self.url.port_or_known_default().context("missing server port")?;
+                        let tcp=tokio::net::TcpStream::connect((host,port)).await?;
+                        tcp.set_nodelay(true)?;
+                        if route & 2 != 0 {
+                            socket2::SockRef::from(&tcp).set_tcp_keepalive(&socket2::TcpKeepalive::new()
+                                .with_time(Duration::from_secs(20)).with_interval(Duration::from_secs(15)).with_retries(9))?;
+                        }
+                        Box::new(tcp)
+                    };
+                    let (ws,response)=tokio_tungstenite::client_async_tls_with_config(request,stream,Some(config),connector).await?;
+                    (Box::new(ws),response)
                 }
-                ensure!(!ssh, "SSH transport is available in the Android app");
-                let (ws, response) = connect_async_with_config(request, Some(config), true)
-                    .await
-                    .context(
-                        "direct WebSocket connection (check Tailscale and the existing listener)",
-                    )?;
-                (Box::new(ws), response)
+                #[cfg(not(target_os="android"))]
+                {
+                    ensure!(!ssh,"SSH transport is available in the Android app");
+                    let connector=tls_connector(&self.url,0,false);
+                    let (ws,response)=tokio_tungstenite::connect_async_tls_with_config(request,Some(config),true,connector)
+                        .await.context("direct WebSocket connection (check Tailscale and the existing listener)")?;
+                    (Box::new(ws),response)
+                }
             };
             ensure!(
                 response
@@ -180,6 +223,18 @@ pub async fn receive(ws: &mut Ws) -> Result<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tls_tickets_are_scoped_to_route_and_server() {
+        let config=|host,route,draft|match tls_connector(&Url::parse(host).unwrap(),route,draft) {
+            Some(Connector::Rustls(c))=>c,_=>panic!("missing TLS connector")
+        };
+        let server="https://first.test";
+        let first=config(server,1,false);
+        assert!(std::sync::Arc::ptr_eq(&first,&config(server,1,false)));
+        for other in [config(server,5,false),config("https://other.test",1,false),config(server,1,true)] {
+            assert!(!std::sync::Arc::ptr_eq(&first,&other));
+        }
+    }
     #[test]
     fn explicit_endpoints_only() {
         for url in [

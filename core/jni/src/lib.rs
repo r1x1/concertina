@@ -271,11 +271,26 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_networkComman
 }
 
 
+static PROBES: std::sync::LazyLock<Mutex<HashMap<u64,tokio::sync::watch::Sender<bool>>>>=std::sync::LazyLock::new(Mutex::default);
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_createProbe(_env:JNIEnv,_class:JClass)->jlong {
+    let id=NEXT.fetch_add(1,Ordering::Relaxed);
+    PROBES.lock().unwrap_or_else(|e|e.into_inner()).insert(id,tokio::sync::watch::channel(false).0);
+    id as jlong
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_cancelProbe(_env:JNIEnv,_class:JClass,id:jlong) {
+    if let Some(signal)=PROBES.lock().unwrap_or_else(|e|e.into_inner()).remove(&(id as u64)) {signal.send_replace(true);}
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_probeServer(
-    mut env: JNIEnv, _class: JClass, endpoint: JString, built_in: jni::sys::jboolean, key: JString,
+    mut env: JNIEnv, _class: JClass, id: jlong, endpoint: JString, built_in: jni::sys::jboolean, key: JString,
 ) -> jstring {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> anyhow::Result<serde_json::Value> {
+        let mut cancelled=PROBES.lock().unwrap_or_else(|e|e.into_inner()).get(&(id as u64))
+            .ok_or_else(||anyhow::anyhow!("Probe cancelled"))?.subscribe();
         let endpoint: String = env.get_string(&endpoint)?.into();
         let key: String = env.get_string(&key)?.into();
         use std::time::Duration;
@@ -286,11 +301,14 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_probeServer(
         let _ = (built_in, key);
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let result = runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {biased;
+            _=cancelled.changed()=>anyhow::bail!("Probe cancelled"),
+            result=tokio::time::timeout(Duration::from_secs(5), async {
                 let mut control = concertina_core::control::Control::connect(endpoint, None, Default::default()).await?;
                 let version = control.call("server.version", serde_json::json!({})).await?;
                 Ok::<_, anyhow::Error>(version)
-            }).await?
+            })=>result?,
+            }
         });
         runtime.shutdown_background();
         result

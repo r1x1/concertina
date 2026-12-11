@@ -131,7 +131,7 @@ pub async fn upload_in_session(
                 return Err(error);
             }
         };
-        ws = Some(request.endpoint.open("/api/data", BYTES).await?);
+        ws = Some(request.endpoint.open_stream("/api/data", BYTES,size>=1024*1024).await?);
         let stream = ws.as_mut().unwrap();
         bytes_handshake(stream, &ticket, request.endpoint.timeout).await?;
         phase = Phase::Sending;

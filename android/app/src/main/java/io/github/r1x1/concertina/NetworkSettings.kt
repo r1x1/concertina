@@ -87,7 +87,13 @@ internal object NetworkSettings {
         withContext(serverChecks) {
             val response=try {
                 val key=keyId?.takeIf { endpoint.startsWith("ssh://") }?.let {decrypt(keyLibrary().secret(it))}.orEmpty()
-                JSONObject(NativeBridge.probeServer(endpoint,route==ServerNetworkRoute.BUILTIN,key))
+                suspendCancellableCoroutine<JSONObject> { reply ->
+                    val id=NativeBridge.createProbe()
+                    reply.invokeOnCancellation {NativeBridge.cancelProbe(id)}
+                    try {
+                        if(reply.isActive) reply.resumeWith(Result.success(JSONObject(NativeBridge.probeServer(id,endpoint,route==ServerNetworkRoute.BUILTIN,key))))
+                    } finally {NativeBridge.cancelProbe(id)}
+                }
             } catch(error: Exception) {
                 if(error is CancellationException) throw error
                 return@withContext ServerUrlCheck.Error("Connection check failed")
