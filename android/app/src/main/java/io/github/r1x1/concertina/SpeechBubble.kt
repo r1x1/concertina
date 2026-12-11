@@ -10,8 +10,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -72,11 +75,34 @@ internal class SpeechBubblePositioner(private val edge: Int,private val tail: In
     return remember(edge,tail) {SpeechBubblePositioner(edge,tail) {latestBounds(it)}}
 }
 
-@Composable internal fun SpeechBubble(positioner: SpeechBubblePositioner,modifier: Modifier=Modifier,content: @Composable ()->Unit) {
-    val shape=remember(positioner.tip,positioner.above) {SpeechBubbleShape(positioner.tip,positioner.above)}
-    val opacity=remember(positioner) {Animatable(0f)}
-    LaunchedEffect(opacity) {opacity.animateTo(1f,tween(FeedbackMillis))}
-    Box(modifier.graphicsLayer {alpha=opacity.value}.shadow(4.dp,shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .border(1.dp,MaterialTheme.colorScheme.outline,shape)
-        .padding(top=if(positioner.above) 0.dp else bubbleTail,bottom=if(positioner.above) bubbleTail else 0.dp)) {content()}
+@Composable internal fun SpeechBubble(
+    positioner: SpeechBubblePositioner,
+    modifier: Modifier = Modifier,
+    bottomTailColor: Color? = null,
+    content: @Composable () -> Unit,
+) {
+    val shape = remember(positioner.tip, positioner.above) { SpeechBubbleShape(positioner.tip, positioner.above) }
+    val opacity = remember(positioner) { Animatable(0f) }
+    LaunchedEffect(opacity) { opacity.animateTo(1f, tween(FeedbackMillis)) }
+    Box(
+        modifier
+            .graphicsLayer { alpha = opacity.value }
+            .shadow(4.dp, shape)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .drawBehind {
+                if (positioner.above && bottomTailColor != null) {
+                    val tailPx = bubbleTail.toPx()
+                    drawRect(bottomTailColor, Offset(0f, size.height - tailPx - 1f), Size(size.width, tailPx + 1f))
+                }
+            },
+    ) {
+        Box(
+            Modifier.padding(
+                top = if (positioner.above) 0.dp else bubbleTail,
+                bottom = if (positioner.above) bubbleTail else 0.dp,
+            ),
+        ) { content() }
+        Box(Modifier.matchParentSize().border(1.dp, MaterialTheme.colorScheme.outline, shape))
+    }
 }

@@ -42,6 +42,7 @@ import androidx.compose.ui.window.PopupProperties
     focusable: Boolean = false,
     triggerBounds: Rect? = null,
     fitAvailableHeight: Boolean = false,
+    bottomTailColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
     BackHandler(enabled = !focusable, onBack = onDismissRequest)
@@ -54,7 +55,7 @@ import androidx.compose.ui.window.PopupProperties
         val maxHeight = if (fitAvailableHeight) {
             with(LocalDensity.current) { positioner.availableHeight?.toDp() } ?: Dp.Infinity
         } else Dp.Infinity
-        SpeechBubble(positioner, modifier.heightIn(max = maxHeight), content)
+        SpeechBubble(positioner, modifier.heightIn(max = maxHeight), bottomTailColor, content)
     }
 }
 

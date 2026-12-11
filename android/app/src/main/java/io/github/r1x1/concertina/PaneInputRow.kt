@@ -9,13 +9,17 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +28,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,6 +46,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -385,91 +393,266 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, EDITING }
         ) {
             DockKeyLabel("Fn", keyPalette.content, emphasized = expanded)
         }
-        if (expanded) ContextMenuPopup(
-            onDismissRequest = { menu = ExtraKeysMenu.CLOSED },
-            modifier = Modifier.width(276.dp).semantics { contentDescription = "Fn menu" },
-            triggerBounds = screenAnchor,
-            fitAvailableHeight = true,
-        ) {
-            DisposableEffect(cells) { onDispose { cells.clear() } }
+        if (expanded) {
             val editing = menu == ExtraKeysMenu.EDITING
-            val sections = if (editing) FnSections else FnSections.map { section ->
-                section.copy(keys = section.keys.filter { it.id !in hiddenKeys })
-            }.filter { it.keys.isNotEmpty() }
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val title = when {
-                        editing -> "Choose visible keys"
-                        macroCells.isNotEmpty() -> "Macros"
-                        else -> sections.firstOrNull()?.title ?: "Fn menu"
-                    }
-                    Text(title, Modifier.weight(1f).semantics { heading() },
-                        style = SettingsType.section, color = colors.onSurfaceVariant)
-                    Box(
-                        Modifier.size(width = 44.dp, height = 32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button) {
-                                menu = if (editing) ExtraKeysMenu.TAPPED else ExtraKeysMenu.EDITING
-                            }
-                            .semantics { contentDescription = if (editing) "Done editing Fn menu" else "Edit Fn menu" }
-                            .padding(end = 8.dp),
-                        contentAlignment = Alignment.CenterEnd,
+            val showMacros = !editing && macroCells.isNotEmpty()
+            val trayPalette = remember(colors) { fnMacroTrayPalette(colors) }
+            ContextMenuPopup(
+                onDismissRequest = { menu = ExtraKeysMenu.CLOSED },
+                modifier = Modifier.width(276.dp).semantics { contentDescription = "Fn menu" },
+                triggerBounds = screenAnchor,
+                fitAvailableHeight = true,
+                bottomTailColor = if (showMacros) trayPalette.tray else null,
+            ) {
+                DisposableEffect(cells) { onDispose { cells.clear() } }
+                val sections = if (editing) FnSections else FnSections.map { section ->
+                    section.copy(keys = section.keys.filter { it.id !in hiddenKeys })
+                }.filter { it.keys.isNotEmpty() }
+                Column(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        ChromeSymbol(
-                            if (editing) ChromeIcon.CHECK else ChromeIcon.EDIT,
-                            Modifier.size(16.dp),
-                            if (editing) colors.primary else colors.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (!editing) for ((code, macro) in macroCells) {
-                    val current = highlighted == code
-                    Box(Modifier.onGloballyPositioned { cells[code] = it }
-                        .background(if (current) colors.primaryContainer else Color.Transparent)
-                        .semantics(mergeDescendants = true) { selected = current }) {
-                        MenuAction(macro.label, ChromeIcon.PLAY, enabled = controlled) {
-                            menu = ExtraKeysMenu.CLOSED
-                            onMacro(macro)
-                        }
-                    }
-                }
-                for ((index, section) in sections.withIndex()) {
-                    if (editing || macroCells.isNotEmpty() || index > 0) {
-                        Text(section.title, Modifier.semantics { heading() },
-                            style = SettingsType.section, color = colors.onSurfaceVariant)
-                    }
-                    for (row in section.keys.chunked(section.columns)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            for (item in row) {
-                                ExtraKeyCap(
-                                    label = item.keyCap,
-                                    description = item.label,
-                                    enabled = controlled || editing,
-                                    highlighted = highlighted == item.terminal,
-                                    visibleInMenu = if (editing) item.id !in hiddenKeys else null,
-                                    modifier = Modifier.weight(1f).onGloballyPositioned { cells[item.terminal] = it },
-                                    onClick = { if (editing) onToggleKey(item) else onKey(item.terminal) },
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            val title = if (editing) "Choose visible keys" else sections.firstOrNull()?.title ?: "Fn menu"
+                            Text(
+                                title,
+                                Modifier.weight(1f).semantics { heading() },
+                                style = SettingsType.section,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Box(
+                                Modifier.size(width = 44.dp, height = 32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button) {
+                                        menu = if (editing) ExtraKeysMenu.TAPPED else ExtraKeysMenu.EDITING
+                                    }
+                                    .semantics { contentDescription = if (editing) "Done editing Fn menu" else "Edit Fn menu" }
+                                    .padding(end = 8.dp),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                ChromeSymbol(
+                                    if (editing) ChromeIcon.CHECK else ChromeIcon.EDIT,
+                                    Modifier.size(16.dp),
+                                    if (editing) colors.primary else colors.onSurfaceVariant,
                                 )
                             }
-                            repeat(section.columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                        for ((index, section) in sections.withIndex()) {
+                            if (editing || index > 0) {
+                                Text(
+                                    section.title,
+                                    Modifier.semantics { heading() },
+                                    style = SettingsType.section,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            for (row in section.keys.chunked(section.columns)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    for (item in row) {
+                                        ExtraKeyCap(
+                                            label = item.keyCap,
+                                            description = item.label,
+                                            enabled = controlled || editing,
+                                            highlighted = highlighted == item.terminal,
+                                            visibleInMenu = if (editing) item.id !in hiddenKeys else null,
+                                            modifier = Modifier.weight(1f).onGloballyPositioned { cells[item.terminal] = it },
+                                            onClick = { if (editing) onToggleKey(item) else onKey(item.terminal) },
+                                        )
+                                    }
+                                    repeat(section.columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                        if (enterAction != null && !editing) {
+                            HorizontalDivider(color = colors.outline.copy(alpha = 0.35f))
+                            val current = highlighted == ToolbarKey.ENTER.terminal
+                            Box(Modifier.onGloballyPositioned { cells[ToolbarKey.ENTER.terminal] = it }
+                                .background(if (current) colors.primaryContainer else Color.Transparent)
+                                .semantics(mergeDescendants = true) { selected = current }) {
+                                MenuAction(enterAction.label, enterAction.icon, enabled = controlled) {
+                                    menu = ExtraKeysMenu.CLOSED
+                                    onEnter()
+                                }
+                            }
                         }
                     }
-                }
-                if (enterAction != null && !editing) {
-                    HorizontalDivider(color = colors.outline.copy(alpha = 0.35f))
-                    val current = highlighted == ToolbarKey.ENTER.terminal
-                    Box(Modifier.onGloballyPositioned { cells[ToolbarKey.ENTER.terminal] = it }
-                        .background(if (current) colors.primaryContainer else Color.Transparent)
-                        .semantics(mergeDescendants = true) { selected = current }) {
-                        MenuAction(enterAction.label, enterAction.icon, enabled = controlled) {
-                            menu = ExtraKeysMenu.CLOSED
-                            onEnter()
-                        }
+                    if (showMacros) {
+                        FnMacroTray(
+                            macros = macroCells,
+                            controlled = controlled,
+                            highlighted = highlighted,
+                            palette = trayPalette,
+                            onCellPositioned = { code, coords -> cells[code] = coords },
+                            onCellDisposed = { code -> cells.remove(code) },
+                            onMacro = { macro ->
+                                menu = ExtraKeysMenu.CLOSED
+                                onMacro(macro)
+                            },
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+private data class FnMacroTrayPalette(
+    val tray: Color,
+    val seam: Color,
+    val button: Color,
+    val buttonBorder: Color,
+)
+
+private fun fnMacroTrayPalette(colors: ColorScheme): FnMacroTrayPalette {
+    val dark = colors.surfaceContainerHigh.luminance() < 0.5f
+    return if (dark) {
+        FnMacroTrayPalette(
+            tray = lerp(colors.surfaceContainerHigh, colors.surfaceContainerLowest, 0.38f),
+            seam = colors.outlineVariant.copy(alpha = 0.72f),
+            button = colors.surfaceContainerHigh,
+            buttonBorder = colors.outlineVariant.copy(alpha = 0.88f),
+        )
+    } else {
+        FnMacroTrayPalette(
+            tray = lerp(colors.surfaceContainerHigh, colors.outlineVariant, 0.28f),
+            seam = colors.outlineVariant.copy(alpha = 0.8f),
+            button = colors.surfaceContainer,
+            buttonBorder = colors.outlineVariant.copy(alpha = 0.9f),
+        )
+    }
+}
+
+@Composable private fun FnMacroTray(
+    macros: Map<String, FnMacro>,
+    controlled: Boolean,
+    highlighted: String?,
+    palette: FnMacroTrayPalette,
+    onCellPositioned: (String, LayoutCoordinates) -> Unit,
+    onCellDisposed: (String) -> Unit,
+    onMacro: (FnMacro) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val previewMacro = highlighted?.let { macros[it] }
+    HorizontalDivider(thickness = 1.dp, color = palette.seam)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(palette.tray)
+            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Macros",
+                Modifier.semantics { heading() },
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurfaceVariant,
+            )
+            if (previewMacro != null) {
+                Text(
+                    previewMacro.sequence,
+                    Modifier.weight(1f).clearAndSetSemantics { },
+                    fontFamily = MonoUi,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                )
+            }
+        }
+        FlowRow(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 148.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            for ((code, macro) in macros) {
+                key(code) {
+                    DisposableEffect(code) { onDispose { onCellDisposed(code) } }
+                    FnMacroButton(
+                        label = macro.label,
+                        enabled = controlled,
+                        highlighted = highlighted == code,
+                        palette = palette,
+                        modifier = Modifier.onGloballyPositioned { onCellPositioned(code, it) },
+                        onClick = { onMacro(macro) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun FnMacroButton(
+    label: String,
+    enabled: Boolean,
+    highlighted: Boolean,
+    palette: FnMacroTrayPalette,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(6.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val active = highlighted || pressed
+    val fill = when {
+        active -> colors.primary
+        enabled -> palette.button
+        else -> palette.button.copy(alpha = 0.45f)
+    }
+    val borderColor = when {
+        active -> colors.primary
+        enabled -> palette.buttonBorder
+        else -> palette.buttonBorder.copy(alpha = 0.35f)
+    }
+    val textColor = when {
+        active -> colors.onPrimary
+        enabled -> colors.onSurface.copy(alpha = 0.94f)
+        else -> colors.onSurface.copy(alpha = 0.36f)
+    }
+    Box(
+        modifier
+            .widthIn(min = 40.dp)
+            .heightIn(min = 32.dp)
+            .clip(shape)
+            .background(fill)
+            .border(1.dp, borderColor, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics(mergeDescendants = true) { selected = highlighted }
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

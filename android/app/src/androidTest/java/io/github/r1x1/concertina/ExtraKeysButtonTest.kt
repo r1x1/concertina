@@ -205,4 +205,22 @@ class ExtraKeysButtonTest {
         macro.assertIsNotEnabled()
         ui.runOnIdle { assertEquals(List(2) { claude.sequence }, sent) }
     }
+
+    @Test fun enabledMacrosWrapInACompactBottomTrayBelowFunctionKeys() {
+        val enabled = FnMacroConfig.defaults.map { it.copy(enabled = true) }
+        fixture(macros = enabled)
+        fn.performClick()
+        val f12Bounds = f12.screenBounds()
+        val claudeBounds = ui.onNodeWithText("Claude").screenBounds()
+        val codexBounds = ui.onNodeWithText("Codex").screenBounds()
+        assertTrue(claudeBounds.top > f12Bounds.bottom)
+        assertTrue(claudeBounds.height() < f12Bounds.height())
+        assertEquals(claudeBounds.top, codexBounds.top)
+        assertTrue(codexBounds.left > claudeBounds.right)
+
+        ui.onNodeWithContentDescription("Edit Fn menu").performClick()
+        ui.onNodeWithText("Claude").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Done editing Fn menu").performClick()
+        ui.onNodeWithText("Claude").assertIsDisplayed()
+    }
 }
