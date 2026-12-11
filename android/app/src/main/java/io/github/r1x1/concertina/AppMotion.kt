@@ -2,19 +2,37 @@ package io.github.r1x1.concertina
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 
 internal const val DismissMillis = 100
 internal const val FeedbackMillis = 150
 internal const val NavigationMillis = 180
+
+/** Give the fade layer room for the shadow while keeping the surface's layout size. */
+internal fun Modifier.graphicsLayerWithOutsets(
+    outset: Dp,
+    block: GraphicsLayerScope.() -> Unit,
+): Modifier = layout { measurable, constraints ->
+    val outsetPx = outset.roundToPx()
+    val extra = outsetPx * 2
+    val layer = measurable.measure(constraints.offset(extra, extra))
+    layout(layer.width - extra, layer.height - extra) {
+        layer.place(-outsetPx, -outsetPx)
+    }
+}.graphicsLayer(block).padding(outset)
 
 internal class NavigationMotion {
     var depth: Int? = null

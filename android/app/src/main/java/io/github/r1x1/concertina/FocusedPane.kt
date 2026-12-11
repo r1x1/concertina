@@ -391,12 +391,13 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                 }
                 AnimatedVisibility(
                     visible = layout.below && !crossTab,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd),
                     enter = fadeIn(tween(FeedbackMillis)),
                     exit = fadeOut(tween(DismissMillis)),
                 ) {
                     val pillShape = RoundedCornerShape(14.dp)
                     Surface(
+                        modifier = Modifier.padding(10.dp),
                         shape = pillShape,
                         color = colors.surfaceContainerHigh.copy(alpha = 0.94f),
                         border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.55f)),

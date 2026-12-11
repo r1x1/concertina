@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -51,7 +50,7 @@ private data class SwitchFrame(val target: SwipeNeighbor, val phase: PaneSwitchP
     val alpha = visible.value
     if (alpha <= .001f) return
     Box(Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = topInset + 12.dp)
-        .graphicsLayer {
+        .graphicsLayerWithOutsets(12.dp) {
             this.alpha = alpha
             translationY = -8.dp.toPx() * (1f - alpha)
         }) {

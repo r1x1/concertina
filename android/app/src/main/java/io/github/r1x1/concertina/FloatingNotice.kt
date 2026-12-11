@@ -16,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -184,7 +183,7 @@ internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
     val widthModifier = if (LocalNoticeFillsWidth.current) Modifier.fillMaxWidth() else Modifier.widthIn(max = 360.dp)
     Surface(
         modifier = widthModifier.onSizeChanged { width = it.width.coerceAtLeast(1) }
-            .graphicsLayer {
+            .graphicsLayerWithOutsets(12.dp) {
                 val progress = visibility.value
                 alpha = progress * (1f - 0.35f * (abs(drag) / width).coerceAtMost(1f))
                 translationX = drag + direction * (width - abs(drag)).coerceAtLeast(0f) * (1f - progress)

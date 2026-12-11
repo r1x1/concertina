@@ -11,20 +11,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.PopupPositionProvider
 
 internal val bubbleGap=8.dp
 private val bubbleTail=8.dp
+// Draw the full outline on Android 9, where native elevation only shadows convex paths.
+private val bubbleShadow = Shadow(radius = 6.dp, color = Color.Black.copy(alpha = .24f), offset = DpOffset(0.dp, 2.dp))
 
 /** One outline keeps the pointer, border and shadow joined without a seam. */
 private class SpeechBubbleShape(val tip: Float,val above: Boolean): Shape {
@@ -86,8 +88,8 @@ internal class SpeechBubblePositioner(private val edge: Int,private val tail: In
     LaunchedEffect(opacity) { opacity.animateTo(1f, tween(FeedbackMillis)) }
     Box(
         modifier
-            .graphicsLayer { alpha = opacity.value }
-            .shadow(4.dp, shape)
+            .graphicsLayerWithOutsets(8.dp) { alpha = opacity.value }
+            .dropShadow(shape, bubbleShadow)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .drawBehind {
