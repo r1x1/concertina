@@ -6,13 +6,21 @@ import android.util.Base64
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import java.net.InetAddress
 import java.nio.ByteBuffer
@@ -41,6 +49,67 @@ import org.junit.Test
 class SessionSwipeIntegrationTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test fun keyboardToggleLongPressOpensTheThreeSettingsScreens() {
+        val store = ViewModelStore()
+        val preferenceName = "keyboard-menu-${System.nanoTime()}"
+        Peer().use { peer ->
+            val profile = ServerProfile.create("Loopback", peer.endpoint, "keyboard-menu-peer")
+            app.getSharedPreferences(preferenceName, 0).edit()
+                .putString("servers", SavedServers.encode(listOf(profile)))
+                .putStringSet("connected_servers", setOf(profile.id)).commit()
+            try {
+                val model = ui.runOnUiThread {
+                    WindowCompat.setDecorFitsSystemWindows(ui.activity.window, false)
+                    @Suppress("DEPRECATION")
+                    ui.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                    RexModel(app, preferenceName).also { store.put("keyboard-menu", it); it.openFocusedPane = true }
+                }
+                val client = model.activeClient
+                ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+                ui.waitUntil(15_000) { ui.runOnUiThread { client.hasScreen && client.chromeState.value.controlled } }
+                val showKeyboard = ui.onNodeWithContentDescription("Show keyboard")
+                val hideKeyboard = ui.onNodeWithContentDescription("Hide keyboard")
+                val editToolbar = ui.onNodeWithText("Edit toolbar")
+                val ctrlShortcuts = ui.onNodeWithText("Ctrl shortcuts")
+                val fnMacros = ui.onNodeWithText("Fn macros")
+
+                showKeyboard.performTouchInput { longClick() }
+                showKeyboard.assertIsDisplayed()
+                editToolbar.assertIsDisplayed()
+                ctrlShortcuts.assertIsDisplayed()
+                fnMacros.assertIsDisplayed()
+                pressBack()
+                editToolbar.assertDoesNotExist()
+                showKeyboard.performTouchInput { longClick() }
+                editToolbar.performClick()
+                ui.onNodeWithText("Keyboard toolbar").assertIsDisplayed()
+                ui.onNodeWithContentDescription("Close keyboard toolbar").performClick()
+
+                showKeyboard.performTouchInput { click() }
+                ui.waitUntil(7_000) {
+                    ui.onAllNodesWithContentDescription("Hide keyboard").fetchSemanticsNodes().isNotEmpty()
+                }
+                hideKeyboard.performTouchInput { longClick() }
+                hideKeyboard.assertIsDisplayed()
+                ctrlShortcuts.performClick()
+                ui.onNodeWithContentDescription("Save Ctrl shortcuts").assertIsDisplayed()
+                pressBack()
+                ui.waitUntil(7_000) {
+                    ui.onAllNodesWithContentDescription("Show keyboard").fetchSemanticsNodes().isNotEmpty()
+                }
+
+                showKeyboard.performTouchInput { longClick() }
+                fnMacros.performClick()
+                ui.onNodeWithText("Add macro").assertIsDisplayed()
+                ui.onNodeWithContentDescription("Close Fn macros").performClick()
+                showKeyboard.assertIsDisplayed()
+            } finally {
+                ui.runOnUiThread { store.clear() }
+                app.deleteSharedPreferences(preferenceName)
+            }
+        }
+    }
 
     @Test fun fnMacroSendsOneUnmodifiedSequenceToTheControlledPane() {
         val store = ViewModelStore()

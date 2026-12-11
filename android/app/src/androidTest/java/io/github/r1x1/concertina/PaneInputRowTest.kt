@@ -30,7 +30,7 @@ class PaneInputRowTest {
         try {
             ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
                 PaneInputRow(model,model.activeClient,state,controlled=true,ready=true,keyboard=true,
-                    onKeyboard={},paste={false})
+                    onKeyboard={},paste={false},onKeyboardSettings={})
             }}
             ui.onNodeWithContentDescription("Insert newline").assertExists()
             ui.onNodeWithContentDescription("Send prompt").assertDoesNotExist()
@@ -70,7 +70,7 @@ class PaneInputRowTest {
         try {
             ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
                 PaneInputRow(model,model.activeClient,state,controlled=true,ready=true,keyboard=false,
-                    onKeyboard={},paste={false})
+                    onKeyboard={},paste={false},onKeyboardSettings={})
             }}
             ui.onNodeWithContentDescription("Escape").assertIsDisplayed()
             ui.onNodeWithContentDescription("Send prompt").assertIsDisplayed()

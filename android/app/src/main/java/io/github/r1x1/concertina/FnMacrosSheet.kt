@@ -18,7 +18,7 @@ import java.util.UUID
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     val id = editingId
     if (id == null) {
-        SettingsDrawer("Fn macros", "Back to keyboard", onClose, headerActions = {
+        SettingsDrawer("Fn macros", "Close Fn macros", onClose, headerActions = {
             TextButton(onClick = { editingId = UUID.randomUUID().toString() }) { Text("Add macro") }
         }) {
             LazyColumn(Modifier.fillMaxSize()) {

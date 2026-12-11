@@ -468,6 +468,13 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         PaneInputRow(
                             model, client, state, controlled, ready, keyboardShown,
                             ::keyboard, ::pasteClipboard,
+                            onKeyboardSettings = { destination ->
+                                go(when (destination) {
+                                    KeyboardSettingsDestination.TOOLBAR -> Page.KEYBOARD
+                                    KeyboardSettingsDestination.CTRL_SHORTCUTS -> Page.CTRL
+                                    KeyboardSettingsDestination.FN_MACROS -> Page.FN_MACROS
+                                })
+                            },
                         )
                     },
                 ) { compact ->

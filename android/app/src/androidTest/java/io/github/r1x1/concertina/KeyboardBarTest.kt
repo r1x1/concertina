@@ -202,7 +202,7 @@ class KeyboardBarTest {
             ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
                 Box(Modifier.testTag("Terminal toolbar")) {
                     PaneInputRow(model, client, state, state.controlled, state.connected, false,
-                        { keyboardTaps++ }, { false })
+                        { keyboardTaps++ }, { false }, onKeyboardSettings = {})
                 }
             } }
             val fn = ui.onNodeWithContentDescription("More terminal keys")
@@ -328,7 +328,7 @@ class KeyboardBarTest {
                         )
                         PaneInputRow(
                             model, model.activeClient, AppState(), true, true, keyboard.value,
-                            { keyboard.value = !keyboard.value }, { false },
+                            { keyboard.value = !keyboard.value }, { false }, onKeyboardSettings = {},
                         )
                     }
                 }
@@ -385,7 +385,7 @@ class KeyboardBarTest {
                     Box(Modifier.widthIn(max = 360.dp)) {
                         PaneInputRow(
                             model, model.activeClient, AppState(), true, true, false,
-                            {}, { false },
+                            {}, { false }, onKeyboardSettings = {},
                         )
                     }
                 }

@@ -72,6 +72,7 @@ private val FnSections = listOf(
     keyboard: Boolean,
     onKeyboard: () -> Unit,
     paste: () -> Boolean,
+    onKeyboardSettings: (KeyboardSettingsDestination) -> Unit,
 ) {
     val target = client.keyTarget()
     val keepSteady = state.connected || state.phase == "preview"
@@ -142,7 +143,7 @@ private val FnSections = listOf(
                     keyboardVisible = keyboard,
                     readable = visualReady,
                     inputKey = target,
-                    onPaste = { paste() },
+                    onSettings = onKeyboardSettings,
                     onClick = onKeyboard,
                 )
             }

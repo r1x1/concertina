@@ -198,6 +198,12 @@ internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
     return if (active) true else if (!connected) false else steady
 }
 
+internal enum class KeyboardSettingsDestination(val label: String, val icon: ChromeIcon) {
+    TOOLBAR("Edit toolbar", ChromeIcon.EDIT),
+    CTRL_SHORTCUTS("Ctrl shortcuts", ChromeIcon.CONTROL),
+    FN_MACROS("Fn macros", ChromeIcon.KEYBOARD),
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun TerminalKeyboardButton(
     controlled: Boolean,
@@ -206,7 +212,7 @@ internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
     readable: Boolean = enabled,
     inputKey: String = "",
     modifier: Modifier = Modifier,
-    onPaste: (() -> Unit)? = null,
+    onSettings: (KeyboardSettingsDestination) -> Unit,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -228,15 +234,16 @@ internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
         modifier.toolbarActionKey(DockKeyPalette(container, border, iconColor)),
         contentAlignment = Alignment.Center,
     ) {
-        key(inputKey) {
+        key(inputKey, enabled) {
+            var settingsOpen by remember { mutableStateOf(false) }
             Box(
                 Modifier
                     .fillMaxSize()
                     .combinedClickable(
                         enabled = enabled,
                         role = Role.Button,
-                        onLongClickLabel = if (controlled && enabled && onPaste != null) "Paste clipboard" else null,
-                        onLongClick = if (controlled && enabled) onPaste else null,
+                        onLongClickLabel = "Keyboard settings",
+                        onLongClick = { settingsOpen = true },
                         onClick = onClick,
                     )
                     .semantics { contentDescription = description },
@@ -247,6 +254,15 @@ internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
                     Modifier.size(20.dp),
                     iconColor,
                 )
+            }
+            // Keep the terminal's IME focus until the user chooses a settings screen.
+            ContextActionMenu(settingsOpen, { settingsOpen = false }, focusable = false) {
+                for (destination in KeyboardSettingsDestination.entries) {
+                    MenuAction(destination.label, destination.icon) {
+                        settingsOpen = false
+                        onSettings(destination)
+                    }
+                }
             }
         }
     }
