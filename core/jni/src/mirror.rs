@@ -100,7 +100,7 @@ pub struct Mirror {
 
 pub enum Event {
     Job(usize, Result<Step>),
-    Data(usize, Result<Vec<u8>>),
+    Data(usize, Result<concertina_core::data::Bytes>),
 }
 
 /// Parses Android's `mirror` command: `{session, panes: [{block, columns, rows}]}`.

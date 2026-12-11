@@ -293,6 +293,28 @@ impl Control {
     }
     pub async fn call(&mut self, method: &str, payload: Value) -> Result<Value> {
         let pending = self.start_call(method, payload).await?;
+        self.finish_call(pending).await
+    }
+
+    pub fn answered(&self, request: &PendingCall) -> bool {
+        !self.pending.contains_key(&request.id)
+    }
+
+    /// Dispatch one message without losing asynchronous events.
+    pub async fn pump(&mut self) -> Result<()> {
+        let message = self.next_message().await?;
+        if message["type"] == "event" {
+            ensure!(self.events.len() < 4096, "too many queued events; reload state");
+            self.events.push_back(message);
+        }
+        Ok(())
+    }
+    pub async fn pump_until(&mut self, request: &PendingCall) -> Result<()> {
+        tokio::time::timeout_at(request.deadline, self.pump()).await.context("view reply timed out")?
+    }
+
+    /// Drive the shared socket while waiting, preserving intervening events and other replies.
+    pub async fn finish_call(&mut self, pending: PendingCall) -> Result<Value> {
         let id = pending.id.clone();
         let reply = pending.receive();
         tokio::pin!(reply);
@@ -300,14 +322,7 @@ impl Control {
             tokio::select! {
                 biased;
                 result=&mut reply=>break result,
-                message=self.next_message()=>match message {
-                    Ok(message) if message["type"]=="event"=>{
-                        if self.events.len()>=4096 {break Err(anyhow::anyhow!("too many queued events; reload state"));}
-                        self.events.push_back(message);
-                    },
-                    Ok(_)=>{},
-                    Err(error)=>break Err(error),
-                }
+                result=self.pump()=>if let Err(error)=result {break Err(error);},
             }
         };
         self.pending.remove(&id);

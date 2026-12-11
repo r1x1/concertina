@@ -770,3 +770,13 @@ async fn slow_mirror_ticket_does_not_block_input_and_two_pane_focus_reuses_both_
         shutdown(&tx).await;
     });
 }
+
+#[tokio::test]
+async fn another_sessions_ownership_change_does_not_query_the_viewed_session() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let (mut actor, _) = peer.actor(8, true).await;
+    peer.methods.lock().unwrap().clear();
+    actor.event(json!({"payload":{"type":"session_event","payload":{
+        "session_id":"session:other","event":{"type":"block_owner_changed"}}}})).await.unwrap();
+    assert!(peer.methods.lock().unwrap().is_empty());
+}

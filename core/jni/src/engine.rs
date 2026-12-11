@@ -1086,11 +1086,12 @@ impl Actor {
         let resumed = welcome["client"]["resumed"] == true;
         self.supports_undo_close = welcome["api_revision"].as_u64().is_some_and(|revision| revision >= UNDO_CLOSE_API_REVISION);
         self.control_token = control.token().map(str::to_owned);
+        let who = control.start_call("server.whoami", json!({})).await?;
         self.sessions = control
             .call("session.attach_all", json!({"event_scope":"all"}))
             .await?["sessions"]
             .clone();
-        let who = control.call("server.whoami", json!({})).await?;
+        let who = control.finish_call(who).await?;
         self.identity = who["principal"]["display"]
             .as_str()
             .unwrap_or("Connected")
@@ -1265,14 +1266,20 @@ impl Actor {
         }
     }
     async fn refresh_view(&mut self) -> Result<()> {
+        self.reconcile_view(None).await
+    }
+    async fn reconcile_view(&mut self, mut initial: Option<Value>) -> Result<()> {
         if self.selected_session.is_empty() {
             return Ok(());
         }
         let mut switched_pane = false;
         const MAX_VIEW_ATTEMPTS: usize = 3;
         for attempt in 1..=MAX_VIEW_ATTEMPTS {
-            let view = self.control.as_mut().context("not connected")?
-                .call("session.view", json!({"session_id":self.selected_session})).await?;
+            let view = match initial.take() {
+                Some(view) => view,
+                None => self.control.as_mut().context("not connected")?
+                    .call("session.view", json!({"session_id":self.selected_session})).await?,
+            };
             self.set_view(&view);
             if self.retained_floating.as_ref().is_some_and(|pane| minimized_pane(&self.windows, &pane.block).is_some()) {
                 self.close_retained_floating().await;
@@ -1406,7 +1413,7 @@ impl Actor {
             if matches!(
                 inner["type"].as_str(),
                 Some("session_view_changed" | "block_owner_changed" | "block_closed")
-            ) {
+            ) && event["payload"]["session_id"] == self.selected_session {
                 self.refresh_close_view().await?;
             }
         }
@@ -2328,12 +2335,41 @@ impl Actor {
             return Ok(());
         }
         self.open_block_stream(block.clone(), keep_tiled).await?;
-        self.refresh_view().await?;
+        let view = self.first_frame_during_view().await?;
+        self.reconcile_view(Some(view)).await?;
         if self.controlled && self.selected_block == block {
             // Returning to an owned pane skips take_selected, so restore its keyboard focus here.
             self.focus_selected().await?;
         }
         Ok(())
+    }
+
+    /// Keep reply dispatch and the first terminal frame independent. Ownership is
+    /// reconciled on this actor before it will accept input for the new pane.
+    async fn first_frame_during_view(&mut self) -> Result<Value> {
+        let request = self.control.as_mut().context("not connected")?
+            .start_call("session.view", json!({"session_id":self.selected_session})).await?;
+        if self.visible && self.data.is_some() && self.replica.is_some() {
+            while !self.replica.as_ref().unwrap().ready() {
+                // Only wait for the snapshot while the view reply is outstanding.
+                if self.control.as_ref().unwrap().answered(&request) { break; }
+                tokio::select! {
+                    result = self.control.as_mut().unwrap().pump_until(&request) => result?,
+                    chunk = self.data.as_mut().unwrap().read() => {
+                        self.replica.as_mut().unwrap().feed(&chunk?)?;
+                        self.update_apcs();
+                    }
+                }
+            }
+            if let Some(replica) = self.replica.as_mut().filter(|r|r.ready()) {
+                let terminal = replica.terminal()?;
+                if terminal.render_ready()? {
+                    self.screen = Some(Arc::new(terminal.frame()?));
+                    self.publish();
+                }
+            }
+        }
+        self.control.as_mut().unwrap().finish_call(request).await
     }
 
     async fn open_block_stream(&mut self, block: String, keep_tiled: bool) -> Result<()> {

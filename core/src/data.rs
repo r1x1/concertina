@@ -8,6 +8,8 @@ use futures_util::SinkExt;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
+pub use tokio_tungstenite::tungstenite::Bytes;
+
 pub struct Data {
     ws: Ws,
     token: [u8; 16],
@@ -29,6 +31,7 @@ impl Resume {
         message.extend(self.received.to_le_bytes());
         Data::handshake(
             endpoint,
+            endpoint.open("/api/data", TERMINAL).await?,
             message,
             self.received,
             Some(self.nonce),
@@ -45,16 +48,21 @@ impl Data {
         block: &str,
         trace: Trace,
     ) -> Result<Self> {
-        let ticket = control.call("data.connect", json!({"session_id":session,"block_id":block,"data_ref_id":"terminal","subprotocol":TERMINAL})).await?;
-        Self::open_ticket(endpoint, ticket, trace).await
+        let ticket = control.call("data.connect", json!({"session_id":session,"block_id":block,"data_ref_id":"terminal","subprotocol":TERMINAL}));
+        let (ticket, ws) = tokio::try_join!(ticket, endpoint.open("/api/data", TERMINAL))?;
+        Self::handshake(endpoint, ws, Self::ticket_hello(ticket)?, 0, None, trace).await
     }
     /// Complete the data handshake after the control connection has issued a ticket.
     pub async fn open_ticket(endpoint: &Endpoint, ticket: Value, trace: Trace) -> Result<Self> {
+        let hello = Self::ticket_hello(ticket)?;
+        Self::handshake(endpoint, endpoint.open("/api/data", TERMINAL).await?, hello, 0, None, trace).await
+    }
+    fn ticket_hello(ticket: Value) -> Result<Vec<u8>> {
         let bytes = URL_SAFE_NO_PAD.decode(ticket["ticket"].as_str().context("no ticket")?)?;
         ensure!(bytes.len() == 16, "ticket must be 16 bytes");
         let mut hello = vec![1];
         hello.extend(bytes);
-        Self::handshake(endpoint, hello, 0, None, trace).await
+        Ok(hello)
     }
     pub async fn resume(self, endpoint: &Endpoint) -> Result<Self> {
         self.disconnect().connect(endpoint).await
@@ -72,12 +80,12 @@ impl Data {
     }
     async fn handshake(
         endpoint: &Endpoint,
+        mut ws: Ws,
         hello: Vec<u8>,
         received: u64,
         nonce: Option<u64>,
         trace: Trace,
     ) -> Result<Self> {
-        let mut ws = endpoint.open("/api/data", TERMINAL).await?;
         trace.record("data.send")?;
         let welcome = tokio::time::timeout(endpoint.timeout, async {
             ws.send(Message::Binary(hello.into())).await?;
@@ -102,7 +110,7 @@ impl Data {
             trace,
         })
     }
-    pub async fn read(&mut self) -> Result<Vec<u8>> {
+    pub async fn read(&mut self) -> Result<Bytes> {
         let frame = transport::receive(&mut self.ws).await?;
         let Message::Binary(bytes) = frame else {
             bail!("expected binary stream data");
@@ -116,7 +124,7 @@ impl Data {
             .checked_add(bytes.len() as u64)
             .context("stream offset overflow")?;
         self.trace.record("data.recv")?;
-        Ok(bytes.to_vec())
+        Ok(bytes)
     }
     pub fn summary(&self) -> Value {
         json!({"nonce":self.nonce,"resume_ms":self.resume_ms,"stream_offset":self.received})
