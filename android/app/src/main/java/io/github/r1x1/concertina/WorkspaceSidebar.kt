@@ -10,7 +10,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,7 +20,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -29,11 +27,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 
 internal fun TextStyle.forWorkspaceSidebar(): TextStyle =
     copy(fontSize = (fontSize.value - 1).sp, lineHeight = (lineHeight.value - 1).sp)
@@ -134,7 +129,6 @@ internal fun Modifier.observeWorkspaceMenuPress(press: WorkspaceMenuPress?): Mod
     val foreground = if (current) colors.onPrimaryContainer else colors.onSurface
     val muted = if (current) foreground.copy(alpha = 0.86f) else colors.onSurfaceVariant
     val detail = SettingsType.detail.copy(fontSize = 12.sp, lineHeight = 16.sp).forWorkspaceSidebar()
-    var titleEndInset by remember { mutableIntStateOf(0) }
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
             .background(if (current) colors.primaryContainer else Color.Transparent),
@@ -164,23 +158,10 @@ internal fun Modifier.observeWorkspaceMenuPress(press: WorkspaceMenuPress?): Mod
                     color = foreground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { layout ->
-                        titleEndInset = if (layout.isLineEllipsized(0)) {
-                            val inset = if (layout.layoutInput.layoutDirection == LayoutDirection.Ltr) {
-                                layout.size.width - layout.getLineRight(0)
-                            } else layout.getLineLeft(0)
-                            inset.roundToInt().coerceAtLeast(0)
-                        } else 0
-                    },
                 )
                 if (directory.isNotBlank() || statusText.isNotBlank() || placementText.isNotBlank() || status.unread > 0) {
                     Row(
-                        Modifier.fillMaxWidth().layout { measurable, constraints ->
-                            // An ellipsis can leave unused space at the end of the title's text box.
-                            val inset = titleEndInset.coerceAtMost(constraints.maxWidth)
-                            val details = measurable.measure(constraints.offset(horizontal = -inset))
-                            layout(details.width + inset, details.height) { details.placeRelative(0, 0) }
-                        },
+                        Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

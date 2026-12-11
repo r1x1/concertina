@@ -2,6 +2,7 @@ package io.github.r1x1.concertina
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -209,6 +210,40 @@ class WorkspaceSidebarTest {
         firstAdd.assertDoesNotExist()
     }
 
+    @Test fun paneStatusesKeepTheSameEndInsetWhenTitlesEllipsize() {
+        val shortTitle = "Build logs"
+        val longTitle = "Build output for the long running infrastructure build"
+        val panes = listOf(shortTitle to ActivityState.IDLE, longTitle to ActivityState.DONE)
+        var width by mutableStateOf(260.dp)
+        ui.setContent {
+            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                Column(Modifier.width(width)) {
+                    for ((title, state) in panes) {
+                        WorkspacePaneRow(
+                            title, ProgramIdentity.Terminal, PaneTileStatus(state, state.label, null, false, 0, null),
+                            directory = "~/work", current = false, placement = null, enabled = true, onOpen = {},
+                            modifier = Modifier.padding(start = 36.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        for (sidebarWidth in listOf(260.dp, 266.dp)) {
+            ui.runOnIdle { width = sidebarWidth }
+            for ((title, state) in panes) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                ui.onNodeWithText(title, useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(layouts)) }
+                assertEquals(title == longTitle, layouts.single().isLineEllipsized(0))
+                val rowEnd = ui.onNode(hasText(title) and hasClickAction()).getUnclippedBoundsInRoot().right
+                val statusEnd = ui.onNodeWithText(state.label, useUnmergedTree = true)
+                    .assertIsDisplayed().getUnclippedBoundsInRoot().right
+                assertEquals(4f, (rowEnd - statusEnd).value, 1f)
+            }
+        }
+    }
+
     @Test fun longSidebarLabelsEllipsizeAndServerActivityShowsItsDot() {
         val server = ServerProfile.create("Studio development server for shared infrastructure builds", "https://studio.example", "studio")
         val session = SessionItem("work", "Development session for the long running infrastructure build")
@@ -222,10 +257,9 @@ class WorkspaceSidebarTest {
             paneCatalog = PaneCatalogSnapshot(emptyList(), false, false),
         )
         var openedSettings = false
-        var width by mutableStateOf(260.dp)
         ui.setContent {
             ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
-                Surface(Modifier.width(width), color = MaterialTheme.colorScheme.background) {
+                Surface(Modifier.width(260.dp), color = MaterialTheme.colorScheme.background) {
                     WorkspaceBrowser(
                         model, model.activeClient, state, state.windows, session.id, pane.id, session.label,
                         ready = true, query = "", onQuery = {}, onPane = {}, onOpenCatalog = { false },
@@ -273,17 +307,6 @@ class WorkspaceSidebarTest {
         val statusLayouts = mutableListOf<TextLayoutResult>()
         status.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(statusLayouts)) }
         assertFalse(statusLayouts.single().isLineEllipsized(0))
-        for (sidebarWidth in listOf(260.dp, 266.dp)) {
-            ui.runOnIdle { width = sidebarWidth }
-            val titleLayout = layout(pane.label)
-            assertTrue(titleLayout.isLineEllipsized(0))
-            with(titleLayout.layoutInput.density) {
-                val visibleTitleEnd = paneTitle.getUnclippedBoundsInRoot().left.toPx() + titleLayout.getLineRight(0)
-                assertEquals(visibleTitleEnd, status.getUnclippedBoundsInRoot().right.toPx(), 1f)
-            }
-        }
-        ui.runOnIdle { width = 260.dp }
-
         val serverRow = ui.onNode(hasText(server.label) and hasClickAction())
         val serverBounds = serverRow.getUnclippedBoundsInRoot()
         val activity = ui.onNodeWithText("Working", useUnmergedTree = true).getUnclippedBoundsInRoot()
