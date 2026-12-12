@@ -39,6 +39,36 @@ internal class TerminalImages {
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val target=RectF()
     private val source=Rect()
+    private val edgeSource=Rect()
+    private val edgeTarget=RectF()
+
+    // Filtered Canvas draws can sample beyond a source rect. Clamp the outer
+    // scanlines of a vertically cropped bitmap to its first and last pixels,
+    // just as if Android had received a separate bitmap for the visible part.
+    private fun drawCrop(canvas: Canvas,bitmap: Bitmap) {
+        val scale=target.height()/source.height()
+        if(scale<=1f || source.top==0 && source.bottom==bitmap.height ||
+            target.top%1f!=0f || target.bottom%1f!=0f) {
+            canvas.drawBitmap(bitmap,source,target,paint)
+            return
+        }
+        // Limit work for unusually large zoom factors.
+        val count=kotlin.math.ceil((scale-1f)/2f).toInt().coerceAtMost(4)
+        val top=if(source.top>0) count else 0
+        val bottom=if(source.bottom<bitmap.height) count else 0
+        val save=canvas.save()
+        canvas.clipRect(target.left,target.top+top,target.right,target.bottom-bottom)
+        canvas.drawBitmap(bitmap,source,target,paint)
+        canvas.restoreToCount(save)
+        fun edge(row: Int,y: Float) {
+            edgeSource.set(source.left,row,source.right,row+1)
+            edgeTarget.set(target.left,y,target.right,y+1)
+            canvas.drawBitmap(bitmap,edgeSource,edgeTarget,paint)
+        }
+        repeat(top) {edge(source.top,target.top+it)}
+        repeat(bottom) {edge(source.bottom-1,target.bottom-1-it)}
+    }
+
     fun draw(canvas: Canvas,screen: TerminalScreen,layer: Int,left: Float,top: Float,right: Float,bottom: Float,cw: Float,ch: Float) {
         if(screen.images.none {it.layer==layer}) return
         val sx=cw/screen.imageCellWidth.coerceAtLeast(1);val sy=ch/screen.imageCellHeight.coerceAtLeast(1)
@@ -49,7 +79,7 @@ internal class TerminalImages {
             target.set(x,y,x+p.width*sx,y+p.height*sy)
             if(!target.intersects(left,top,right,bottom)) continue
             source.set(p.sourceX,p.sourceY,p.sourceX+p.sourceWidth,p.sourceY+p.sourceHeight)
-            canvas.drawBitmap(checkNotNull(p.image.bitmap),source,target,paint)
+            drawCrop(canvas,checkNotNull(p.image.bitmap))
         }
         canvas.restoreToCount(save)
     }

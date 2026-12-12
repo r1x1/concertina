@@ -4,6 +4,7 @@ mod progress;
 mod engine;
 mod shell_directory;
 mod updates;
+mod image_cache;
 mod job_status;
 mod uploads;
 mod forwards;

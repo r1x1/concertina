@@ -1,5 +1,6 @@
 //! Local JNI format, not Rex wire protocol. One decoder per native handle.
-use crate::engine::Shared;
+use crate::{engine::Shared, image_cache::ImageCache};
+use concertina_core::graphics::Placement;
 use concertina_core::ghostty::{Cell, Frame};
 use std::{collections::VecDeque, sync::{Arc, Condvar, Mutex}};
 
@@ -43,6 +44,7 @@ pub struct WireBase {
     activity: Arc<serde_json::Value>,
     key: String,
     frame: Option<Arc<Frame>>,
+    images: ImageCache,
     pane_frames: VecDeque<(String, Arc<Frame>)>,
 }
 fn u16le(out: &mut Vec<u8>, v: u16) {
@@ -120,6 +122,12 @@ fn encode_row(out: &mut Vec<u8>, row: &[Cell]) {
         }
 }
 fn encode_frame(out: &mut Vec<u8>, frame: &Frame, previous: Option<&Frame>) {
+    encode_frame_with_images(out, frame, previous, &frame.images, previous.map_or(&[], |f| &f.images));
+}
+fn encode_frame_with_images(
+    out: &mut Vec<u8>, frame: &Frame, previous: Option<&Frame>,
+    images: &[Placement], previous_images: &[Placement],
+) {
     out.push(if previous.is_some() { 2 } else { 3 });
     u16le(out, frame.columns);
     u16le(out, frame.rows);
@@ -170,15 +178,14 @@ fn encode_frame(out: &mut Vec<u8>, frame: &Frame, previous: Option<&Frame>) {
     }
     u32le(out, frame.image_cell_width);
     u32le(out, frame.image_cell_height);
-    let unique: std::collections::BTreeMap<_, _> = frame
-        .images
+    let unique: std::collections::BTreeMap<_, _> = images
         .iter()
         .map(|p| ((p.image.id, p.image.generation), &p.image))
         .collect();
     let changed: Vec<_> = unique
         .values()
         .filter(|image| {
-            previous.is_none_or(|old| !old.images.iter().any(|p| Arc::ptr_eq(&p.image, image)))
+            !previous_images.iter().any(|p| Arc::ptr_eq(&p.image, image))
         })
         .collect();
     u16le(out, changed.len() as u16);
@@ -190,8 +197,8 @@ fn encode_frame(out: &mut Vec<u8>, frame: &Frame, previous: Option<&Frame>) {
         u32le(out, image.rgba.len() as u32);
         out.extend_from_slice(&image.rgba);
     }
-    u16le(out, frame.images.len() as u16);
-    for p in &frame.images {
+    u16le(out, images.len() as u16);
+    for p in images {
         u32le(out, p.image.id);
         u64le(out, p.image.generation);
         out.push(p.layer as u8);
@@ -210,6 +217,7 @@ pub fn encode(state: &mut Shared, after: u64) -> Vec<u8> {
     if after >= state.revision {
         return Vec::new();
     }
+    let mut images = std::mem::take(&mut state.wire.images);
     let base = &state.wire;
     let reset = after != base.revision || base.key != state.key;
     let mut out = b"RXT8".to_vec();
@@ -230,7 +238,7 @@ pub fn encode(state: &mut Shared, after: u64) -> Vec<u8> {
         text(&mut out, "");
     }
     match &state.frame {
-        None => out.push(1),
+        None => { images = ImageCache::default(); out.push(1); }
         Some(frame)
             if !reset
                 && base
@@ -245,7 +253,14 @@ pub fn encode(state: &mut Shared, after: u64) -> Vec<u8> {
                 .frame
                 .as_ref()
                 .filter(|old| !reset && old.columns == frame.columns && old.rows == frame.rows);
-            encode_frame(&mut out, frame, previous.map(Arc::as_ref));
+            if previous.is_none() {
+                images = ImageCache::default();
+            }
+            // Compare with the actual bitmap sources sent to this decoder.
+            // Coalesced frames, previews and other panes cannot supply a base.
+            let visible = images.placements(&frame.images);
+            encode_frame_with_images(&mut out, frame, previous.map(Arc::as_ref), &visible, &images.visible);
+            images.visible = visible;
         }
     }
     u16le(&mut out, previews.len() as u16);
@@ -273,6 +288,7 @@ pub fn encode(state: &mut Shared, after: u64) -> Vec<u8> {
         activity: state.activity.clone(),
         key: state.key.clone(),
         frame: state.frame.clone(),
+        images,
         pane_frames,
     };
     out
@@ -567,6 +583,75 @@ mod wire_tests {
 mod graphics_tests {
     use super::*;
     use std::collections::BTreeMap;
+    #[test]
+    fn scrolling_crops_use_the_last_delivered_bitmap_until_a_reset() {
+        let mut terminal = concertina_core::ghostty::Terminal::new(10, 5).unwrap();
+        let mut state = Shared {
+            revision: 0, json: "{}".into(), activity: Arc::default(),
+            pending_previews: BTreeMap::new(), frame: None,
+            key: "pane".into(), wire: WireBase::default(),
+        };
+        let mut send = |seq: &[u8], key: &str| {
+            terminal.write(seq).unwrap();
+            state.key = key.into();
+            state.frame = Some(Arc::new(terminal.frame().unwrap()));
+            state.revision += 1;
+            let after = state.revision - 1;
+            let bytes = encode(&mut state, after);
+            // RXT8 ends with a 57-byte placement, cursor position and preview count.
+            let pos = bytes.len() - 67;
+            let assets = u16::from_le_bytes(bytes[pos-4..pos-2].try_into().unwrap());
+            let generation = u64::from_le_bytes(bytes[pos+4..pos+12].try_into().unwrap());
+            let y = u32::from_le_bytes(bytes[pos+45..pos+49].try_into().unwrap());
+            (assets, generation, y)
+        };
+        let full = b"\x1b[H\x1b_Ga=T,f=32,s=1,v=3,i=7,c=1,r=3,C=1;/wAA/wD/AP8AAP//\x1b\\";
+        let bottom = b"\x1b_Ga=d,d=I,i=7\x1b\\\x1b[H\x1b_Ga=T,f=32,s=1,v=2,i=7,c=1,r=2,C=1;AP8A/wAA//8=\x1b\\";
+        let (_,original,_) = send(full,"pane");
+        assert_eq!(send(bottom,"pane"),(0,original,1));
+        assert_eq!(send(b"x","pane"),(0,original,1));
+        assert_eq!(send(b"y","other").2,0);
+    }
+
+    #[test]
+    fn repeated_image_edge_scroll_keeps_the_bitmap_across_direction_changes() {
+        use concertina_core::graphics::Image;
+        let mut terminal = concertina_core::ghostty::Terminal::new(65,49).unwrap();
+        let mut state = Shared {
+            revision: 0, json: "{}".into(), activity: Arc::default(),
+            pending_previews: BTreeMap::new(), frame: None,
+            key: "pane".into(), wire: WireBase::default(),
+        };
+        let mut baseline = 0;
+        let mut optimized = 0;
+        let full: Vec<u8> = (0..400).flat_map(|y| [y as u8; 400*4]).collect();
+        for rows in (1..=25).rev().chain(2..=25) {
+            let mut frame = terminal.frame().unwrap();
+            let height = rows * 16;
+            let image = Arc::new(Image {
+                id: 7, generation: state.revision, width: 400, height,
+                rgba: full[..height as usize*400*4].into(),
+            });
+            frame.images.push(Placement {
+                image, layer: 2, z: 0, col: 2, row: 44-rows as i32, ox: 0, oy: 0,
+                width: 400, height, sx: 0, sy: 0, sw: 400, sh: height,
+            });
+            let mut original = Vec::new();
+            encode_frame(&mut original,&frame,state.frame.as_deref());
+            let after = state.revision;
+            state.revision += 1;
+            state.frame = Some(Arc::new(frame));
+            let packet = encode(&mut state,after);
+            if after != 0 {
+                baseline += original.len() + 18; // RXT8 header and empty preview count
+                optimized += packet.len();
+                assert_eq!(state.wire.images.visible[0].image.generation,0);
+            }
+        }
+        println!("48 image scroll updates: {baseline} bytes before reuse, {optimized} after");
+        assert!(optimized * 10 < baseline);
+    }
+
     #[test]
     fn unchanged_image_pixels_are_not_retransmitted_and_previews_keep_images() {
         let mut terminal = concertina_core::ghostty::Terminal::new(10, 5).unwrap();
