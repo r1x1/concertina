@@ -3,6 +3,7 @@ package io.github.r1x1.concertina
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -33,6 +34,27 @@ class FileViewerTest {
         ui.onNodeWithText("Done").performClick()
         ui.onNodeWithContentDescription("Light background").performClick()
         ui.onNodeWithContentDescription("Dark background").assertIsDisplayed()
+    }
+
+    @Test fun reopeningAnInlinePictureReusesTheTerminalBitmapAndResetsZoom() {
+        val bitmap=Bitmap.createBitmap(600,400,Bitmap.Config.ARGB_8888)
+        val picture=TerminalImage(1,1,600,400,bitmap)
+        val open=mutableStateOf(true)
+        ui.setContent {MaterialTheme {
+            if(open.value) TerminalPictureViewer(picture) {open.value=false}
+        }}
+        ui.onNodeWithText("600 × 400").assertIsDisplayed()
+        ui.onNodeWithContentDescription("File details").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Zoom in").performClick()
+        ui.onNodeWithContentDescription("Fit to screen").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Close preview").performClick()
+        ui.onNodeWithText("Codex image").assertDoesNotExist()
+        ui.runOnIdle {
+            assertFalse(bitmap.isRecycled)
+            open.value=true
+        }
+        ui.onNodeWithText("Codex image").assertIsDisplayed()
+        ui.onNodeWithText("Fit").assertIsDisplayed()
     }
 
     @Test fun fittedSwipeDismissesButZoomedSwipePans() {

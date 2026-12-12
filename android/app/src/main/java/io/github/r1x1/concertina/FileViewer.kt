@@ -33,38 +33,44 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
     val size=formatTransferBytes(bytes)
 }
 
+@Composable internal fun PreviewDialog(name: String,close: ()->Unit,content: @Composable ()->Unit) {
+    Dialog(onDismissRequest=close,properties=DialogProperties(
+        dismissOnClickOutside=false,usePlatformDefaultWidth=false,decorFitsSystemWindows=false,
+    )) {
+        Box(Modifier.fillMaxSize().semantics {paneTitle=name},contentAlignment=Alignment.Center) {content()}
+    }
+}
+
 @Composable internal fun FileViewer(
     target: FileDownloadTarget,preview: FilePreview?,fraction: Float?,received: Long,total: Long,close: ()->Unit,
 ) {
     val currentClose by rememberUpdatedState(close)
     val file=remember(target,total) {ViewerFile(target,total) {currentClose()}}
-    Dialog(onDismissRequest=close,properties=DialogProperties(
-        dismissOnClickOutside=false,usePlatformDefaultWidth=false,decorFitsSystemWindows=false,
-    )) {
-        Box(Modifier.fillMaxSize().semantics {paneTitle=file.name},contentAlignment=Alignment.Center) {
-            when(preview) {
-                is FilePreview.Picture -> MediaTheme {PictureViewer(file,preview)}
-                is FilePreview.Media -> MediaTheme {MediaViewer(file,preview)}
-                else -> {
-                    ViewerSystemBars()
-                    Surface(Modifier.fillMaxSize()) {
-                        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-                            when(preview) {
-                                null -> {
-                                    ViewerHeader(file,target.server.label)
-                                    Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
-                                        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                            TransferProgressRing(fraction ?: 0f,fraction==null,MaterialTheme.colorScheme.primary,false)
-                                            Text(formatTransferProgress(received,total).ifBlank {"Opening file…"},style=SettingsType.detail)
-                                            TextButton(onClick=close) {Text("Cancel")}
-                                        }
+    PreviewDialog(file.name,close) {
+        when(preview) {
+            is FilePreview.Picture -> MediaTheme {
+                PictureViewer(file.name,preview,file.close) {ViewerHeader(file,it,overlay=true)}
+            }
+            is FilePreview.Media -> MediaTheme {MediaViewer(file,preview)}
+            else -> {
+                ViewerSystemBars()
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+                        when(preview) {
+                            null -> {
+                                ViewerHeader(file,target.server.label)
+                                Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+                                    Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                        TransferProgressRing(fraction ?: 0f,fraction==null,MaterialTheme.colorScheme.primary,false)
+                                        Text(formatTransferProgress(received,total).ifBlank {"Opening file…"},style=SettingsType.detail)
+                                        TextButton(onClick=close) {Text("Cancel")}
                                     }
                                 }
-                                is FilePreview.Pdf -> PdfViewer(file,preview)
-                                is PreviewArchive -> ArchiveViewer(file,preview)
-                                is FilePreview.Text -> TextDocument(file,preview)
-                                else -> Unit
                             }
+                            is FilePreview.Pdf -> PdfViewer(file,preview)
+                            is PreviewArchive -> ArchiveViewer(file,preview)
+                            is FilePreview.Text -> TextDocument(file,preview)
+                            else -> Unit
                         }
                     }
                 }
@@ -104,18 +110,26 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
     file: ViewerFile,detail: String,overlay: Boolean=false,onDetails: ()->Unit={},actions: @Composable RowScope.()->Unit={},
 ) {
     var info by remember {mutableStateOf(false)}
-    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-        ChromeButton(ChromeIcon.CLOSE,"Close preview",onClick=file.close)
-        Column(Modifier.weight(1f).padding(horizontal=6.dp)) {
-            Text(file.name,style=SettingsType.paneTitle,maxLines=1,overflow=TextOverflow.MiddleEllipsis)
-            Text(detail,style=SettingsType.detail,maxLines=1,overflow=TextOverflow.Ellipsis,
-                color=if(overlay) Color.White.copy(alpha=.8f) else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    ViewerTitle(file.name,detail,overlay,file.close) {
         actions()
         ChromeButton(ChromeIcon.INFO,"File details") {onDetails();info=true}
     }
     if(!overlay) HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
     if(info) FileDetails(file,detail) {info=false}
+}
+
+@Composable internal fun ViewerTitle(
+    name: String,detail: String,overlay: Boolean,close: ()->Unit,actions: @Composable RowScope.()->Unit={},
+) {
+    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+        ChromeButton(ChromeIcon.CLOSE,"Close preview",onClick=close)
+        Column(Modifier.weight(1f).padding(horizontal=6.dp)) {
+            Text(name,style=SettingsType.paneTitle,maxLines=1,overflow=TextOverflow.MiddleEllipsis)
+            Text(detail,style=SettingsType.detail,maxLines=1,overflow=TextOverflow.Ellipsis,
+                color=if(overlay) Color.White.copy(alpha=.8f) else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        actions()
+    }
 }
 
 @Composable private fun FileDetails(file: ViewerFile,detail: String,close: ()->Unit) {

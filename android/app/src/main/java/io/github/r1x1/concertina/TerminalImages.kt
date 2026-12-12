@@ -42,6 +42,23 @@ internal class TerminalImages {
     private val edgeSource=Rect()
     private val edgeTarget=RectF()
 
+    // Invert the same cell and pixel offsets used in draw(). The last placement wins.
+    fun foregroundAt(screen: TerminalScreen,x: Float,y: Float,cw: Float,ch: Float): TerminalImage? {
+        if(screen.images.isEmpty() || cw<=0 || ch<=0) return null
+        val cellWidth=screen.imageCellWidth.coerceAtLeast(1)
+        val cellHeight=screen.imageCellHeight.coerceAtLeast(1)
+        val px=x/cw*cellWidth
+        val py=y/ch*cellHeight
+        for(i in screen.images.indices.reversed()) {
+            val p=screen.images[i]
+            if(p.layer!=2 || p.image.bitmap==null) continue
+            val left=p.col*cellWidth.toFloat()+p.offsetX
+            val top=p.row*cellHeight.toFloat()+p.offsetY
+            if(px>=left && px<left+p.width && py>=top && py<top+p.height) return p.image
+        }
+        return null
+    }
+
     // Filtered Canvas draws can sample beyond a source rect. Clamp the outer
     // scanlines of a vertically cropped bitmap to its first and last pixels,
     // just as if Android had received a separate bitmap for the visible part.

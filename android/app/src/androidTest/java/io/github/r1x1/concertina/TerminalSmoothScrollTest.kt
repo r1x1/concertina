@@ -24,6 +24,52 @@ class TerminalSmoothScrollTest {
             layout(0,0,kotlin.math.ceil(metrics.cellWidth*40).toInt(),kotlin.math.ceil(metrics.cellHeight*20).toInt())}
     }
     private fun draw(view: TerminalView)=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888).also {view.draw(Canvas(it))}
+
+    @Test fun onlyStableForegroundCodexImagesOpenOnTouchAndLinksKeepPriority() {
+        instrumentation.runOnMainSync {
+            val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
+            val image=TerminalImage(7,1,8,8,bitmap)
+            val placement=TerminalImagePlacement(image,2,0,0,0,0,0,320,160,0,0,8,8)
+            val screen=frame(0).copy(inputFlags=3,scroll=TerminalScroll(20,0,20),images=listOf(placement))
+            val view=view().also {it.screen=screen}
+            var picture: TerminalImage?=null
+            var link=""
+            var mouseClicks=0
+            view.onOpenPicture={picture=it}
+            view.onOpenLink={link=it}
+            view.onMouseClick={_,_,_,_->mouseClicks++}
+            val x=view.width/2f
+            fun touch(action: Int,at: Float=x) {
+                val event=MotionEvent.obtain(0,0,action,at,5f,0)
+                view.onTouchEvent(event)
+                event.recycle()
+            }
+            touch(MotionEvent.ACTION_DOWN);touch(MotionEvent.ACTION_UP)
+            assertEquals(1,mouseClicks)
+            assertNull(picture)
+            view.codexImageScroll=true
+            touch(MotionEvent.ACTION_DOWN,5f);touch(MotionEvent.ACTION_UP,5f)
+            assertEquals("https://example.test/0",link)
+            assertNull(picture)
+            view.primaryPointerButton(true,x,5f);view.primaryPointerButton(false,x,5f)
+            assertEquals(2,mouseClicks)
+            assertNull(picture)
+            touch(MotionEvent.ACTION_DOWN)
+            view.screen=screen.copy(images=listOf(placement.copy(image=TerminalImage(7,2,8,8,bitmap))))
+            touch(MotionEvent.ACTION_UP)
+            assertNull(picture)
+            view.screen=screen
+            touch(MotionEvent.ACTION_DOWN);touch(MotionEvent.ACTION_UP)
+            assertSame(image,picture)
+            assertEquals(2,mouseClicks)
+            val graphics=TerminalImages()
+            val offset=screen.copy(images=listOf(placement.copy(col=2,row=1,offsetX=4,offsetY=8,width=8,height=16)))
+            assertSame(image,graphics.foregroundAt(offset,25f,30f,10f,20f))
+            assertNull(graphics.foregroundAt(offset,35f,30f,10f,20f))
+            assertNull(graphics.foregroundAt(screen.copy(images=listOf(placement.copy(layer=1))),5f,5f,10f,20f))
+            bitmap.recycle()
+        }
+    }
     @Test fun nativePreviewPacketsRoundTripThroughTheNewDecoder() {
         val handle=NativeBridge.create();val decoder=TerminalUpdates()
         try {

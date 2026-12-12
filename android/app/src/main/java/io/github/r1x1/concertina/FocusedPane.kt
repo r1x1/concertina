@@ -103,6 +103,8 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     val latestOnView by rememberUpdatedState(onView)
     val navigation = client.navigationRequest
     val session = navigation.session ?: state.selectedSession
+    var openPicture by remember(client,session,block) {mutableStateOf<TerminalImage?>(null)}
+    openPicture?.let {picture->TerminalPictureViewer(picture) {openPicture=null}}
     val scope = rememberCoroutineScope()
     val swipe = remember(client, acceptInput, state.connectionEpoch) { PaneSwipe(scope) }
     var pendingArrival by remember(client, acceptInput, state.connectionEpoch) { mutableStateOf<PaneArrival?>(null) }
@@ -299,6 +301,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                             view.onPaste = onPaste
                             view.onNotice = onNotice
                             view.onOpenLink = onLink
+                            view.onOpenPicture = {openPicture=it}
                             view.onSaveFile = onSaveFile
                             view.onInput = { input ->
                                 if (acceptInput && client.keyTarget() == target) {

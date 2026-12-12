@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -45,7 +46,21 @@ import kotlin.math.roundToInt
     return zoom
 }
 
-@Composable internal fun PictureViewer(file: ViewerFile,picture: FilePreview.Picture) {
+@Composable internal fun TerminalPictureViewer(image: TerminalImage,close: ()->Unit) {
+    val bitmap=image.bitmap ?: return
+    val resources=LocalContext.current.resources
+    val picture=remember(bitmap) {
+        FilePreview.Picture(BitmapDrawable(resources,bitmap),bitmap.width,bitmap.height)
+    }
+    val title="Codex image"
+    PreviewDialog(title,close) {
+        MediaTheme {PictureViewer(title,picture,close) {ViewerTitle(title,it,true,close)}}
+    }
+}
+
+@Composable internal fun PictureViewer(
+    name: String,picture: FilePreview.Picture,close: ()->Unit,header: @Composable (String)->Unit,
+) {
     var controls by remember {mutableStateOf(true)}
     var turns by remember {mutableIntStateOf(0)}
     var light by remember {mutableStateOf(false)}
@@ -59,17 +74,17 @@ import kotlin.math.roundToInt
         val toggle={controls=!controls}
         Box(Modifier.fillMaxSize()
             .drawBehind {drawRect(background,alpha=1f-zoom.pullFraction)}
-            .previewGestures(zoom,file.close,toggle)
+            .previewGestures(zoom,close,toggle)
             .semantics {onClick("Toggle controls") {toggle();true}}) {
             val layer=Modifier.fillMaxSize().zoomLayer(zoom).quarterTurns(turns)
             val drawable=picture.drawable
             if(drawable is BitmapDrawable) {
-                Image(remember(drawable) {drawable.bitmap.asImageBitmap()},file.name,
+                Image(remember(drawable) {drawable.bitmap.asImageBitmap()},name,
                     layer.pictureDetailLayer(picture,drawable.bitmap,zoom,turns))
             } else {
                 AndroidView(factory={context->
                     ImageView(context).apply {
-                        contentDescription=file.name
+                        contentDescription=name
                         scaleType=ImageView.ScaleType.FIT_CENTER
                         setImageDrawable(drawable)
                     }
@@ -88,7 +103,7 @@ import kotlin.math.roundToInt
         MediaOverlay(controls,Modifier.graphicsLayer {alpha=(1f-5*zoom.pullFraction).coerceAtLeast(0f)}) {
             MediaHeading {
                 val dimensions="${picture.width} × ${picture.height}"
-                ViewerHeader(file,if(animation==null) dimensions else "$dimensions · Animated",overlay=true)
+                header(if(animation==null) dimensions else "$dimensions · Animated")
             }
             Surface(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(bottom=18.dp),shape=CircleShape,color=Color(0xCF202124)) {

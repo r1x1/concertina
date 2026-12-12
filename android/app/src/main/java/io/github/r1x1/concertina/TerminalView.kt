@@ -68,9 +68,12 @@ class TerminalView(context: Context) : View(context) {
     private var selectionTouch=false
     private var moveSelectionAnchor=false
     private var pressedLink: TerminalLink?=null
+    private var pressedImageId: Long?=null
+    private var pressedGeneration=0L
     internal var onNotice: (String)->Unit={}
     internal var onSaveFile: (String)->Unit={}
     internal var onOpenLink: (String)->Unit={openWebLink(it)}
+    internal var onOpenPicture: ((TerminalImage)->Unit)?=null
     internal var onShareLink: (String)->Unit={shareWebLink(it)}
     private var pressX=0f
     private var pressY=0f
@@ -779,17 +782,33 @@ class TerminalView(context: Context) : View(context) {
         pressedMouse=screen?.mouseTracking==true
         pressedControlled=controlled
         pressedLink=linkAt(x,y)
+        val picture=if(pressedLink==null && !mouseTouch) pictureAt(x,y) else null
+        pressedImageId=picture?.id
+        pressedGeneration=picture?.generation ?: 0L
     }
 
-    private fun finishTap(x: Float,y: Float,showKeyboard: Boolean) {
+    private fun pictureAt(x: Float,y: Float): TerminalImage? {
+        if(!codexImageScroll || onOpenPicture==null || !interactive) return null
+        if(x<insetHorizontal || x>=width-insetHorizontal || y<insetTop || y>=height-insetBottom) return null
+        return terminalImages.foregroundAt(screen ?: return null,x-insetHorizontal,y-insetTop,cellWidth,cellHeight)
+    }
+
+    private fun finishTap(x: Float,y: Float,fromTouch: Boolean) {
         if(pressedMouseTarget!=mouseTarget()) return
         if(!interactive) {
             onFocusTap?.invoke()
             return
         }
         val link=pressedLink
-        if(link==null) terminalTap(x,y,showKeyboard)
-        else if(link==linkAt(x,y)) onOpenLink(link.url)
+        when {
+            link!=null -> if(link==linkAt(x,y)) onOpenLink(link.url)
+            fromTouch && pressedImageId!=null -> {
+                // Don't steal hardware mouse clicks, open a replacement frame, or transfer a file.
+                val picture=pictureAt(x,y) ?: return
+                if(picture.id==pressedImageId && picture.generation==pressedGeneration) onOpenPicture?.invoke(picture)
+            }
+            else -> terminalTap(x,y,showKeyboard=fromTouch)
+        }
     }
 
     internal fun primaryPointerButton(pressed: Boolean,x: Float,y: Float) {
@@ -806,7 +825,7 @@ class TerminalView(context: Context) : View(context) {
             val slop=ViewConfiguration.get(context).scaledTouchSlop
             if(press!=null && selection==null &&
                 kotlin.math.abs(x-press.x)<=slop && kotlin.math.abs(y-press.y)<=slop) {
-                finishTap(x,y,showKeyboard=false)
+                finishTap(x,y,fromTouch=false)
             }
             if(!mouseTouch) pressedLink=null
         }
@@ -931,7 +950,7 @@ class TerminalView(context: Context) : View(context) {
             } else when (paneGesture.finish(event.rawX, event.rawY)) {
                 PaneGesture.Result.TAP -> if(!suppressScrollTap) {
                     val openedControls=interactive && !fromMouse && pressedLink==null && onPaneControlsTap?.invoke(event.x,event.y)==true
-                    if(!openedControls) finishTap(event.x,event.y,showKeyboard=!fromMouse)
+                    if(!openedControls) finishTap(event.x,event.y,fromTouch=!fromMouse)
                 }
                 PaneGesture.Result.NEXT -> onPaneSwipe(1)
                 PaneGesture.Result.PREVIOUS -> onPaneSwipe(-1)
