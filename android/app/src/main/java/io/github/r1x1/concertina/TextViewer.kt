@@ -73,7 +73,7 @@ internal sealed interface StructuredDocument
     }
 }
 
-@Composable internal fun SourceReader(file: ViewerFile,text: FilePreview.Text,syntax: SourceSyntax,preview: (()->Unit)?=null) {
+@Composable internal fun SourceReader(file: ViewerFile,text: ReadableText,syntax: SourceSyntax,preview: (()->Unit)?=null) {
     val prose=syntax.mode==TextMode.PROSE && file.target.line==null
     val index=text.index
     val initial=file.target.line?.let(index::rowForLine)
@@ -109,8 +109,11 @@ internal sealed interface StructuredDocument
         matches=TextMatches.Empty
         match=0
         if(search.isNotEmpty()) {
-            delay(110)
-            matches=withContext(Dispatchers.Default) {TextMatches.find(text.source,search)}
+            delay(if(text is PagedText) 260 else 110)
+            matches=when(text) {
+                is FilePreview.Text -> withContext(Dispatchers.Default) {TextMatches.find(text.source,search)}
+                is PagedText -> withContext(Dispatchers.IO) {text.find(search)}
+            }
         }
     }
     val size=if(text.truncated) "Partial preview" else text.encoding
@@ -120,6 +123,7 @@ internal sealed interface StructuredDocument
         else SettingsType.paneDetail.copy(fontSize=fontSize.sp,lineHeight=(fontSize*1.55f).sp,
             fontFamily=MonoUi,textDirection=TextDirection.Ltr)
     val style=type.copy(lineHeightStyle=LineHeightStyle(LineHeightStyle.Alignment.Center,LineHeightStyle.Trim.None))
+    val empty=text is FilePreview.Text && text.source.isEmpty()
     Column(Modifier.fillMaxSize()) {
         if(searching) {
             val count=when {
@@ -133,10 +137,10 @@ internal sealed interface StructuredDocument
         } else {
             ViewerHeader(file,detail) {
                 if(preview!=null) ChromeButton(ChromeIcon.READ,"Show preview",onClick=preview)
-                if(text.source.isNotEmpty()) ChromeButton(ChromeIcon.SEARCH,"Find in file") {selection=null;searching=true}
+                if(!empty) ChromeButton(ChromeIcon.SEARCH,"Find in file") {selection=null;searching=true}
             }
         }
-        if(text.source.isEmpty()) {
+        if(empty) {
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                 Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     ChromeSymbol(ChromeIcon.FILE,Modifier.size(34.dp),MaterialTheme.colorScheme.onSurfaceVariant)
@@ -169,7 +173,7 @@ internal sealed interface StructuredDocument
                 if(syntax.mode==TextMode.LOG) {
                     ChromeButton(ChromeIcon.CHEVRONS_DOWN,"End of log") {goTo(index.lineCount)}
                 }
-                if(!text.truncated && text.source.length<=150_000) {
+                if(text is FilePreview.Text && !text.truncated && text.source.length<=150_000) {
                     ChromeButton(ChromeIcon.COPY,"Copy text") {context.copyPreviewText("Text",text.source)}
                 }
                 ChromeButton(ChromeIcon.WRAP,if(wrap) "Turn off line wrapping" else "Wrap long lines",
@@ -182,22 +186,31 @@ internal sealed interface StructuredDocument
     if(jump) NumberPrompt("Go to line","Line",index.lineCount,{jump=false},::goTo)
 }
 
-@Composable private fun LineActions(file: ViewerFile,text: FilePreview.Text,selection: LineSelection,close: ()->Unit) {
+@Composable private fun LineActions(file: ViewerFile,text: ReadableText,selection: LineSelection,close: ()->Unit) {
     val context=LocalContext.current
     val lines=selection.lines
-    val range=remember(text,lines) {text.index.characters(text.source,lines)}
-    val tooLong=range.last-range.first+1>150_000
+    val value by key(text,lines) {
+        produceState<String?>("") {
+            value=when(text) {
+                is FilePreview.Text -> {
+                    val range=text.index.characters(text.source,lines)
+                    if(range.last-range.first+1>150_000) null else text.source.substring(range)
+                }
+                is PagedText -> withContext(Dispatchers.IO) {text.selected(lines)}
+            }
+        }
+    }
     val label=if(lines.first==lines.last) "Line ${lines.first}" else "Lines ${lines.first}–${lines.last}"
     HorizontalDivider()
     Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
         ChromeButton(ChromeIcon.CLOSE,"Clear selection",onClick=close)
-        Text(if(tooLong) "Too large to copy" else label,Modifier.weight(1f),
+        Text(if(value==null) "Too large to copy" else label,Modifier.weight(1f),
             style=SettingsType.section,maxLines=2,overflow=TextOverflow.Ellipsis)
         if("!/" !in file.target.path) {
             TextButton(onClick={context.copyPreviewText("Link",selection.link(file.target.path));close()}) {Text("Copy link")}
         }
-        TextButton(onClick={context.copyPreviewText("Text",text.source.substring(range));close()},
-            enabled=!tooLong && !range.isEmpty()) {Text("Copy text")}
+        TextButton(onClick={value?.let {context.copyPreviewText("Text",it);close()}},
+            enabled=!value.isNullOrEmpty()) {Text("Copy text")}
     }
 }
 

@@ -13,18 +13,33 @@ internal const val PREVIEW_TEXT_BYTES=4*1024*1024
 private const val MAX_ROWS=100_000
 private const val MAX_LINE=4096
 
+internal interface LineIndex {
+    val widest: Int
+    val visibleRows: Int
+    val lineCount: Int
+    fun line(row: Int): Int
+    fun first(row: Int): Boolean
+    fun rowForLine(line: Int): Int?
+}
+
+internal sealed interface ReadableText: FilePreview {
+    val index: LineIndex
+    val encoding: String
+    val truncated: Boolean
+}
+
 /** Offsets reference the original string. Shaping is bounded even for minified source,
  * but links, clipboard selections and matches still refer to the original line numbers. */
-internal class TextIndex(source: String) {
+internal class TextIndex(source: String): LineIndex {
     private var offsets=IntArray(256)
     private var numbers=IntArray(256)
     var size=0
         private set
-    var widest=0
+    override var widest=0
         private set
     val end: Int
-    val lineCount: Int
-    val visibleRows: Int
+    override val lineCount: Int
+    override val visibleRows: Int
 
     init {
         var start=0
@@ -55,8 +70,8 @@ internal class TextIndex(source: String) {
     }
 
     fun offset(row: Int)=offsets[row]
-    fun line(row: Int)=numbers[row]
-    fun first(row: Int)=row==0 || numbers[row]!=numbers[row-1]
+    override fun line(row: Int)=numbers[row]
+    override fun first(row: Int)=row==0 || numbers[row]!=numbers[row-1]
 
     fun row(source: String,row: Int): String {
         val from=offsets[row]
@@ -66,7 +81,7 @@ internal class TextIndex(source: String) {
         return source.substring(from,to)
     }
 
-    fun rowForLine(line: Int): Int? {
+    override fun rowForLine(line: Int): Int? {
         if(line !in 1..lineCount) return null
         var i=numbers.binarySearch(line,0,visibleRows)
         while(i>0 && numbers[i-1]==line) i--
@@ -124,11 +139,13 @@ internal class TextMatches(val query: String,val offsets: IntArray,val more: Boo
 
     companion object {
         val Empty=TextMatches("",IntArray(0),false)
-        private const val MAX_MATCHES=50_000
+        const val MAX_MATCHES=50_000
 
-        suspend fun find(text: String,query: String): TextMatches {
+        fun literal(query: String): Pattern=Pattern.compile(query,Pattern.LITERAL or Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE)
+
+        suspend fun find(text: String,query: String,pattern: Pattern=literal(query)): TextMatches {
             if(query.isEmpty()) return Empty
-            val matcher=Pattern.compile(query,Pattern.LITERAL or Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE).matcher(text)
+            val matcher=pattern.matcher(text)
             var found=IntArray(64)
             var count=0
             while(matcher.find()) {

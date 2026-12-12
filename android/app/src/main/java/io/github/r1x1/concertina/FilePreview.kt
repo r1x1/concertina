@@ -31,8 +31,8 @@ internal sealed interface FilePreview {
         @Synchronized override fun close()=fd.close()
     }
     class Text(
-        val source: String,val index: TextIndex,val encoding: String,val truncated: Boolean,
-    ): FilePreview {
+        val source: String,override val index: TextIndex,override val encoding: String,override val truncated: Boolean,
+    ): ReadableText {
         val rows=object: AbstractList<String>() {
             override val size=index.size
             override fun get(index: Int)=this@Text.index.row(source,index)
@@ -156,7 +156,7 @@ internal suspend fun showTemporaryPreview(
         }
         PreviewKind.AUDIO,PreviewKind.VIDEO -> FilePreview.Media(
             ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY),kind==PreviewKind.AUDIO)
-        PreviewKind.TEXT -> file.inputStream().use {previewText(it,file.length())}
+        PreviewKind.TEXT -> openPreviewText(file)
     }
     try {
         check(file.delete() || !file.exists()) {"Couldn’t remove the temporary file."}

@@ -23,14 +23,43 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
+
+/** Load the current viewport first, then its immediate neighbors. A scrub to a
+ * distant row doesn't visit any of the intervening blocks. */
+@Composable private fun rememberBlocks(text: PagedText,list: LazyListState): MutableMap<Int,TextBlock> {
+    val blocks=remember(text) {mutableStateMapOf<Int,TextBlock>()}
+    LaunchedEffect(text,list) {
+        snapshotFlow {
+            val first=list.firstVisibleItemIndex
+            val last=list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: first
+            text.blockAt(first)..text.blockAt(maxOf(first,last))
+        }.collectLatest {visible->
+            val start=maxOf(0,visible.first-1)
+            val end=minOf(text.count-1,visible.last+1)
+            for(key in blocks.keys.toList()) if(key !in start..end) blocks.remove(key)
+            suspend fun load(i: Int) {
+                if(i !in blocks) blocks[i]=withContext(Dispatchers.IO) {text.load(i)}
+            }
+            for(i in visible) load(i)
+            load(end)
+            load(start)
+        }
+    }
+    return blocks
+}
 
 @Composable internal fun SourceRows(
-    text: FilePreview.Text,mode: TextMode,list: LazyListState,horizontal: ScrollState,style: TextStyle,
+    text: ReadableText,mode: TextMode,list: LazyListState,horizontal: ScrollState,style: TextStyle,
     wrap: Boolean,numbers: Boolean,highlight: IntRange,matches: TextMatches,hit: Int?,select: ((Int)->Unit)?,
 ) {
     val colors=MaterialTheme.colorScheme
     val density=LocalDensity.current
     val index=text.index
+    val single=remember(text) {if(text is FilePreview.Text) TextBlock(0,0,text) else null}
+    val blocks=if(text is PagedText) rememberBlocks(text,list) else null
     val ink=remember(colors) {SourceColors(colors)}
     val measurer=rememberTextMeasurer()
     val cell=remember(style,measurer) {measurer.measure("0000000000",style).size.width/10f}
@@ -44,14 +73,21 @@ import kotlin.math.roundToInt
         val rowWidth=with(density) {(maxWidth-gutter-margin*2).roundToPx().coerceAtLeast(1)}
         LaunchedEffect(hit,matches,wrap,style,rowWidth) {
             if(hit==null) return@LaunchedEffect
-            val row=index.rowAt(hit)
-            val layout=measurer.measure(text.rows[row],style,softWrap=wrap,
-                constraints=if(wrap) Constraints(maxWidth=rowWidth) else Constraints())
-            val offset=hit-index.offset(row)
-            val bounds=if(offset<layout.layoutInput.text.length) layout.getBoundingBox(offset)
-                else layout.getCursorRect(layout.layoutInput.text.length)
-            list.scrollToItem(row,bounds.top.roundToInt()-list.layoutInfo.viewportSize.height/4)
-            if(!wrap) horizontal.scrollTo((bounds.left-viewport*.22f).roundToInt().coerceAtLeast(0))
+            val block=single ?: withContext(Dispatchers.IO) {(text as PagedText).locate(hit)}
+            // Install the destination before scrolling into a long wrapped line. An
+            // empty placeholder has a different height. Never force layout from IO.
+            withContext(Dispatchers.Main.immediate) {
+                if(text is PagedText) blocks?.put(text.blockAt(block.row),block)
+                val local=block.text.index.rowAt(hit-block.start)
+                val row=block.row+local
+                val layout=measurer.measure(block.text.rows[local],style,softWrap=wrap,
+                    constraints=if(wrap) Constraints(maxWidth=rowWidth) else Constraints())
+                val offset=hit-block.start-block.text.index.offset(local)
+                val bounds=if(offset<layout.layoutInput.text.length) layout.getBoundingBox(offset)
+                    else layout.getCursorRect(layout.layoutInput.text.length)
+                list.requestScrollToItem(row,bounds.top.roundToInt()-list.layoutInfo.viewportSize.height/4)
+                if(!wrap) horizontal.scrollTo((bounds.left-viewport*.22f).roundToInt().coerceAtLeast(0))
+            }
         }
         val scroll=if(wrap) Modifier else Modifier.horizontalScroll(horizontal)
         SelectionContainer {
@@ -59,8 +95,9 @@ import kotlin.math.roundToInt
                 LazyColumn(Modifier.width(contentWidth).fillMaxHeight(),state=list,contentPadding=PaddingValues(vertical=16.dp)) {
                     items(index.visibleRows) {row->
                         val line=index.line(row)
-                        val start=index.offset(row)
-                        val value=remember(text,row) {text.rows[row]}
+                        val block=single ?: blocks?.get((text as PagedText).blockAt(row))
+                        val start=if(block==null) 0 else block.start+block.text.index.offset(row-block.row)
+                        val value=remember(block,row) {if(block==null) "" else block.text.rows[row-block.row]}
                         val active=hit?.takeIf {it<start+value.length && it+matches.query.length>start}
                         val selected=if(hit==null) line in highlight else active!=null
                         val background=if(selected) colors.secondaryContainer.copy(alpha=.58f) else Color.Transparent
@@ -99,7 +136,7 @@ import kotlin.math.roundToInt
 
 /** The thumb moves in placement, without recomposing the reader during a fling. While
  * dragging, request at most one positioning pass per frame even with high-rate touch input. */
-@Composable private fun BoxWithConstraintsScope.LineScrubber(list: LazyListState,index: TextIndex) {
+@Composable private fun BoxWithConstraintsScope.LineScrubber(list: LazyListState,index: LineIndex) {
     if(maxHeight<128.dp) return
     val travel=with(LocalDensity.current) {(maxHeight-52.dp).toPx()}
     val colors=MaterialTheme.colorScheme

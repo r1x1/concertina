@@ -174,6 +174,36 @@ class FileViewerTest {
         ui.onNodeWithContentDescription("Go to line").assertIsDisplayed()
     }
 
+    @Test fun largeLogOpensBeyondTheFirstHundredThousandLinesAndFindsTheTail()=runBlocking {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/large.log",line=105_001)
+        val cache=InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        TemporaryDownloads.stage(cache) {file->
+            file.writeText("Reading\n".repeat(105_000)+"Linked observation\n"+
+                "Reading\n".repeat(5_000)+"Final observation")
+            val bytes=file.length()
+            showTemporaryPreview(file) {preview->
+                assertTrue(preview is PagedText)
+                assertFalse(file.exists())
+                ui.setContent {MaterialTheme {FileViewer(target,preview,1f,bytes,bytes,{})}}
+                fun loaded(text: String) {
+                    ui.waitUntil(30_000) {ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()}
+                    ui.onNodeWithText(text).assertIsDisplayed()
+                }
+                loaded("Linked observation")
+                ui.onNodeWithContentDescription("End of log").performClick()
+                loaded("Final observation")
+                ui.onNodeWithContentDescription("Select line 110002").performClick()
+                ui.waitUntil(10_000) {ui.onAllNodes(hasText("Copy text") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithContentDescription("Clear selection").performClick()
+                ui.onNodeWithContentDescription("Find in file").performClick()
+                ui.onNode(hasSetTextAction()).performTextInput("observation")
+                loaded("Linked observation")
+                ui.onNodeWithContentDescription("Next result").performClick()
+                loaded("Final observation")
+            }
+        }
+    }
+
     @Test fun leavingAnInteractivePageResetsScriptsAndSourceStillWorks() {
         val target=FileDownloadTarget(server,"session","pane","/tmp/index.html")
         val text=indexedText("<p>Hello</p>")
