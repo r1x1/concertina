@@ -27,6 +27,7 @@ import kotlinx.coroutines.*
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"${members.size} files",{query="";find=false},placeholder="Find a file")
         else ViewerHeader(file,"ZIP · ${members.size} files${if(archive.partial) " · Partial list" else ""}",
+            compactDetail=if(archive.partial) "Partial list" else null,
             tool=ViewerAction.search("Find a file") {find=true})
         if(members.isEmpty()) {
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {

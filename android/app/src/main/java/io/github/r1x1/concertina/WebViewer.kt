@@ -79,7 +79,8 @@ import kotlinx.coroutines.*
             }
             val tool=if(svg) ViewerAction.background(darkCanvas) {darkCanvas=!darkCanvas}
                 else ViewerAction.search("Find on page",ready) {find=true}
-            ViewerHeader(file,if(html) "HTML · Offline" else syntax.name,mode=mode,tool=tool)
+            ViewerHeader(file,if(html) "HTML · Offline" else syntax.name,mode=mode,tool=tool,
+                compactDetail=if(html) "Offline" else null)
         }
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(),contentAlignment=Alignment.Center) {
             val data=payload

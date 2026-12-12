@@ -3,11 +3,18 @@ package io.github.r1x1.concertina
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.pdf.PdfDocument
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -102,6 +109,27 @@ class FileViewerTest {
         }
         ui.onNodeWithText("Codex image").assertIsDisplayed()
         ui.onNodeWithText("Fit").assertIsDisplayed()
+    }
+
+    @Test fun compactHeadersKeepCompleteLabelsAndExposeFullMetadataInDetails() {
+        val file=ViewerFile(FileDownloadTarget(server,"session","pane","/tmp/report.docx"),128) {}
+        val detail="Word · Reading view"
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,fontScale=1.6f)) {
+                MaterialTheme {
+                    Column(Modifier.width(320.dp)) {
+                        ViewerHeader(file,detail,compactDetail="Reading view",
+                            mode=ViewerAction(ChromeIcon.GRID,"Table of contents") {},
+                            tool=ViewerAction.search("Find in document") {})
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("Word").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Table of contents").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Find in document").assertIsDisplayed()
+        ui.onNodeWithContentDescription("File details").performClick()
+        ui.onNodeWithText(detail,substring=true).assertIsDisplayed()
     }
 
     @Test fun fittedSwipeDismissesButZoomedSwipePans() {

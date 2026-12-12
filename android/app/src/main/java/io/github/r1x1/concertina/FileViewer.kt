@@ -123,7 +123,7 @@ internal class ViewerAction(val icon: ChromeIcon,val label: String,val enabled: 
 
 @Composable internal fun ViewerHeader(
     file: ViewerFile,detail: String,overlay: Boolean=false,onDetails: ()->Unit={},
-    mode: ViewerAction?=null,tool: ViewerAction?=null,compactDetail: String=detail,
+    mode: ViewerAction?=null,tool: ViewerAction?=null,compactDetail: String?=null,
 ) {
     var info by remember {mutableStateOf(false)}
     ViewerTitle(file.name,detail,overlay,file.close,mode,tool,"File details",compactDetail) {onDetails();info=true}
@@ -133,18 +133,24 @@ internal class ViewerAction(val icon: ChromeIcon,val label: String,val enabled: 
 /** Keep the main tool next to Details, even when a mode or overview is available. */
 @Composable internal fun ViewerTitle(
     name: String,detail: String,overlay: Boolean,close: ()->Unit,mode: ViewerAction?,tool: ViewerAction?,
-    detailsLabel: String,compactDetail: String=detail,details: ()->Unit,
+    detailsLabel: String,compactDetail: String?=null,details: ()->Unit,
 ) {
     ViewerTopBar(overlay) {
         ChromeButton(ChromeIcon.CLOSE,"Close preview",onClick=close)
         Column(Modifier.weight(1f).padding(horizontal=6.dp)) {
             Text(name,style=SettingsType.paneTitle,maxLines=1,overflow=TextOverflow.MiddleEllipsis)
             val color=if(overlay) Color.White.copy(alpha=.8f) else MaterialTheme.colorScheme.onSurfaceVariant
-            if(compactDetail==detail) Text(detail,style=SettingsType.detail,maxLines=1,overflow=TextOverflow.Ellipsis,color=color)
+            if(compactDetail==null && " · " !in detail) Text(detail,style=SettingsType.detail,maxLines=1,overflow=TextOverflow.Ellipsis,color=color)
             else BoxWithConstraints {
-                val width=rememberTextMeasurer().measure(detail,SettingsType.detail,maxLines=1).size.width
-                Text(if(width<=constraints.maxWidth) detail else compactDetail,style=SettingsType.detail,maxLines=1,
-                    overflow=TextOverflow.Ellipsis,color=color)
+                val measurer=rememberTextMeasurer()
+                fun fits(label: String)=measurer.measure(label,SettingsType.detail,maxLines=1).size.width<=constraints.maxWidth
+                // Preserve whole labels as font size grows. Details always shows the full description.
+                val label=when {
+                    fits(detail) -> detail
+                    compactDetail!=null && fits(compactDetail) -> compactDetail
+                    else -> detail.substringBefore(" · ")
+                }
+                Text(label,style=SettingsType.detail,maxLines=1,overflow=TextOverflow.Ellipsis,color=color)
             }
         }
         if(mode!=null) ChromeButton(mode.icon,mode.label,mode.enabled,onClick=mode.click)

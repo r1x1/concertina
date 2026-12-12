@@ -120,8 +120,8 @@ internal sealed interface StructuredDocument
         }
     }
     val size=if(text.truncated) "Partial preview" else text.encoding
-    val detail=if(file.target.line!=null && initial==null) "Line ${file.target.line} outside preview"
-        else "${syntax.name} · $size"
+    val outside=file.target.line!=null && initial==null
+    val detail=if(outside) "Line ${file.target.line} outside preview" else "${syntax.name} · $size"
     val type=if(prose) SettingsType.body.copy(fontSize=fontSize.sp,lineHeight=(fontSize*1.55f).sp)
         else SettingsType.paneDetail.copy(fontSize=fontSize.sp,lineHeight=(fontSize*1.55f).sp,
             fontFamily=MonoUi,textDirection=TextDirection.Ltr)
@@ -139,6 +139,7 @@ internal sealed interface StructuredDocument
                 step={match=matches.next(match,it)})
         } else {
             ViewerHeader(file,detail,mode=preview?.let {ViewerAction.preview(it)},
+                compactDetail=when {outside -> "Out of range";text.truncated -> "Partial";else -> null},
                 tool=if(empty) null else ViewerAction.search("Find in file") {selection=null;searching=true})
         }
         if(empty) {
