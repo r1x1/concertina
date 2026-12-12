@@ -53,6 +53,21 @@ class PreviewZoomTest {
         assertEquals(20f,zoom.limit,.001f)
     }
 
+    @Test fun controlsCanHideWithoutLosingTheZoomedPageOrFocus()=runBlocking {
+        val zoom=PreviewZoom(this,exponentialDecay(),400,600,600,1200)
+        zoom.transform(Offset(200f,300f),Offset(-32f,100f),3f)
+        zoom.resize(400,800)
+        assertEquals(2.25f,zoom.scale,.001f)
+        assertEquals(-32f,zoom.x,.001f)
+        assertEquals(100f,zoom.y,.001f)
+        zoom.resize(400,600)
+        assertEquals(3f,zoom.scale,.001f)
+        zoom.transform(Offset.Zero,Offset.Zero,.01f)
+        zoom.resize(400,800)
+        assertEquals(1f,zoom.scale,.001f)
+        assertEquals(0f,zoom.y,.001f)
+    }
+
     @Test fun releaseUsesDirectionAndDistanceAndReboundsOnACanceledDrag()=runBlocking(Frames()) {
         val zoom=PreviewZoom(this,exponentialDecay(),400,800,1000,2000)
         var closed=false

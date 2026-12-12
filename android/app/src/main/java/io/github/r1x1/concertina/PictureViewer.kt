@@ -37,9 +37,10 @@ import kotlin.math.roundToInt
     val decay=rememberSplineBasedDecay<Float>()
     val width=constraints.maxWidth.coerceAtLeast(1)
     val height=constraints.maxHeight.coerceAtLeast(1)
-    val zoom=remember(width,height,sourceWidth,sourceHeight,decay) {
+    val zoom=remember(sourceWidth,sourceHeight,decay) {
         PreviewZoom(scope,decay,width,height,sourceWidth,sourceHeight)
     }
+    SideEffect {zoom.resize(width,height)}
     DisposableEffect(zoom) {onDispose {zoom.stop()}}
     return zoom
 }
@@ -64,7 +65,7 @@ import kotlin.math.roundToInt
             val drawable=picture.drawable
             if(drawable is BitmapDrawable) {
                 Image(remember(drawable) {drawable.bitmap.asImageBitmap()},file.name,
-                    layer.then(pictureDetailLayer(picture,drawable.bitmap,zoom,turns)))
+                    layer.pictureDetailLayer(picture,drawable.bitmap,zoom,turns))
             } else {
                 AndroidView(factory={context->
                     ImageView(context).apply {

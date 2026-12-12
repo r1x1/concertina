@@ -48,6 +48,29 @@ class FileViewerTest {
         ui.runOnIdle {assertTrue(closed)}
     }
 
+    @Test fun holdingAfterADragDoesNotThrowThePhotoAndSecondTapDragCanZoom() {
+        var closed=false
+        showPicture {closed=true}
+        val photo=ui.onNodeWithContentDescription("image.png")
+        photo.performTouchInput {
+            down(center)
+            moveTo(center.copy(y=height*.55f),delayMillis=10)
+            moveTo(center.copy(y=height*.6f),delayMillis=10)
+            advanceEventTime(200)
+            up()
+        }
+        ui.runOnIdle {assertFalse(closed)}
+        photo.performTouchInput {
+            click(center)
+            advanceEventTime(100)
+            down(center)
+            moveTo(center.copy(y=height*.67f))
+            up()
+        }
+        ui.onNodeWithContentDescription("Fit to screen").assertIsDisplayed()
+        ui.runOnIdle {assertFalse(closed)}
+    }
+
     @Test fun linkedLineSearchWrapAndJumpUseOriginalLineNumbers() {
         val target=FileDownloadTarget(server,"session","pane","/tmp/Viewer.kt",line=42)
         val text=indexedText((1..100).joinToString("\n") {

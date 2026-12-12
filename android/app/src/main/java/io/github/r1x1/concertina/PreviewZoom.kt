@@ -29,14 +29,18 @@ import kotlinx.coroutines.launch
 internal class PreviewZoom(
     private val scope: CoroutineScope,
     private val decay: DecayAnimationSpec<Float>,
-    val width: Int, val height: Int, sourceWidth: Int, sourceHeight: Int,
+    width: Int, height: Int, private val sourceWidth: Int, private val sourceHeight: Int,
 ) {
-    private val fit=min(width.toFloat()/sourceWidth,height.toFloat()/sourceHeight)
-    private val fittedWidth=sourceWidth*fit
-    private val fittedHeight=sourceHeight*fit
-    private val center=Offset(width/2f,height/2f)
-    val limit=(2f/fit).coerceIn(3f,32f)
-    val doubleTapScale=max(2.5f,max(width/fittedWidth,height/fittedHeight)).coerceAtMost(limit)
+    var width by mutableIntStateOf(width)
+        private set
+    var height by mutableIntStateOf(height)
+        private set
+    private val fit get()=min(width.toFloat()/sourceWidth,height.toFloat()/sourceHeight)
+    private val fittedWidth get()=sourceWidth*fit
+    private val fittedHeight get()=sourceHeight*fit
+    private val center get()=Offset(width/2f,height/2f)
+    val limit get()=(2f/fit).coerceIn(3f,32f)
+    val doubleTapScale get()=max(2.5f,max(width/fittedWidth,height/fittedHeight)).coerceAtMost(limit)
     var scale by mutableFloatStateOf(1f)
         private set
     var x by mutableFloatStateOf(0f)
@@ -48,10 +52,28 @@ internal class PreviewZoom(
     val zoomed get()=scale>1.01f
     val pullFraction get()=(abs(pull)/height).coerceAtMost(1f)
     private var motion: Job?=null
+    private var inertia=false
+    val flinging get()=inertia && motion?.isActive==true
 
     fun stop() {
         motion?.cancel()
         motion=null
+        inertia=false
+    }
+
+    // Hiding the PDF controls changes the viewport. Preserve the document point in the
+    // middle and its pixel scale when zoomed, and continue to fit a whole page otherwise.
+    fun resize(w: Int,h: Int) {
+        if(width==w && height==h) return
+        stop()
+        val pixels=fit*scale
+        width=w
+        height=h
+        scale=if(zoomed) (pixels/fit).coerceIn(1f,limit) else 1f
+        val ratio=fit*scale/pixels
+        x=(x*ratio).coerceIn(-horizontal(scale),horizontal(scale))
+        y=(y*ratio).coerceIn(-vertical(scale),vertical(scale))
+        pull=0f
     }
 
     private fun horizontal(s: Float)=max(0f,(fittedWidth*s-width)*.5f)
@@ -96,6 +118,7 @@ internal class PreviewZoom(
     fun fling(velocity: Velocity) {
         if(!zoomed || velocity==Velocity.Zero) return
         stop()
+        inertia=true
         motion=scope.launch {
             // Hitting a side should not stop the other axis.
             launch {glide(x,velocity.x,horizontal(scale)) {x=it}}
@@ -166,6 +189,7 @@ internal fun Modifier.previewGestures(zoom: PreviewZoom,onDismiss: (()->Unit)?=n
 private suspend fun AwaitPointerEventScope.trackPress(
     down: PointerInputChange,zoom: PreviewZoom,tracker: VelocityTracker,quickZoomDistance: Float?,dismiss: (()->Unit)?,
 ): Boolean {
+    val braking=zoom.flinging
     zoom.stop()
     tracker.resetTracking()
     tracker.addPosition(down.uptimeMillis,down.position)
@@ -225,10 +249,12 @@ private suspend fun AwaitPointerEventScope.trackPress(
         }
         tracker.addPosition(event.changes.first().uptimeMillis,event.calculateCentroid())
     } while(true)
-    val velocity=if(lost || fingers!=1) Velocity.Zero else tracker.calculateVelocity()
+    val up=currentEvent.changes.first()
+    // No move events arrive while a finger rests. Don't reuse stale velocity on release.
+    val held=up.uptimeMillis-up.previousUptimeMillis>60
+    val velocity=if(lost || fingers!=1 || held) Velocity.Zero else tracker.calculateVelocity()
     if(pulling) zoom.settlePull(velocity.y,if(lost || !dragging) null else dismiss)
     else if(panned) zoom.fling(velocity)
-    val up=currentEvent.changes.first()
-    return !down.isConsumed && !lost && !dragging && !pinched && !pulling && up.id==down.id &&
+    return !braking && !down.isConsumed && !lost && !dragging && !pinched && !pulling && up.id==down.id &&
         (up.position-down.position).getDistance()<=slop
 }

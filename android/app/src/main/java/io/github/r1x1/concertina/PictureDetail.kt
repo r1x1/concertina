@@ -6,13 +6,14 @@ import android.graphics.BitmapRegionDecoder
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
-import android.media.ExifInterface
 import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.core.graphics.withSave
+import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -93,10 +94,10 @@ internal class PictureDetail private constructor(private val fd: ParcelFileDescr
     }
 }
 
-@Composable internal fun pictureDetailLayer(
+@Composable internal fun Modifier.pictureDetailLayer(
     picture: FilePreview.Picture,bitmap: Bitmap,zoom: PreviewZoom,turns: Int,
 ): Modifier {
-    val detail=picture.detail ?: return Modifier
+    val detail=picture.detail ?: return this
     var crop by remember(detail,zoom,turns) {mutableStateOf<Pair<DetailRegion,Bitmap>?>(null)}
     LaunchedEffect(detail,zoom,turns) {
         snapshotFlow {
@@ -109,7 +110,7 @@ internal class PictureDetail private constructor(private val fd: ParcelFileDescr
             }
         }
     }
-    return Modifier.drawWithCache {
+    return drawWithCache {
         val tile=crop
         val paint=Paint(Paint.FILTER_BITMAP_FLAG)
         val dest=tile?.first?.let {region->
@@ -123,10 +124,10 @@ internal class PictureDetail private constructor(private val fd: ParcelFileDescr
             else {
                 // Replace the crop instead of compositing translucent pixels twice.
                 val canvas=drawContext.canvas.nativeCanvas
-                val save=canvas.save()
-                canvas.clipOutRect(dest)
-                drawContent()
-                canvas.restoreToCount(save)
+                canvas.withSave {
+                    clipOutRect(dest)
+                    drawContent()
+                }
                 canvas.drawBitmap(tile.second,null,dest,paint)
             }
         }
