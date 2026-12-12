@@ -20,7 +20,7 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
 - Tap **+** in the terminal header or choose **New pane** from a pane’s menu. New panes open to the right by default. Choose **Below** in **Settings → Display → New pane direction** to change their placement.
 - Use a tab or pane’s menu to rename, reorder or close it. Floating panes can be minimized or docked from their menus. Supported servers offer Undo after closing a pane or tab.
 - Opening a live pane requests control and the phone’s grid size. The terminal menu offers Take control and Release control.
-- Tap a highlighted absolute path or file link to preview an image, PDF, or UTF-8 text file. Pinch or double-tap to zoom. Back closes the preview. The app removes the temporary file before displaying the content. Long-press the link and choose **Save as…** to keep a copy.
+- Tap a highlighted file path or a Codex image to [preview it on your phone](#file-previews). Long-press a file link and choose **Save as…** to keep a copy.
 - For a Windows server running WSL, set **WSL distribution for file links** in the server editor if your distribution differs from the default, Debian. Paths under `/mnt/c/` use the corresponding Windows drive.
 - The terminal streams snapshot plus incremental VT, with real Ghostty
   scrollback, copy selection, OSC 8/printed links, Nerd Fonts and mouse-aware
@@ -41,6 +41,22 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
   trigger a retry. Check the pane before resending input whose delivery is uncertain.
 
 See [protocol details](PROTOCOL.md) and [device testing](TESTING.md).
+
+## File previews
+
+A tap on a file link uses the pane’s Rex server. The app stages the file in private temporary storage,
+removes the directory entry before display, and closes any remaining file handles when you leave.
+If you cancel partway through, the app removes the partial file. Tap **File details** to copy the path.
+If the transfer fails, check the path and server shown in the dialog and retry.
+
+- **Images** open at fit. Pinch, double-tap, or hold the second tap and drag to zoom. Fling to pan, tap to stop, and swipe vertically at fit to dismiss. Use the controls to rotate, switch backgrounds, or pause animations. In Codex, tapping a foreground image uses the pixels already in the terminal.
+- **Video and audio** start paused. Drag the timeline or change playback speed. On video, drag horizontally to scrub, double-tap a side to skip ten seconds, or rotate and fill the screen. Embedded captions and alternate audio tracks appear when available. Codec support depends on the device.
+- **Code, logs and text** support search, wrapping, text size, line numbers and jumps. Tap the gutter to select a line, then tap another to extend the range. Copy the text or its link. Paths ending in `:42` or `#L42-L48` open at that location. Long UTF-8 and BOM-marked UTF-16 files load in blocks. An individual line larger than 4 MiB can cause a partial preview.
+- **HTML, Markdown and SVG** render offline in Android WebView. Switch to source and back without losing your place. HTML requires embedded assets. Only enable **JavaScript** for a file you trust. Scripts turn off when you leave the page. Truncated documents and Markdown over 750,000 characters open as source.
+- **PDFs** support pinch zoom and swipe navigation. Tap the grid for thumbnails or the page counter to jump. Android 15 and newer can find text in PDFs with a text layer.
+- **JSON** has expandable fields and searchable keys and values. Tap a value to copy it or its path. **CSV, TSV and Excel** support filtering, sorting, header selection and row details. Excel shows stored results without evaluating formulas.
+- **Word and PowerPoint** use a reading view with search, headings or slide navigation, and tappable pictures. Desktop page layouts and animations aren’t reproduced. Macros never run.
+- **ZIP** previews one entry at a time, up to 32 MiB per entry and 5,000 listed files. Nested archives aren’t supported. Office files that exceed reading limits can open in this package browser.
 
 ## File and image uploads
 

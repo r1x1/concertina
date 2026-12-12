@@ -14,6 +14,20 @@ ANDROID_SERIAL=emulator-5554 mise exec -- ./android/scripts/gradle.sh :app:conne
 
 To run a single class, add `-Pandroid.testInstrumentationRunnerArguments.class=io.github.r1x1.concertina.FramePresentationTest` to the command.
 
+## File previews
+
+Run `FilePreviewDeviceTest`, `FileViewerTest`, `FileDownloadDialogsTest` and `TerminalSmoothScrollTest` on the dedicated target.
+They cover temporary file cleanup, decoder lifetimes, gesture handling, source positions, search, data views and link routing.
+Use Android 15 or newer for PDF text search. Repeat on an older target for the page navigation fallback.
+
+For a manual check, print absolute paths in a test pane and open them on the phone.
+
+1. Fling a zoomed picture, brake with a tap, then return to fit and swipe to dismiss. Tap an inline Codex image and verify that scrolling or a hardware mouse click doesn’t open it.
+2. Check the first video frame, captions, scrubbing, rotation and audio playback. Background the app and check that playback stops.
+3. Open a self-contained HTML file. Confirm that embedded JavaScript only runs after consent, and that switching to source and back restores scroll position with scripts off.
+4. Follow a source range, copy it, and search across blocks in a log with over 100,000 lines. Check the last entry and the line numbers.
+5. Cancel a download, close an open preview and retry an unavailable path. No save picker should open until you explicitly choose to save.
+
 ## Live server fixtures
 
 The multi-server test connects to two Rex servers, resizes their terminals and types test markers. Create a disposable shell session on each server before running it. Pass URLs reachable from the device and the corresponding full session IDs, then remove the sessions after testing.
