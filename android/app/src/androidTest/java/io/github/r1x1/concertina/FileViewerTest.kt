@@ -107,11 +107,35 @@ class FileViewerTest {
         ui.setContent {MaterialTheme {FileViewer(target,text,1f,30L,30L,{})}}
         ui.waitUntil(10_000) {ui.onAllNodesWithText("Chicago").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithText("id").performClick()
+        ui.onNodeWithText("id").assert(hasStateDescription("Ascending"))
         ui.onNodeWithContentDescription("Filter rows").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("aus")
         ui.waitUntil(10_000) {ui.onAllNodesWithText("Chicago").fetchSemanticsNodes().isEmpty()}
         ui.onNodeWithText("Austin").performClick()
         ui.onNodeWithContentDescription("Copy city").assertIsDisplayed()
         ui.onNodeWithText("Done").performClick()
+    }
+
+    @Test fun unlinkedArchiveOpensAnEntryAndReturnsToTheList() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/archive.zip")
+        val cache=InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val file=java.io.File.createTempFile("archive-",".zip",cache)
+        try {
+            java.util.zip.ZipOutputStream(file.outputStream()).use {zip->
+                zip.putNextEntry(java.util.zip.ZipEntry("docs/notes.txt"))
+                zip.write("Inside a temporary ZIP".toByteArray())
+                zip.closeEntry()
+            }
+            val size=file.length()
+            PreviewArchive.open(file).use {archive->
+                assertTrue(file.delete())
+                ui.setContent {MaterialTheme {FileViewer(target,archive,1f,size,size,{})}}
+                ui.onNodeWithText("notes.txt").performClick()
+                ui.waitUntil(15_000) {ui.onAllNodesWithText("Inside a temporary ZIP").fetchSemanticsNodes().isNotEmpty()}
+                ui.onAllNodesWithContentDescription("Close preview").onLast().performClick()
+                ui.onNodeWithText("Inside a temporary ZIP").assertDoesNotExist()
+                ui.onNodeWithText("notes.txt").assertIsDisplayed()
+            }
+        } finally {file.delete()}
     }
 }

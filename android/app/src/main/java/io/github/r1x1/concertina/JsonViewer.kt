@@ -29,10 +29,12 @@ import kotlinx.coroutines.*
     var find by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var selected by remember {mutableIntStateOf(-1)}
-    val rows by produceState<List<Int>>(emptyList(),json,expanded,query) {
-        if(query.isNotEmpty()) delay(100)
-        value=withContext(Dispatchers.Default) {json.visible(expanded,query)}
-    }
+    val filter=query
+    val opened=expanded
+    val rows=produceState<List<Int>>(emptyList(),json,opened,filter) {
+        if(filter.isNotEmpty()) delay(100)
+        value=withContext(Dispatchers.Default) {json.visible(opened,filter)}
+    }.value
     LaunchedEffect(query) {list.scrollToItem(0)}
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"${rows.size} results",{find=false;query=""},placeholder="Find keys or values")

@@ -10,8 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -27,13 +27,19 @@ import kotlinx.coroutines.withContext
     var query by remember {mutableStateOf("")}
     var selected by remember {mutableIntStateOf(-1)}
     val list=rememberLazyListState()
-    val rows by produceState<List<Int>?>(null,table,header,query,sort,descending) {
-        if(query.isNotEmpty()) delay(100)
-        value=withContext(Dispatchers.Default) {table.order(header,query,sort,descending)}
-        list.scrollToItem(0)
+    // Freeze the input for each worker. A new query cancels publication of the previous result.
+    val filter=query
+    val skipHeader=header
+    val column=sort
+    val reverse=descending
+    val rows by produceState<List<Int>?>(null,table,skipHeader,filter,column,reverse) {
+        if(filter.isNotEmpty()) delay(100)
+        value=withContext(Dispatchers.Default) {table.order(skipHeader,filter,column,reverse)}
     }
     val visible=rows
     val count=visible?.size ?: 0
+    // Only remeasure after the new row keys are installed, on the composition's UI thread.
+    LaunchedEffect(visible) {if(count>0) list.scrollToItem(0)}
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"$count rows",{query="";find=false},placeholder="Filter rows")
         else DataHeader(file,"$count rows · ${table.columns} columns","Filter rows",{find=true},source)
@@ -48,18 +54,19 @@ import kotlinx.coroutines.withContext
                 Column(Modifier.horizontalScroll(rememberScrollState())) {
                     Row(Modifier.background(colors.surfaceContainerHigh)) {
                         for(col in widths.indices) {
-                            val name=table.columnName(col,header)
-                            Row(Modifier.width(widths[col]).heightIn(min=48.dp).clickable {
+                            val name=table.columnName(col,skipHeader)
+                            val direction=when {column!=col -> "Unsorted";reverse -> "Descending";else -> "Ascending"}
+                            Row(Modifier.width(widths[col]).heightIn(min=48.dp).semantics {stateDescription=direction}.clickable {
                                 when {
                                     sort!=col -> {sort=col;descending=false}
                                     !descending -> descending=true
                                     else -> {sort=-1;descending=false}
                                 }
                             }.padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                                Text(name,Modifier.weight(1f),style=SettingsType.section,maxLines=1,
-                                    overflow=TextOverflow.Ellipsis,color=if(sort==col) colors.primary else colors.onSurface)
-                                if(sort==col) ChromeSymbol(if(descending) ChromeIcon.DOWN else ChromeIcon.UP,
-                                    Modifier.size(16.dp).semantics {contentDescription=if(descending) "Descending" else "Ascending"},colors.primary)
+                                Text(name.take(128),Modifier.weight(1f),style=SettingsType.section,maxLines=1,
+                                    overflow=TextOverflow.Ellipsis,color=if(column==col) colors.primary else colors.onSurface)
+                                if(column==col) ChromeSymbol(if(reverse) ChromeIcon.DOWN else ChromeIcon.UP,
+                                    Modifier.size(16.dp),colors.primary)
                             }
                         }
                     }

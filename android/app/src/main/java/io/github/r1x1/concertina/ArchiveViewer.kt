@@ -16,11 +16,12 @@ import kotlinx.coroutines.*
     var find by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var selected by remember {mutableStateOf<ArchiveMember?>(null)}
-    val members by produceState(archive.members,archive,query) {
-        value=if(query.isBlank()) archive.members else withContext(Dispatchers.Default) {
-            archive.members.filter {it.path.contains(query,ignoreCase=true)}
+    val filter=query
+    val members=produceState(archive.members,archive,filter) {
+        value=if(filter.isBlank()) archive.members else withContext(Dispatchers.Default) {
+            archive.members.filter {it.path.contains(filter,ignoreCase=true)}
         }
-    }
+    }.value
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"${members.size} files",{query="";find=false},placeholder="Find a file")
         else ViewerHeader(file,"ZIP · ${members.size} files${if(archive.partial) " · Partial list" else ""}") {

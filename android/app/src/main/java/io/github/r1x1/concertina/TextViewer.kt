@@ -93,12 +93,13 @@ internal sealed interface StructuredDocument
             list.scrollToItem(row,-list.layoutInfo.viewportSize.height/4)
         }
     }
-    LaunchedEffect(text,query) {
+    val search=query
+    LaunchedEffect(text,search) {
         matches=TextMatches.Empty
         match=0
-        if(query.isNotEmpty()) {
+        if(search.isNotEmpty()) {
             delay(110)
-            matches=withContext(Dispatchers.Default) {TextMatches.find(text.source,query)}
+            matches=withContext(Dispatchers.Default) {TextMatches.find(text.source,search)}
         }
     }
     val size=if(text.truncated) "Partial preview" else text.encoding
