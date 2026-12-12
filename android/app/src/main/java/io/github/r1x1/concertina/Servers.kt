@@ -30,24 +30,30 @@ enum class WindowsShell(val key: String, val label: String) {
     }
 }
 
+internal const val DEFAULT_WSL_DISTRIBUTION="Debian"
+private val distributionName=Regex("""[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}""")
+
 data class ServerProfile(
     val id: String,
     val label: String,
     val endpoint: String,
     val icon: ServerIcon = ServerIcon.GLOBE,
     val windowsShell: WindowsShell = WindowsShell.WSL,
+    val wslDistribution: String = DEFAULT_WSL_DISTRIBUTION,
 ) {
     companion object {
         val Empty=ServerProfile("__empty__","No server","")
         fun create(
             label: String, endpoint: String, id: String = UUID.randomUUID().toString(),
             icon: ServerIcon = ServerIcon.GLOBE, windowsShell: WindowsShell = WindowsShell.WSL,
+            wslDistribution: String = DEFAULT_WSL_DISTRIBUTION,
         ): ServerProfile {
+            require(distributionName.matches(wslDistribution) && !wslDistribution.endsWith('.')) {"Enter a WSL distribution name, such as Debian or Ubuntu-24.04"}
             val normalized=normalizeEndpoint(endpoint)
             val name=label.trim().ifEmpty {URI(normalized).host.substringBefore('.')}
             require(name.length<=64) {"Use a server name of at most 64 characters"}
             require(name.none {it.isISOControl()}) {"Use a single-line server name"}
-            return ServerProfile(id, name, normalized, icon, windowsShell)
+            return ServerProfile(id, name, normalized, icon, windowsShell, wslDistribution)
         }
         fun normalizeEndpoint(value: String): String {
             val uri=runCatching {URI(value.trim())}.getOrElse {throw IllegalArgumentException("Enter a complete server URL")}
@@ -76,13 +82,14 @@ object SavedServers {
                 ServerProfile.create(
                     item.optString("label"), item.getString("endpoint"), item.getString("id"),
                     ServerIcon.decode(item.optString("icon")), WindowsShell.decode(item.optString("windowsShell")),
+                    item.optString("wslDistribution",DEFAULT_WSL_DISTRIBUTION),
                 )
             }.getOrNull() }.distinctBy {it.id}.distinctBy {it.endpoint}
         }.getOrElse {legacy()}
     }
     fun encode(servers: List<ServerProfile>): String = JSONArray(servers.map {
         JSONObject().put("id", it.id).put("label", it.label).put("endpoint", it.endpoint)
-            .put("icon", it.icon.key).put("windowsShell", it.windowsShell.key)
+            .put("icon", it.icon.key).put("windowsShell", it.windowsShell.key).put("wslDistribution",it.wslDistribution)
     }).toString()
 }
 
@@ -202,4 +209,23 @@ internal fun migratedServerRoutes(routes: JSONObject,endpoints: List<String>,leg
         if(result.optString(endpoint) !in listOf("phone","builtin")) result.put(endpoint,if(legacyBuiltIn) "builtin" else "phone")
     }
     return result
+}
+
+/** The terminal can be running Linux while Rex itself resolves paths on Windows. */
+internal fun AppState.usesWsl(server: ServerProfile,block: String): Boolean {
+    if(!serverInfo.windows) return false
+    val cwd=directories[block].orEmpty()
+    return cwd.startsWith('/') || cwd.startsWith("~") ||
+        (cwd.isBlank() && server.windowsShell==WindowsShell.WSL)
+}
+
+private val wslDrive=Regex("""^/mnt/([a-zA-Z])/(.+)$""")
+internal fun wslFilePath(path: String,distribution: String): String {
+    if(!path.startsWith('/') || (path.length>=4 && path[2]==':' && path[3]=='/')) return path
+    require(distributionName.matches(distribution) && !distribution.endsWith('.'))
+    require(!path.startsWith("//") && '\\' !in path && ':' !in path &&
+        path.split('/').none {it==".." || it=="."}) {"This WSL path can’t be opened on Windows."}
+    val mount=wslDrive.matchEntire(path)
+    if(mount!=null) return mount.groupValues[1].uppercase(Locale.ROOT)+":\\"+mount.groupValues[2].replace('/','\\')
+    return "\\\\wsl.localhost\\$distribution"+path.replace('/','\\')
 }

@@ -559,7 +559,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     fun saveServer(
         id: String?, label: String, endpoint: String,
-        icon: ServerIcon? = null, windowsShell: WindowsShell? = null,
+        icon: ServerIcon? = null, windowsShell: WindowsShell? = null, wslDistribution: String? = null,
     ): String? = runCatching {
         val old = id?.let { serverId ->
             requireNotNull(servers.firstOrNull { it.id == serverId }) { "That server is no longer saved" }
@@ -567,6 +567,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val profile = ServerProfile.create(
             label, endpoint, id ?: java.util.UUID.randomUUID().toString(),
             icon ?: old?.icon ?: ServerIcon.GLOBE, windowsShell ?: old?.windowsShell ?: WindowsShell.WSL,
+            wslDistribution ?: old?.wslDistribution ?: DEFAULT_WSL_DISTRIBUTION,
         )
         require(servers.none {it.id!=profile.id && it.endpoint==profile.endpoint}) {"That server is already saved"}
         if(old!=null && old.endpoint!=profile.endpoint) {

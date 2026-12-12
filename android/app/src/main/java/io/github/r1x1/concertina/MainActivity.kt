@@ -384,7 +384,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         val active=ready && showingPane && selected==state.selectedBlock && session.isNotBlank()
         val server=model.activeServer
         when {
-            path!=null && active -> model.downloads.offer(FileDownloadTarget(server,session,selected,path))
+            path!=null && active -> model.downloads.offer(FileDownloadTarget(server,session,selected,path,state.usesWsl(server,selected)))
             path!=null -> model.downloads.notice="Reconnect to download this file."
             local==null -> PortForwards.openBrowser(context,url)
             active -> withUploadNetwork({if(model.servers.any {it.id==server.id && it.endpoint==server.endpoint}) PortForwards.openLink(server,session,local)})
@@ -604,7 +604,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         onRemove = server?.let { profile -> { model.forgetServer(profile.id) } },
                         urlChangeImpact = model::serverUrlChangeImpact,
                         onSave = { profile ->
-                            model.saveServer(server?.id, profile.label, profile.endpoint, profile.icon, profile.windowsShell)
+                            model.saveServer(server?.id, profile.label, profile.endpoint, profile.icon, profile.windowsShell, profile.wslDistribution)
                         })
                 }
             }

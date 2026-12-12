@@ -33,7 +33,9 @@ import java.io.File
 import java.util.UUID
 import kotlin.math.roundToInt
 
-internal data class FileDownloadTarget(val server: ServerProfile,val session: String,val block: String,val path: String) {
+internal data class FileDownloadTarget(val server: ServerProfile,val session: String,val block: String,val path: String,
+    val wsl: Boolean=false,val line: Int?=null) {
+    val source: String get()=if(wsl) wslFilePath(path,server.wslDistribution) else path
     val name=path.substringAfterLast('/').takeUnless {it.isBlank() || it=="." || it==".."} ?: "Download"
 }
 
@@ -138,7 +140,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
             val request=JSONObject().put("endpoint",target.server.endpoint)
                 .put("session",target.session).put("block",target.block)
                 .put("max_bytes",(staged.usableSpace - 64L * 1024 * 1024).coerceAtLeast(0))
-                .put("source",target.path).put("path",staged.absolutePath).put("ref","download:${UUID.randomUUID()}")
+                .put("source",target.source).put("path",staged.absolutePath).put("ref","download:${UUID.randomUUID()}")
             val handle=NativeBridge.downloadCreate(request.toString())
             check(handle!=0L) {"Could not start the Rex download."}
             try {

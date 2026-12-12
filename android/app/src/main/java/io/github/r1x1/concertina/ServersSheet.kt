@@ -160,6 +160,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     var name by rememberSaveable(server?.id) {mutableStateOf(server?.label.orEmpty())}
     var endpoint by rememberSaveable(server?.id) {mutableStateOf(server?.endpoint.orEmpty())}
     var icon by rememberSaveable(server?.id) {mutableStateOf(server?.icon ?: ServerIcon.GLOBE)}
+    var distribution by rememberSaveable(server?.id) { mutableStateOf(server?.wslDistribution ?: DEFAULT_WSL_DISTRIBUTION) }
     var shellChoice by rememberSaveable(server?.id) { mutableStateOf(server?.windowsShell ?: WindowsShell.WSL) }
     var shellEndpoint by rememberSaveable(server?.id) { mutableStateOf(server?.endpoint) }
     var error by remember {mutableStateOf<String?>(null)}
@@ -236,7 +237,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     fun requestSave() {
         if(busy) return
         val profile = runCatching {
-            ServerProfile.create(name, endpoint, icon = icon, windowsShell = windowsShell)
+            ServerProfile.create(name, endpoint, icon = icon, windowsShell = windowsShell,
+                wslDistribution = distribution.trim().ifEmpty {DEFAULT_WSL_DISTRIBUTION})
         }.getOrElse { error = it.message; return }
         if(server!=null && profile.endpoint!=server.endpoint && urlChangeImpact(server.id).requiresConfirmation) {
             pendingUrlChange=profile
@@ -312,6 +314,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         shellEndpoint = normalized
                         error = null
                     }
+                    OutlinedTextField(distribution,{distribution=it;error=null},Modifier.fillMaxWidth(),
+                        label={Text("WSL distribution for file links")},enabled=!busy,singleLine=true,
+                        placeholder={Text(DEFAULT_WSL_DISTRIBUTION)},shape=shape,textStyle=SettingsType.body)
                 }
             }
             if(server==null && normalized!=null) connectionNetwork()
