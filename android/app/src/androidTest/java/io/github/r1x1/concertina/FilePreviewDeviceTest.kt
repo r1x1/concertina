@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfDocument
 import android.view.MotionEvent
+import androidx.activity.ComponentActivity
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -93,7 +95,12 @@ class FilePreviewDeviceTest {
         }
     }
 
-    @Test fun playerSeeksAndReleasesAnUnlinkedWavFile()=runBlocking {
+    @Test fun playerSeeksAndReleasesAnUnlinkedWavFile() {
+        // Audio focus requires a foreground activity on Android 15 and later.
+        ActivityScenario.launch(ComponentActivity::class.java).use {runBlocking {playTemporaryAudio()}}
+    }
+
+    private suspend fun playTemporaryAudio() {
         TemporaryDownloads.stage(context.cacheDir) {file->
             val pcm=ByteArray(32000)
             val wav=java.nio.ByteBuffer.allocate(pcm.size+44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
