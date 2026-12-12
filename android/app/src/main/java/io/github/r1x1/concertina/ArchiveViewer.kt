@@ -26,9 +26,8 @@ import kotlinx.coroutines.*
     }.value
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"${members.size} files",{query="";find=false},placeholder="Find a file")
-        else ViewerHeader(file,"ZIP · ${members.size} files${if(archive.partial) " · Partial list" else ""}") {
-            ChromeButton(ChromeIcon.SEARCH,"Find a file") {find=true}
-        }
+        else ViewerHeader(file,"ZIP · ${members.size} files${if(archive.partial) " · Partial list" else ""}",
+            tool=ViewerAction.search("Find a file") {find=true})
         if(members.isEmpty()) {
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                 Text(if(query.isNotBlank()) "No matching files" else "No files to preview",style=SettingsType.body)

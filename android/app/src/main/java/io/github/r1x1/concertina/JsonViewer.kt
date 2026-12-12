@@ -48,7 +48,8 @@ private val expansionSaver=Saver<Set<Int>,IntArray>(save={it.toIntArray()},resto
     }
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"${rows.size} results",{find=false;query=""},placeholder="Find keys or values")
-        else DataHeader(file,"JSON · ${fields.first().summary}","Find keys or values",{find=true},source)
+        else ViewerHeader(file,"JSON · ${fields.first().summary}",mode=ViewerAction.source(source),
+            tool=ViewerAction.search("Find keys or values") {find=true})
         if(rows.isEmpty() && query.isNotEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) {Text("No matching values")}
         } else LazyColumn(Modifier.fillMaxWidth().weight(1f),state=list,contentPadding=PaddingValues(vertical=8.dp)) {
@@ -86,10 +87,9 @@ private val expansionSaver=Saver<Set<Int>,IntArray>(save={it.toIntArray()},resto
             }
         }
         if(!find && branches.isNotEmpty()) {
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-                TextButton(onClick={expanded=emptySet()},enabled=expanded.isNotEmpty()) {Text("Collapse all")}
-                TextButton(onClick={expanded=branches},enabled=expanded.size<branches.size) {Text("Expand all")}
+            ViewerFooter {
+                TextButton(onClick={expanded=emptySet()},enabled=expanded.isNotEmpty(),modifier=Modifier.weight(1f)) {Text("Collapse all")}
+                TextButton(onClick={expanded=branches},enabled=expanded.size<branches.size,modifier=Modifier.weight(1f)) {Text("Expand all")}
             }
         }
     }

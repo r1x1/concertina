@@ -20,7 +20,7 @@ internal fun webDocument(text: String,mode: TextMode,dark: Boolean,scripts: Bool
     val body=when(mode) {
         TextMode.HTML -> text
         TextMode.SVG -> """
-            <style>html,body{margin:0;background:${if(dark) "#151719" else "#fff"}}
+            <style>html,body{margin:0;background:transparent}
             body{display:flex;align-items:center;min-height:100vh}
             img{display:block;width:100%;max-height:100vh;object-fit:contain}</style>
             <img alt="SVG image" src="data:image/svg+xml;base64,${text.webPayload()}">

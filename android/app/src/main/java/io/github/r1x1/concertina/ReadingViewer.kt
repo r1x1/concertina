@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +25,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 
 private data class ReadingResult(val page: Int,val row: Int)
+
+private fun OfficeReading.sectionAt(position: Int): Int {
+    val result=outline.binarySearchBy(position) {it.position}
+    return if(result>=0) result else -result-2
+}
 
 private suspend fun OfficeReading.find(query: String)=buildList {
     for((page,blocks) in pages.withIndex()) {
@@ -73,25 +80,12 @@ private suspend fun OfficeReading.find(query: String)=buildList {
                 {if(count>0) index=(index+it+count)%count},"Find in document")
         } else {
             val kind=if(book.slides) "PowerPoint" else "Word"
-            ViewerHeader(file,"$kind · Reading view") {
-                if(!book.slides && book.outline.size>1) {
-                    ChromeButton(ChromeIcon.GRID,"Table of contents") {overview=firstPage.firstVisibleItemIndex}
-                }
-                ChromeButton(ChromeIcon.SEARCH,"Find in document") {search=true}
-                var options by remember {mutableStateOf(false)}
-                Box {
-                    TextButton(onClick={options=true},modifier=Modifier.width(48.dp),contentPadding=PaddingValues(0.dp)) {
-                        Text("Aa",style=SettingsType.paneTitle)
-                    }
-                    DropdownMenu(options,{options=false}) {
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            ChromeButton(ChromeIcon.MINUS,"Smaller text",size>13) {size--}
-                            Text("Text size · $size",style=SettingsType.paneDetail)
-                            ChromeButton(ChromeIcon.ADD,"Larger text",size<26) {size++}
-                        }
-                    }
-                }
-            }
+            val browse=if(book.slides) "Browse slides" else "Table of contents"
+            ViewerHeader(file,"$kind · Reading view",compactDetail="Reading view",
+                mode=if(book.outline.size>1) ViewerAction(ChromeIcon.GRID,browse) {
+                    overview=if(book.slides) pager.currentPage else firstPage.firstVisibleItemIndex
+                } else null,
+                tool=ViewerAction.search("Find in document") {search=true})
         }
         HorizontalPager(pager,Modifier.weight(1f).fillMaxWidth(),pageSpacing=16.dp) {page->
             val blocks=book.pages[page]
@@ -144,9 +138,31 @@ private suspend fun OfficeReading.find(query: String)=buildList {
                 }
             }
         }
-        if(book.slides && book.pages.size>1) {
-            HorizontalDivider()
-            PageNavigation(pager,"slide") {overview=pager.currentPage}
+        val paginated=book.slides && book.pages.size>1
+        val options: @Composable ()->Unit={
+            ReadingOptions(size,{size=it},minimum=13,
+                top={if(paginated) pager.requestScrollToPage(0) else firstPage.requestScrollToItem(0)},
+                bottom={if(paginated) pager.requestScrollToPage(book.pages.lastIndex)
+                    else firstPage.requestScrollToItem(book.pages.first().lastIndex.coerceAtLeast(0))})
+        }
+        if(paginated) {
+            PageNavigation(pager,"slide",options) {overview=pager.currentPage}
+        } else if(!search) ViewerFooter {
+            if(!book.slides && book.outline.size>1) {
+                val section by remember(book,firstPage) {derivedStateOf {book.sectionAt(firstPage.firstVisibleItemIndex)}}
+                TextButton(onClick={overview=firstPage.firstVisibleItemIndex},
+                    modifier=Modifier.weight(1f).semantics {contentDescription="Go to section"},
+                    contentPadding=PaddingValues(horizontal=12.dp)) {
+                    Text(book.outline.getOrNull(section)?.title ?: "Contents",Modifier.weight(1f,fill=false),
+                        style=SettingsType.section,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(6.dp))
+                    ChromeSymbol(ChromeIcon.CHEVRON,Modifier.size(16.dp),MaterialTheme.colorScheme.primary)
+                }
+            } else {
+                Text(if(book.slides) "Slide 1 / 1" else file.size,Modifier.weight(1f).padding(horizontal=12.dp),
+                    style=SettingsType.section,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            options()
         }
     }
     overview?.let {position->
@@ -159,7 +175,7 @@ private suspend fun OfficeReading.find(query: String)=buildList {
 }
 
 @Composable private fun ReadingOutline(book: OfficeReading,position: Int,close: ()->Unit,choose: (Int)->Unit) {
-    val current=book.outline.indexOfLast {it.position<=position}
+    val current=book.sectionAt(position)
     val list=rememberLazyListState((current-2).coerceAtLeast(0))
     val colors=MaterialTheme.colorScheme
     AlertDialog(onDismissRequest=close,title={Text(if(book.slides) "Slides" else "Contents",style=SettingsType.title)},

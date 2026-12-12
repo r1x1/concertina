@@ -68,7 +68,10 @@ internal sealed interface StructuredDocument
             data is PreviewJson -> JsonViewer(file,data) {source=true}
             data is PreviewTable -> TableViewer(file,data) {source=true}
             document!=null -> SourceReader(file,text,syntax)
-            else -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
+            else -> Column(Modifier.fillMaxSize()) {
+                ViewerHeader(file,syntax.name)
+                Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
+            }
         }
     }
 }
@@ -135,10 +138,8 @@ internal sealed interface StructuredDocument
             ViewerFind(query,{query=it},count,::closeSearch,canMove=matches.size>0,
                 step={match=matches.next(match,it)})
         } else {
-            ViewerHeader(file,detail) {
-                if(preview!=null) ChromeButton(ChromeIcon.READ,"Show preview",onClick=preview)
-                if(!empty) ChromeButton(ChromeIcon.SEARCH,"Find in file") {selection=null;searching=true}
-            }
+            ViewerHeader(file,detail,mode=preview?.let {ViewerAction.preview(it)},
+                tool=if(empty) null else ViewerAction.search("Find in file") {selection=null;searching=true})
         }
         if(empty) {
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
@@ -158,8 +159,7 @@ internal sealed interface StructuredDocument
         if(selected!=null) {
             LineActions(file,text,selected) {selection=null}
         } else if(!searching) {
-            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
-            Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+            ViewerFooter {
                 val line by remember(list,index) {derivedStateOf {
                     val first=index.line(list.firstVisibleItemIndex.coerceAtMost(index.visibleRows-1))
                     if(focusLine>0 && list.layoutInfo.visibleItemsInfo.any {
@@ -179,7 +179,10 @@ internal sealed interface StructuredDocument
                 ChromeButton(ChromeIcon.WRAP,if(wrap) "Turn off line wrapping" else "Wrap long lines",
                     modifier=Modifier.background(if(wrap) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                         RoundedCornerShape(12.dp))) {wrap=!wrap}
-                TextOptions(fontSize,{fontSize=it},numbers,{numbers=!numbers},{goTo(1)},{goTo(index.lineCount)})
+                ReadingOptions(fontSize,{fontSize=it},{goTo(1)},{goTo(index.lineCount)}) {
+                    DropdownMenuItem(text={Text("Line numbers")},trailingIcon={Checkbox(numbers,onCheckedChange=null)},
+                        onClick={numbers=!numbers})
+                }
             }
         }
     }
@@ -201,8 +204,7 @@ internal sealed interface StructuredDocument
         }
     }
     val label=if(lines.first==lines.last) "Line ${lines.first}" else "Lines ${lines.first}–${lines.last}"
-    HorizontalDivider()
-    Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+    ViewerFooter {
         ChromeButton(ChromeIcon.CLOSE,"Clear selection",onClick=close)
         Text(if(value==null) "Too large to copy" else label,Modifier.weight(1f),
             style=SettingsType.section,maxLines=2,overflow=TextOverflow.Ellipsis)
@@ -214,21 +216,20 @@ internal sealed interface StructuredDocument
     }
 }
 
-@Composable private fun TextOptions(
-    size: Int,resize: (Int)->Unit,numbers: Boolean,toggleNumbers: ()->Unit,top: ()->Unit,bottom: ()->Unit,
+@Composable internal fun ReadingOptions(
+    size: Int,resize: (Int)->Unit,top: ()->Unit,bottom: ()->Unit,minimum: Int=12,extra: @Composable ()->Unit={},
 ) {
     var expanded by remember {mutableStateOf(false)}
     Box {
-        TextButton(onClick={expanded=true},modifier=Modifier.width(52.dp).semantics {contentDescription="Reading options"},
-            contentPadding=PaddingValues(0.dp)) {Text("Aa",style=SettingsType.paneTitle)}
+        TextButton(onClick={expanded=true},modifier=Modifier.size(48.dp).semantics {contentDescription="Reading options"},
+            contentPadding=PaddingValues(0.dp)) {Text("Aa",style=SettingsType.paneTitle,maxLines=1)}
         DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
             Row(Modifier.padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                ChromeButton(ChromeIcon.MINUS,"Smaller text",size>12) {resize(size-1)}
+                ChromeButton(ChromeIcon.MINUS,"Smaller text",size>minimum) {resize(size-1)}
                 Text("Text size · $size",style=SettingsType.paneDetail,modifier=Modifier.widthIn(min=100.dp),textAlign=TextAlign.Center)
                 ChromeButton(ChromeIcon.ADD,"Larger text",size<26) {resize(size+1)}
             }
-            DropdownMenuItem(text={Text("Line numbers")},trailingIcon={Checkbox(numbers,onCheckedChange=null)},
-                onClick=toggleNumbers)
+            extra()
             HorizontalDivider()
             DropdownMenuItem(text={Text("Go to start")},onClick={expanded=false;top()})
             DropdownMenuItem(text={Text("Go to end")},onClick={expanded=false;bottom()})
@@ -244,8 +245,7 @@ internal sealed interface StructuredDocument
     val keyboard=LocalSoftwareKeyboardController.current
     val colors=MaterialTheme.colorScheme
     BackHandler(onBack=close)
-    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=6.dp),
-        verticalAlignment=Alignment.CenterVertically) {
+    ViewerTopBar {
         ChromeButton(ChromeIcon.LEFT,"Close search",onClick=close)
         BasicTextField(query,{change(it.take(256))},Modifier.weight(1f).focusRequester(focus)
             .semantics {contentDescription=placeholder},singleLine=true,
@@ -267,6 +267,5 @@ internal sealed interface StructuredDocument
             ChromeButton(ChromeIcon.DOWN,"Next result",canMove) {step(1)}
         }
     }
-    HorizontalDivider(color=colors.outlineVariant.copy(alpha=.55f))
     LaunchedEffect(Unit) {focus.requestFocus()}
 }

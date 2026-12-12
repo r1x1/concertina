@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,8 +75,9 @@ import kotlinx.coroutines.withContext
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"$count rows",{query="";find=false},placeholder="Filter rows")
         else {
-            val kind=if(table.sheet) "Excel · " else ""
-            DataHeader(file,"$kind$count rows · ${table.columns} columns","Filter rows",{find=true},source)
+            val kind=if(table.sheet) "Excel" else sourceSyntax(file.name).name
+            ViewerHeader(file,"$kind · $count rows · ${table.columns} columns",mode=source?.let {ViewerAction.source(it)},
+                tool=ViewerAction.search("Filter rows") {find=true},compactDetail="$kind · $count × ${table.columns}")
         }
         sheetBar?.invoke()
         if(table.records.isEmpty()) {
@@ -125,22 +128,16 @@ import kotlinx.coroutines.withContext
                 }
             }
         }
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth().clickable {header=!header}.padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-            Checkbox(header,onCheckedChange={header=it})
-            Text("First row is a header",style=SettingsType.detail)
-            Spacer(Modifier.weight(1f))
+        if(!find) ViewerFooter {
+            Row(Modifier.weight(1f).heightIn(min=48.dp).toggleable(header,role=Role.Checkbox) {header=it},
+                verticalAlignment=Alignment.CenterVertically) {
+                Checkbox(header,onCheckedChange=null,modifier=Modifier.width(44.dp))
+                Text("First row is a header",style=SettingsType.paneDetail)
+            }
             if(sort>=0) TextButton(onClick={sort=-1;descending=false}) {Text("Reset sort")}
         }
     }
     if(selected>=0) TableRowDetails(table,selected,header) {selected=-1}
-}
-
-@Composable internal fun DataHeader(file: ViewerFile,detail: String,search: String,find: ()->Unit,source: (()->Unit)?) {
-    ViewerHeader(file,detail) {
-        ChromeButton(ChromeIcon.SEARCH,search,onClick=find)
-        if(source!=null) ChromeButton(ChromeIcon.CODE,"View source",onClick=source)
-    }
 }
 
 @Composable private fun TableRowDetails(table: PreviewTable,row: Int,header: Boolean,close: ()->Unit) {

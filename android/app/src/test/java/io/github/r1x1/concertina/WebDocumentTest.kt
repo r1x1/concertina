@@ -41,4 +41,11 @@ class WebDocumentTest {
         assertTrue("&lt;script&gt;" in document)
         assertTrue("script-src 'none'" in document)
     }
+
+    @Test fun svgCanvasColorDoesNotChangeTheLoadedDocument() {
+        val svg="""<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="3"/></svg>"""
+        val page=webDocument(svg,TextMode.SVG,dark=false,scripts=false)
+        assertTrue("background:transparent" in page)
+        assertEquals(page,webDocument(svg,TextMode.SVG,dark=true,scripts=false))
+    }
 }

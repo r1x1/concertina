@@ -59,10 +59,12 @@ import kotlinx.coroutines.withContext
     val playback=session?.getOrNull()
     val error=playback?.error ?: if(session?.isFailure==true) "Couldn’t start the media player." else null
     Box(Modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center) {
+        if(playback==null || error!=null) {
+            ViewerSystemBars()
+            Box(Modifier.align(Alignment.TopCenter)) {MediaHeading {ViewerHeader(file,file.size,overlay=true)}}
+        }
         when {
             error!=null -> {
-                ViewerSystemBars()
-                Box(Modifier.align(Alignment.TopCenter)) {MediaHeading {ViewerHeader(file,file.size,overlay=true)}}
                 Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,
                     verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Text(error,textAlign=TextAlign.Center)
@@ -183,11 +185,8 @@ import kotlinx.coroutines.withContext
                 }
                 SkipButton(true,playback.seekable) {skip(10)}
             }
-            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent,Color(0xCF000000),Color(0xEF000000))))
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))
-                .padding(start=16.dp,end=16.dp,bottom=10.dp,top=18.dp)) {
-                Timeline(playback)
+            MediaFooter {
+                Column(Modifier.padding(horizontal=10.dp)) {Timeline(playback)}
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     if(!silent) ChromeButton(if(playback.muted) ChromeIcon.MUTED else ChromeIcon.VOLUME,
                         if(playback.muted) "Unmute" else "Mute") {

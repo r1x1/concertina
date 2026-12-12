@@ -9,15 +9,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -47,24 +46,25 @@ import kotlin.math.roundToInt
     return zoom
 }
 
+private const val INLINE_TITLE="Codex image"
+
 @Composable internal fun TerminalPictureViewer(image: TerminalImage,close: ()->Unit) {
     val bitmap=image.bitmap ?: return
     val resources=LocalResources.current
     val picture=remember(bitmap,resources) {
         FilePreview.Picture(bitmap.toDrawable(resources),bitmap.width,bitmap.height)
     }
-    val title="Codex image"
-    PreviewDialog(title,close) {
-        MediaTheme {PictureViewer(title,picture,close) {ViewerTitle(title,it,true,close)}}
+    PreviewDialog(INLINE_TITLE,close) {
+        MediaTheme {PictureViewer(picture,close)}
     }
 }
 
-@Composable internal fun PictureViewer(
-    name: String,picture: FilePreview.Picture,close: ()->Unit,header: @Composable (String)->Unit,
-) {
+@Composable internal fun PictureViewer(picture: FilePreview.Picture,close: ()->Unit,file: ViewerFile?=null) {
+    val name=file?.name ?: INLINE_TITLE
     var controls by remember {mutableStateOf(true)}
     var turns by remember {mutableIntStateOf(0)}
     var light by remember {mutableStateOf(false)}
+    var info by remember {mutableStateOf(false)}
     val animation=picture.drawable as? AnimatedImageDrawable
     var playing by remember {mutableStateOf(true)}
     ViewerSystemBars(!controls)
@@ -101,25 +101,36 @@ import kotlin.math.roundToInt
                 }
             }
         }
+        val dimensions="${picture.width} × ${picture.height}"
         MediaOverlay(controls,Modifier.graphicsLayer {alpha=(1f-5*zoom.pullFraction).coerceAtLeast(0f)}) {
             MediaHeading {
-                val dimensions="${picture.width} × ${picture.height}"
-                header(if(animation==null) dimensions else "$dimensions · Animated")
+                val detail=if(animation==null) dimensions else "$dimensions · Animated"
+                val tool=ViewerAction.background(!light) {light=!light}
+                if(file!=null) ViewerHeader(file,detail,overlay=true,tool=tool)
+                else ViewerTitle(name,detail,true,close,null,tool,"Image details") {info=true}
             }
-            Surface(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(bottom=18.dp),shape=CircleShape,color=Color(0xCF202124)) {
-                Row(Modifier.padding(horizontal=4.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically) {
-                    if(animation!=null) {
-                        ChromeButton(if(playing) ChromeIcon.PAUSE else ChromeIcon.PLAY,
-                            if(playing) "Pause animation" else "Play animation") {playing=!playing}
+            MediaFooter {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        if(animation!=null) {
+                            ChromeButton(if(playing) ChromeIcon.PAUSE else ChromeIcon.PLAY,
+                                if(playing) "Pause animation" else "Play animation") {playing=!playing}
+                        }
                     }
                     ZoomButtons(zoom)
-                    ChromeButton(ChromeIcon.ROTATE,"Rotate clockwise") {turns=(turns+1)%4}
-                    ChromeButton(if(light) ChromeIcon.MOON else ChromeIcon.SUN,
-                        if(light) "Dark background" else "Light background") {light=!light}
+                    Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd) {
+                        ChromeButton(ChromeIcon.ROTATE,"Rotate clockwise") {turns=(turns+1)%4}
+                    }
                 }
             }
         }
+        if(info) AlertDialog(onDismissRequest={info=false},
+            title={Text("Image details",style=SettingsType.title)},
+            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text("$name · $dimensions px",style=SettingsType.paneTitle)
+                Text("This is the preview sent to the terminal. The original file may have a higher resolution.",
+                    style=SettingsType.body)
+            }},confirmButton={TextButton(onClick={info=false}) {Text("Done")}})
     }
 }
 
@@ -142,10 +153,27 @@ import kotlin.math.roundToInt
     }
 }
 
+private val MediaFade=40.dp
+
+// Keep white controls legible even over a white image. Only fade to transparent
+// beyond the controls, independent of the status bar or playback timeline height.
+private fun Modifier.mediaShade(top: Boolean)=drawWithCache {
+    val edge=(1f-MediaFade.toPx()/size.height).coerceIn(.01f,.99f)
+    val shade=Brush.verticalGradient(0f to Color(0xDF000000),edge to Color(0xAE000000),1f to Color.Transparent,
+        startY=if(top) 0f else size.height,endY=if(top) size.height else 0f)
+    onDrawBehind {drawRect(shade)}
+}
+
 @Composable internal fun MediaHeading(content: @Composable ()->Unit) {
-    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xE6000000),Color(0xA6000000),Color.Transparent)))
+    Box(Modifier.fillMaxWidth().mediaShade(top=true)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal))
-        .padding(bottom=32.dp)) {content()}
+        .padding(bottom=MediaFade)) {content()}
+}
+
+@Composable internal fun BoxScope.MediaFooter(content: @Composable ColumnScope.()->Unit) {
+    Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).mediaShade(top=false)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))
+        .padding(start=6.dp,end=6.dp,bottom=10.dp,top=MediaFade),content=content)
 }
 
 /** Keep the activity in its original orientation. Rotate only the measured media surface. */

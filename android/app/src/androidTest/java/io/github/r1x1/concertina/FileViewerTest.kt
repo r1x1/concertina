@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.pdf.PdfDocument
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -36,6 +37,50 @@ class FileViewerTest {
         ui.onNodeWithText("Done").performClick()
         ui.onNodeWithContentDescription("Light background").performClick()
         ui.onNodeWithContentDescription("Dark background").assertIsDisplayed()
+    }
+
+    @Test fun imageBackgroundSearchAndDetailsStayInTheSameSlotsWhenSwitchingViews() {
+        val resources=InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val bitmap=Bitmap.createBitmap(24,24,Bitmap.Config.ARGB_8888)
+        val picture=FilePreview.Picture(BitmapDrawable(resources,bitmap),24,24)
+        val svg=indexedText("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"/>""")
+        val type=mutableStateOf("png")
+        ui.setContent {MaterialTheme {
+            key(type.value) {
+                if(type.value=="inline") TerminalPictureViewer(TerminalImage(1,1,24,24,bitmap)) {}
+                else {
+                    val file=FileDownloadTarget(server,"session","pane","/tmp/long image name.${type.value}")
+                    FileViewer(file,if(type.value=="svg") svg else picture,1f,100L,100L) {}
+                }
+            }
+        }}
+        fun center(label: String)=ui.onNodeWithContentDescription(label).assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot.center
+        val close=center("Close preview")
+        val details=center("File details")
+        val tool=center("Light background")
+        assertTrue(close.x<tool.x && tool.x<details.x)
+        assertEquals(close.y,tool.y,1f)
+        assertEquals(details.y,tool.y,1f)
+        ui.runOnIdle {type.value="inline"}
+        assertEquals(details,center("Image details"))
+        assertEquals(tool,center("Light background"))
+        ui.onNodeWithContentDescription("Image details").performClick()
+        ui.onNodeWithText("Codex image · 24 × 24 px").assertIsDisplayed()
+        ui.onNodeWithText("Done").performClick()
+        ui.runOnIdle {type.value="svg"}
+        assertEquals(tool,center("Dark background"))
+        ui.onNodeWithContentDescription("Dark background").performClick()
+        assertEquals(tool,center("Light background"))
+        val mode=center("View source")
+        assertTrue(close.x<mode.x && mode.x<tool.x)
+        ui.onNodeWithContentDescription("View source").performClick()
+        assertEquals(mode,center("Show preview"))
+        assertEquals(tool,center("Find in file"))
+        assertEquals(details,center("File details"))
+        assertEquals(close,center("Close preview"))
+        ui.onNodeWithContentDescription("Show preview").performClick()
+        assertEquals(tool,center("Light background"))
     }
 
     @Test fun reopeningAnInlinePictureReusesTheTerminalBitmapAndResetsZoom() {
@@ -245,12 +290,14 @@ class FileViewerTest {
         val text=indexedText("id,plot\n"+(1..200).joinToString("\n") {"$it,Grove $it"})
         ui.setContent {MaterialTheme {FileViewer(target,text,1f,500L,500L,{})}}
         ui.waitUntil(15_000) {ui.onAllNodesWithText("id").fetchSemanticsNodes().isNotEmpty()}
+        val filter=ui.onNodeWithContentDescription("Filter rows").fetchSemanticsNode().boundsInRoot.center
         ui.onNodeWithText("id").performClick()
         ui.onNodeWithText("id").performClick()
         ui.waitUntil(15_000) {ui.onAllNodesWithText("Grove 200").fetchSemanticsNodes().isNotEmpty()}
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(50)
         ui.onNodeWithText("Grove 150").assertIsDisplayed()
         ui.onNodeWithContentDescription("View source").performClick()
+        assertEquals(filter,ui.onNodeWithContentDescription("Find in file").fetchSemanticsNode().boundsInRoot.center)
         ui.onNodeWithContentDescription("Turn off line wrapping").performClick()
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(100)
         ui.onNodeWithText("100,Grove 100").assertIsDisplayed()
@@ -268,6 +315,10 @@ class FileViewerTest {
         val text=indexedText("id,city\n10,Chicago\n2,Austin")
         ui.setContent {MaterialTheme {FileViewer(target,text,1f,30L,30L,{})}}
         ui.waitUntil(10_000) {ui.onAllNodesWithText("Chicago").fetchSemanticsNodes().isNotEmpty()}
+        val header=ui.onNodeWithText("First row is a header")
+        header.assertIsOn().performClick()
+        header.assertIsOff().performClick()
+        header.assertIsOn()
         ui.onNodeWithText("id").performClick()
         ui.onNodeWithText("id").assert(hasStateDescription("Ascending"))
         ui.onNodeWithContentDescription("Filter rows").performClick()
@@ -301,6 +352,41 @@ class FileViewerTest {
         } finally {file.delete()}
     }
 
+    @Test fun wordFooterFollowsTheCurrentSectionAndKeepsReadingControlsAvailable() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/Report.docx")
+        val cache=InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val file=java.io.File.createTempFile("report-",".docx",cache)
+        try {
+            val xml=buildString {
+                append("<document><body>")
+                for(title in listOf("Overview","Findings")) {
+                    append("""<p><pPr><pStyle val="Heading1"/></pPr><r><t>$title</t></r></p>""")
+                    repeat(80) {append("<p><r><t>$title item $it</t></r></p>")}
+                }
+                append("</body></document>")
+            }
+            java.util.zip.ZipOutputStream(file.outputStream()).use {zip->
+                zip.putNextEntry(java.util.zip.ZipEntry("word/document.xml"))
+                zip.write(xml.toByteArray())
+                zip.closeEntry()
+            }
+            val size=file.length()
+            PreviewArchive.open(file).use {archive->
+                assertTrue(file.delete())
+                ui.setContent {MaterialTheme {FileViewer(target,archive,1f,size,size,{})}}
+                val section=ui.onNodeWithContentDescription("Go to section")
+                section.assertTextContains("Overview").performClick()
+                ui.onNodeWithText("Findings").performClick()
+                section.assertTextContains("Findings")
+                ui.onNodeWithText("Findings item 0").assertIsDisplayed()
+                ui.onNodeWithContentDescription("Reading options").performClick()
+                ui.onNodeWithText("Go to start").performClick()
+                section.assertTextContains("Overview")
+                ui.onNodeWithText("Overview item 0").assertIsDisplayed()
+            }
+        } finally {file.delete()}
+    }
+
     @Test fun aPresentationSupportsNamedSlidesAndSearchAfterUnlinking() {
         val target=FileDownloadTarget(server,"session","pane","/tmp/Slides.pptx")
         val cache=InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
@@ -325,6 +411,17 @@ class FileViewerTest {
                 assertTrue(file.delete())
                 ui.setContent {MaterialTheme {FileViewer(target,archive,1f,size,size,{})}}
                 ui.onNodeWithText("Survey").assertIsDisplayed()
+                val options=ui.onNodeWithContentDescription("Reading options")
+                val center=options.fetchSemanticsNode().boundsInRoot.center
+                assertEquals(ui.onNodeWithContentDescription("File details").fetchSemanticsNode().boundsInRoot.center.x,center.x,1f)
+                assertEquals(ui.onNodeWithContentDescription("Go to slide").fetchSemanticsNode().boundsInRoot.center.y,center.y,1f)
+                options.performClick()
+                ui.onNodeWithContentDescription("Larger text").performClick()
+                ui.onNodeWithText("Text size · 20").assertIsDisplayed()
+                ui.onNodeWithText("Go to end").performClick()
+                ui.onNodeWithText("2 / 2").assertIsDisplayed()
+                ui.onNodeWithContentDescription("Browse slides").performClick()
+                ui.onNodeWithText("Survey").performClick()
                 ui.onNodeWithContentDescription("Go to slide").performClick()
                 ui.onNodeWithText("Readings").performClick()
                 ui.onNodeWithText("2 / 2").assertIsDisplayed()

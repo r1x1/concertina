@@ -5,14 +5,17 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams
 import android.webkit.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -27,7 +30,7 @@ import kotlinx.coroutines.*
     val html=syntax.mode==TextMode.HTML
     val systemDark=MaterialTheme.colorScheme.surface.luminance()<.5f
     val svg=syntax.mode==TextMode.SVG
-    var dark by rememberSaveable(systemDark) {mutableStateOf(systemDark)}
+    var darkCanvas by rememberSaveable(systemDark) {mutableStateOf(systemDark)}
     var savedX by rememberSaveable {mutableIntStateOf(0)}
     var savedY by rememberSaveable {mutableIntStateOf(0)}
     var scripts by remember {mutableStateOf(false)}
@@ -41,10 +44,10 @@ import kotlinx.coroutines.*
     var blocked by remember {mutableStateOf(false)}
     var failed by remember {mutableStateOf(false)}
     var reload by remember {mutableIntStateOf(0)}
-    val payload by key(text,dark,scripts,reload) {
+    val payload by key(text,systemDark,scripts,reload) {
         produceState<String?>(null) {
             try {
-                value=withContext(Dispatchers.Default) {webDocument(text.source,syntax.mode,dark,scripts).webPayload()}
+                value=withContext(Dispatchers.Default) {webDocument(text.source,syntax.mode,systemDark,scripts).webPayload()}
             } catch(canceled: CancellationException) {throw canceled}
             catch(error: Exception) {failed=true}
         }
@@ -68,17 +71,15 @@ import kotlinx.coroutines.*
             }
             ViewerFind(query,{query=it},count,{query="";find=false},matches>0,{web?.findNext(it>0)},"Find on page")
         } else {
-            ViewerHeader(file,if(html) "HTML · Offline" else syntax.name) {
-                if(svg) ChromeButton(if(dark) ChromeIcon.SUN else ChromeIcon.MOON,
-                    if(dark) "Light background" else "Dark background") {ready=false;dark=!dark}
-                else ChromeButton(ChromeIcon.SEARCH,"Find on page",ready) {find=true}
-                ChromeButton(ChromeIcon.CODE,"View source") {
-                    // Never retain WebView history, form contents or script permission.
-                    savedX=web?.scrollX ?: 0
-                    savedY=web?.scrollY ?: 0
-                    source()
-                }
+            val mode=ViewerAction.source {
+                // Never retain WebView history, form contents or script permission.
+                savedX=web?.scrollX ?: 0
+                savedY=web?.scrollY ?: 0
+                source()
             }
+            val tool=if(svg) ViewerAction.background(darkCanvas) {darkCanvas=!darkCanvas}
+                else ViewerAction.search("Find on page",ready) {find=true}
+            ViewerHeader(file,if(html) "HTML · Offline" else syntax.name,mode=mode,tool=tool)
         }
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(),contentAlignment=Alignment.Center) {
             val data=payload
@@ -89,8 +90,13 @@ import kotlinx.coroutines.*
                     TextButton(onClick=source) {Text("View source")}
                 }
                 data==null -> CircularProgressIndicator()
-                else -> key(text,dark,scripts,reload) {
-                    val background=MaterialTheme.colorScheme.surface.toArgb()
+                else -> key(text,systemDark,scripts,reload) {
+                    // Change the native canvas under a transparent SVG. Rebuilding
+                    // the document would lose the current pinch zoom and pan.
+                    val background=when {
+                        svg -> if(darkCanvas) Color.Black else Color.White
+                        else -> MaterialTheme.colorScheme.surface
+                    }
                     AndroidView(factory={context->
                         try {
                             WebView(context).apply {
@@ -108,7 +114,6 @@ import kotlinx.coroutines.*
                                     }
                                 },onBlocked={blocked=true},
                                     onFailure={failed=true})
-                                if(!html) setBackgroundColor(background)
                                 setFindListener {active,total,done->if(done) {matches=total;result=active}}
                                 web=this
                                 loadData(data,"text/html","base64")
@@ -117,7 +122,9 @@ import kotlinx.coroutines.*
                             failed=true
                             View(context)
                         }
-                    },modifier=Modifier.fillMaxSize(),onRelease={view->
+                    },modifier=Modifier.fillMaxSize(),update={view->
+                        if(!html && view is WebView) view.setBackgroundColor(background.toArgb())
+                    },onRelease={view->
                         if(view is WebView) {
                             if(web===view) web=null
                             view.stopLoading()
@@ -141,15 +148,16 @@ import kotlinx.coroutines.*
             }
         }
         if(html && !find && !failed) {
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+            ViewerFooter {
                 ChromeButton(ChromeIcon.REFRESH,"Reload page") {ready=false;blocked=false;reload++}
                 Spacer(Modifier.weight(1f))
-                Text("JavaScript",style=SettingsType.paneDetail)
-                Spacer(Modifier.width(12.dp))
-                Switch(scripts,onCheckedChange={enable->
+                Row(Modifier.heightIn(min=48.dp).toggleable(scripts,role=Role.Switch) {enable->
                     if(enable) confirm=true else {ready=false;scripts=false}
-                },modifier=Modifier.semantics {contentDescription="Run JavaScript"})
+                }.semantics {contentDescription="Run JavaScript"}.padding(horizontal=6.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text("JavaScript",style=SettingsType.paneDetail)
+                    Switch(scripts,onCheckedChange=null)
+                }
             }
         }
     }

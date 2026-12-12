@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -53,9 +54,7 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
     val file=remember(target,total) {ViewerFile(target,total) {currentClose()}}
     PreviewDialog(file.name,close) {
         when(preview) {
-            is FilePreview.Picture -> MediaTheme {
-                PictureViewer(file.name,preview,file.close) {ViewerHeader(file,it,overlay=true)}
-            }
+            is FilePreview.Picture -> MediaTheme {PictureViewer(preview,file.close,file)}
             is FilePreview.Media -> MediaTheme {MediaViewer(file,preview)}
             else -> {
                 ViewerSystemBars()
@@ -112,29 +111,59 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
     }
 }
 
+internal class ViewerAction(val icon: ChromeIcon,val label: String,val enabled: Boolean=true,val click: ()->Unit) {
+    companion object {
+        fun search(label: String,enabled: Boolean=true,click: ()->Unit)=ViewerAction(ChromeIcon.SEARCH,label,enabled,click)
+        fun source(click: ()->Unit)=ViewerAction(ChromeIcon.CODE,"View source",click=click)
+        fun preview(click: ()->Unit)=ViewerAction(ChromeIcon.READ,"Show preview",click=click)
+        fun background(dark: Boolean,click: ()->Unit)=ViewerAction(
+            if(dark) ChromeIcon.SUN else ChromeIcon.MOON,if(dark) "Light background" else "Dark background",click=click)
+    }
+}
+
 @Composable internal fun ViewerHeader(
-    file: ViewerFile,detail: String,overlay: Boolean=false,onDetails: ()->Unit={},actions: @Composable RowScope.()->Unit={},
+    file: ViewerFile,detail: String,overlay: Boolean=false,onDetails: ()->Unit={},
+    mode: ViewerAction?=null,tool: ViewerAction?=null,compactDetail: String=detail,
 ) {
     var info by remember {mutableStateOf(false)}
-    ViewerTitle(file.name,detail,overlay,file.close) {
-        actions()
-        ChromeButton(ChromeIcon.INFO,"File details") {onDetails();info=true}
-    }
-    if(!overlay) HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
+    ViewerTitle(file.name,detail,overlay,file.close,mode,tool,"File details",compactDetail) {onDetails();info=true}
     if(info) FileDetails(file,detail) {info=false}
 }
 
+/** Keep the main tool next to Details, even when a mode or overview is available. */
 @Composable internal fun ViewerTitle(
-    name: String,detail: String,overlay: Boolean,close: ()->Unit,actions: @Composable RowScope.()->Unit={},
+    name: String,detail: String,overlay: Boolean,close: ()->Unit,mode: ViewerAction?,tool: ViewerAction?,
+    detailsLabel: String,compactDetail: String=detail,details: ()->Unit,
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+    ViewerTopBar(overlay) {
         ChromeButton(ChromeIcon.CLOSE,"Close preview",onClick=close)
         Column(Modifier.weight(1f).padding(horizontal=6.dp)) {
             Text(name,style=SettingsType.paneTitle,maxLines=1,overflow=TextOverflow.MiddleEllipsis)
-            Text(detail,style=SettingsType.detail,maxLines=1,overflow=TextOverflow.Ellipsis,
-                color=if(overlay) Color.White.copy(alpha=.8f) else MaterialTheme.colorScheme.onSurfaceVariant)
+            val color=if(overlay) Color.White.copy(alpha=.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+            if(compactDetail==detail) Text(detail,style=SettingsType.detail,maxLines=1,overflow=TextOverflow.Ellipsis,color=color)
+            else BoxWithConstraints {
+                val width=rememberTextMeasurer().measure(detail,SettingsType.detail,maxLines=1).size.width
+                Text(if(width<=constraints.maxWidth) detail else compactDetail,style=SettingsType.detail,maxLines=1,
+                    overflow=TextOverflow.Ellipsis,color=color)
+            }
         }
-        actions()
+        if(mode!=null) ChromeButton(mode.icon,mode.label,mode.enabled,onClick=mode.click)
+        if(tool!=null) ChromeButton(tool.icon,tool.label,tool.enabled,onClick=tool.click)
+        ChromeButton(ChromeIcon.INFO,detailsLabel,onClick=details)
+    }
+}
+
+@Composable internal fun ViewerTopBar(overlay: Boolean=false,content: @Composable RowScope.()->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=6.dp),
+        verticalAlignment=Alignment.CenterVertically,content=content)
+    if(!overlay) HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
+}
+
+@Composable internal fun ViewerFooter(content: @Composable RowScope.()->Unit) {
+    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
+    Surface(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=4.dp).heightIn(min=48.dp),
+            verticalAlignment=Alignment.CenterVertically,content=content)
     }
 }
 
