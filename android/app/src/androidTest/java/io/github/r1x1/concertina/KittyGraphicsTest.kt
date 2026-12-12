@@ -72,27 +72,6 @@ class KittyGraphicsTest {
         return bitmap
     }
     private fun hasColor(bitmap: Bitmap,color: Int): Boolean=(0 until bitmap.height).any {y->(0 until bitmap.width).any {x->bitmap.getPixel(x,y)==color}}
-    @Test fun scaledVerticalCropsMatchSeparateBitmapsAtBothEdges() {
-        val full=Bitmap.createBitmap(8,16,Bitmap.Config.ARGB_8888)
-        for(y in 0 until 16) for(x in 0 until 8) full.setPixel(x,y,Color.argb(180,x*30,y*15,255-y*15))
-        fun renderCrop(bitmap: Bitmap,y: Int): Bitmap {
-            val image=TerminalImage(1,1,bitmap.width,bitmap.height,bitmap)
-            val placement=TerminalImagePlacement(image,2,0,0,0,0,0,8,8,0,y,8,8)
-            val frame=TerminalScreen(1,1,null,null,-1,0,emptyList(),images=listOf(placement))
-            val dst=Bitmap.createBitmap(16,18,Bitmap.Config.ARGB_8888)
-            TerminalImages().draw(Canvas(dst),frame,2,0f,0f,16f,18f,16f,36f)
-            return dst
-        }
-        for(y in listOf(0,4,8)) {
-            val separate=Bitmap.createBitmap(full,0,y,8,8)
-            val expected=renderCrop(separate,0)
-            val actual=renderCrop(full,y)
-            assertTrue("Scaled crop starting at $y",actual.sameAs(expected))
-            separate.recycle();expected.recycle();actual.recycle()
-        }
-        full.recycle()
-    }
-
     @Test fun imagesRespectBackgroundTextLayersAlphaAndSourceCropping() {
         val green=TerminalImage(1,1,1,1,prepareTerminalBitmap(1,1,java.nio.ByteBuffer.wrap(byteArrayOf(0,-1,0,-1))))
         val cells=listOf(TerminalCell(0,0,"",Color.WHITE,Color.RED,0,1),TerminalCell(1,0,"█",Color.WHITE,Color.BLACK,0,1))

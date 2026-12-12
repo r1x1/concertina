@@ -60,7 +60,7 @@ class TerminalView(context: Context) : View(context) {
         return super.dispatchTouchEvent(event)
     }
     var interactive = true
-        set(value) {if(field!=value) {field=value;if(!value) {resetImageScroll();cancelImeResize();pointerPress=null;mouseTouch=false;clearSelection()};refreshCursorBlink()}}
+        set(value) {if(field!=value) {field=value;if(!value) {cancelImeResize();pointerPress=null;mouseTouch=false;clearSelection()};refreshCursorBlink()}}
     private var selection: TerminalSelection?=null
     private var selectionMode: ActionMode?=null
     private var selectionLink: TerminalLink?=null
@@ -73,6 +73,7 @@ class TerminalView(context: Context) : View(context) {
     internal var onNotice: (String)->Unit={}
     internal var onSaveFile: (String)->Unit={}
     internal var onOpenLink: (String)->Unit={openWebLink(it)}
+    internal var allowPictureTaps=false
     internal var onOpenPicture: ((TerminalImage)->Unit)?=null
     internal var onShareLink: (String)->Unit={shareWebLink(it)}
     private var pressX=0f
@@ -133,7 +134,6 @@ class TerminalView(context: Context) : View(context) {
         if (value == null) cancelImeResize()
         else if (imeExpectedGrid?.let { it.first == value.columns && it.second == value.rows } == true) dismissImeSnapshot()
         val resetCursor=currentScreen?.let {it.cursorX!=value?.cursorX || it.cursorY!=value?.cursorY || it.cursorStyle!=value?.cursorStyle || it.cursorBlinking!=value?.cursorBlinking || it.scroll.below!=value?.scroll?.below} ?: true
-        if(imageMotion.target!=null) reconcileImageScroll(currentScreen,value)
         val columns=currentScreen?.columns;val rows=currentScreen?.rows;currentScreen=value;frameTraceToken=null
         if(columns!=value?.columns || rows!=value?.rows) scrollMotion.reset()
         if(resetCursor) refreshCursorBlink()
@@ -180,20 +180,6 @@ class TerminalView(context: Context) : View(context) {
      * the overscan rows at the edges.
      */
     private val scrollMotion=TerminalScrollMotion()
-    internal var codexImageScroll=false
-        set(value) {
-            if(field!=value) {
-                field=value
-                resetImageScroll()
-            }
-        }
-    private val imageMotion=ImageScrollMotion()
-    private val sendImageWheel: (Int)->Unit={sendWheel(it,wheelCol,wheelRow)}
-    private val imageDeadline=Runnable {resetImageScroll()}
-    private val imageBatch=Runnable {
-        if(imageMotion.target==mouseTarget()) imageMotion.flush(sendImageWheel)
-        else resetImageScroll()
-    }
     private var recordedOffset: Long?=null
     private var recordedApplicationLines: List<List<TerminalCell>>?=null
     private var reuseApplicationRowsUntil=0L
@@ -367,7 +353,7 @@ class TerminalView(context: Context) : View(context) {
         metrics()
     }
     private fun metrics() {
-        resetImageScroll();clearRows();advances.clear()
+        clearRows();advances.clear()
         val grid = fonts.configure(paint, textSp)
         cellWidth=grid.cellWidth;cellHeight=grid.cellHeight;baseline=grid.baseline
         reportDimensions()
@@ -381,7 +367,7 @@ class TerminalView(context: Context) : View(context) {
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (oldw != 0 && w != oldw) cancelImeResize()
-        resetImageScroll();scrollMotion.reset();clearSelection();reportDimensions()
+        scrollMotion.reset();clearSelection();reportDimensions()
     }
     override fun onDraw(canvas: Canvas) {
         val snapshot = imeSnapshot
@@ -419,49 +405,34 @@ class TerminalView(context: Context) : View(context) {
         } else null
         val slide=slideFor(frame)
         if(slide!=0f) {canvas.save();canvas.clipRect(0f,insetTop,width.toFloat(),height-insetBottom);canvas.translate(0f,-slide)}
-        val lead=if(selection==null) imageMotion.offset*cellHeight else 0f
-        val first=if(lead!=0f) ImageScrollMotion.firstRow(frame) else 0
-        val end=if(lead!=0f) ImageScrollMotion.endRow(frame) else 0
-        fun beginTranscript() {
-            canvas.save()
-            canvas.clipRect(0f,insetTop+first*cellHeight,width.toFloat(),minOf(height-insetBottom,insetTop+end*cellHeight))
-            canvas.translate(0f,-lead)
-        }
-        fun images(layer: Int) {
-            if(frame.images.isNotEmpty()) terminalImages.draw(canvas,frame,layer,insetHorizontal,insetTop,
-                width-insetHorizontal,height-insetBottom,cellWidth,cellHeight)
-        }
-        images(0)
-        // Only images between cell backgrounds and glyphs require splitting the row pass.
-        if(frame.images.none {it.layer==1}) {
-            if(slide<0f) frame.above.forEachIndexed {i,row->drawLooseRow(canvas,row,visibleColumns,insetTop-(frame.above.size-i)*cellHeight)}
-            if(slide>0f) frame.below.forEachIndexed {i,row->drawLooseRow(canvas,row,visibleColumns,insetTop+(visibleRows+i)*cellHeight)}
-            for(y in 0 until visibleRows) {
-                if(lead!=0f && y==first) beginTranscript()
-                val cells=frame.lines[y]
-                val cursor=paddingCursor.takeIf {y==anchorRow}
-                var row=recorded[y]
-                val links=rowLinks[y]
-                if(row==null || !row.recording.valid || !sameCells(row.cells,cells) || row.links!=links || row.paddingCursorColumn!=cursor?.x) {
-                    val origin=if(y==0) 0f else insetTop+y*cellHeight
-                    val top=if(y==0) insetTop else 0f
-                    val bottom=if(y==visibleRows-1) height-origin else top+cellHeight
-                    val recording=row?.recording ?: TerminalRowRecording.create(canvas.isHardwareAccelerated)
-                    recording.record(width,bottom.toInt().coerceAtLeast(1)) { target ->
-                        drawRow(target,cells,visibleColumns,top,bottom,paddingCursor=cursor)
-                        target.save();target.clipRect(insetHorizontal,top,width-insetHorizontal,top+cellHeight)
-                        backgroundPaint.color=palette.accent;backgroundPaint.strokeWidth=resources.displayMetrics.density.coerceAtLeast(1f)
-                        for(link in links) target.drawLine(insetHorizontal+link.start*cellWidth,top+baseline+2,
-                            insetHorizontal+link.end*cellWidth,top+baseline+2,backgroundPaint)
-                        target.restore()
-                    }
-                    row=RecordedRow(cells,recording,links,cursor?.x);recorded[y]=row;recordedRowCount++
+        if(frame.images.isEmpty()) {
+        if(slide<0f) frame.above.forEachIndexed {i,row->drawLooseRow(canvas,row,visibleColumns,insetTop-(frame.above.size-i)*cellHeight)}
+        if(slide>0f) frame.below.forEachIndexed {i,row->drawLooseRow(canvas,row,visibleColumns,insetTop+(visibleRows+i)*cellHeight)}
+        for(y in 0 until visibleRows) {
+            val cells=frame.lines[y]
+            val cursor=paddingCursor.takeIf {y==anchorRow}
+            var row=recorded[y]
+            val links=rowLinks[y]
+            if(row==null || !row.recording.valid || !sameCells(row.cells,cells) || row.links!=links || row.paddingCursorColumn!=cursor?.x) {
+                val origin=if(y==0) 0f else insetTop+y*cellHeight
+                val top=if(y==0) insetTop else 0f
+                val bottom=if(y==visibleRows-1) height-origin else top+cellHeight
+                val recording=row?.recording ?: TerminalRowRecording.create(canvas.isHardwareAccelerated)
+                recording.record(width,bottom.toInt().coerceAtLeast(1)) { target ->
+                    drawRow(target,cells,visibleColumns,top,bottom,paddingCursor=cursor)
+                    target.save();target.clipRect(insetHorizontal,top,width-insetHorizontal,top+cellHeight)
+                    backgroundPaint.color=palette.accent;backgroundPaint.strokeWidth=resources.displayMetrics.density.coerceAtLeast(1f)
+                    for(link in links) target.drawLine(insetHorizontal+link.start*cellWidth,top+baseline+2,
+                        insetHorizontal+link.end*cellWidth,top+baseline+2,backgroundPaint)
+                    target.restore()
                 }
-                canvas.save();canvas.translate(0f,if(y==0) 0f else insetTop+y*cellHeight)
-                row.recording.draw(canvas);canvas.restore()
-                if(lead!=0f && first<visibleRows && y+1==minOf(visibleRows,end)) canvas.restore()
+                row=RecordedRow(cells,recording,links,cursor?.x);recorded[y]=row;recordedRowCount++
             }
+            canvas.save();canvas.translate(0f,if(y==0) 0f else insetTop+y*cellHeight)
+            row.recording.draw(canvas);canvas.restore()
+        }
         } else {
+            fun images(layer: Int)=terminalImages.draw(canvas,frame,layer,insetHorizontal,insetTop,width-insetHorizontal,height-insetBottom,cellWidth,cellHeight)
             fun rows(pass: Int) {
                 for(y in 0 until visibleRows) {
                     val origin=if(y==0) 0f else insetTop+y*cellHeight
@@ -478,11 +449,8 @@ class TerminalView(context: Context) : View(context) {
                     canvas.restoreToCount(save)
                 }
             }
-            rows(1);images(1);rows(2)
+            images(0);rows(1);images(1);rows(2);images(2)
         }
-        if(lead!=0f) beginTranscript()
-        images(2)
-        if(lead!=0f) canvas.restore()
         if(slide!=0f) canvas.restore()
         canvas.save()
         canvas.clipRect(insetHorizontal,insetTop,width-insetHorizontal,height-insetBottom)
@@ -550,16 +518,12 @@ class TerminalView(context: Context) : View(context) {
         val previous=recordedOffset
         val previousApplicationLines=recordedApplicationLines
         recordedOffset=frame.scroll.offset
-        recordedApplicationLines=frame.lines.takeIf {frame.applicationScroll && frame.scroll.below==0L}
+        recordedApplicationLines=frame.lines.takeIf {frame.applicationScroll && frame.scroll.below==0L && frame.images.isEmpty()}
         if(previous==null || recorded.size!=visibleRows || visibleRows<4) return
         val distance=frame.scroll.offset-previous
         if(distance==0L) {
-            // A synchronized image update can arrive well after the wheel
-            // timeout. Matching by content is still safe for late frames.
             if(recordedApplicationLines!=null && previousApplicationLines!==frame.lines &&
-                (frame.images.any {it.layer==2} || android.os.SystemClock.uptimeMillis()<reuseApplicationRowsUntil)) {
-                reuseApplicationRows(frame,visibleRows)
-            }
+                android.os.SystemClock.uptimeMillis()<reuseApplicationRowsUntil) reuseApplicationRows(frame,visibleRows)
             return
         }
         if(kotlin.math.abs(distance)>=visibleRows-2) return
@@ -696,58 +660,20 @@ class TerminalView(context: Context) : View(context) {
         reuseApplicationRowsUntil=android.os.SystemClock.uptimeMillis()+500
         onWheel(lines,col,row,cellWidth.roundToInt(),cellHeight.roundToInt())
     }
-    private fun resetImageScroll() {
-        if(imageMotion.target==null) return
-        removeCallbacks(imageBatch)
-        removeCallbacks(imageDeadline)
-        scrollPixels=0f
-        imageMotion.reset()
-        invalidate()
-    }
-
-    private fun reconcileImageScroll(old: TerminalScreen?,next: TerminalScreen?) {
-        if(old==null || next==null || imageMotion.target!=mouseTarget() || old.columns!=next.columns ||
-            old.rows!=next.rows || old.imageCellHeight!=next.imageCellHeight || !next.applicationScroll || next.scroll.below!=0L) {
-            resetImageScroll()
-            return
-        }
-        if(!ImageScrollMotion.supports(next) || next.images.none {p->old.images.any {it.image.id==p.image.id}}) {
-            imageMotion.flush(sendImageWheel)
-            resetImageScroll()
-            return
-        }
-        imageMotion.update(old,next,sendImageWheel)
-        if(imageMotion.queued==0) removeCallbacks(imageBatch)
-    }
-
     internal fun scrollByPixels(pixels: Float) {
         val frame=screen ?: return
         if(frame.applicationScroll && frame.scroll.below==0L) {
             scrollMotion.reset()
             scrollPixels+=pixels
             val lines=(scrollPixels/cellHeight).toInt()
-            scrollPixels-=lines*cellHeight
-            if(codexImageScroll && interactive && !mouseTouch && ImageScrollMotion.supports(frame)) {
-                val target=mouseTarget()
-                if(scrolling && target!=pressedMouseTarget) {
-                    resetImageScroll()
-                    return
-                }
-                val wasQueued=imageMotion.queued!=0
-                imageMotion.drag(target,lines,scrollPixels/cellHeight,sendImageWheel)
-                if(imageMotion.queued==0) removeCallbacks(imageBatch)
-                else if(!wasQueued) postDelayed(imageBatch,ImageScrollMotion.BATCH_MS)
-                removeCallbacks(imageDeadline)
-                postDelayed(imageDeadline,ImageScrollMotion.TIMEOUT_MS)
-                invalidate()
-            } else if(lines!=0) sendWheel(lines,wheelCol,wheelRow)
+            if(lines!=0) {scrollPixels-=lines*cellHeight;sendWheel(lines,wheelCol,wheelRow)}
         } else {
             val lines=scrollMotion.drag(pixels,frame.scroll,cellHeight)
             if(lines!=0) onScroll(lines)
             invalidate()
         }
     }
-    internal val scrollTranslation: Float get()=screen?.let {slideFor(it)+imageMotion.offset*cellHeight} ?: 0f
+    internal val scrollTranslation: Float get()=screen?.let {slideFor(it)} ?: 0f
     private fun slideFor(frame: TerminalScreen): Float {
         // Image placements outside the viewport are not yet available. Keep their
         // existing whole-row rendering rather than expose an incomplete image edge.
@@ -763,15 +689,9 @@ class TerminalView(context: Context) : View(context) {
     }
     /** At rest the grid snaps to whole lines; lines still in flight finish sliding in. */
     private fun settleScroll() {
-        if(imageMotion.target!=null) {
-            removeCallbacks(imageBatch)
-            if(imageMotion.target==mouseTarget()) imageMotion.settle(sendImageWheel)
-            else resetImageScroll()
-            invalidate()
-        }
         if(scrollMotion.remainder!=0f || scrollPixels!=0f) {scrollPixels=0f;scrollMotion.settle();invalidate()}
     }
-    override fun onDetachedFromWindow() {resetImageScroll();cancelImeResize();pointerPress=null;mouseTouch=false;removeCallbacks(cursorTick);awake.detach();clearRows();clearSelection();scrollFling.abortAnimation();touchVelocity?.recycle();touchVelocity=null;super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow() {cancelImeResize();pointerPress=null;mouseTouch=false;removeCallbacks(cursorTick);awake.detach();clearRows();clearSelection();scrollFling.abortAnimation();touchVelocity?.recycle();touchVelocity=null;super.onDetachedFromWindow()}
     private data class PointerPress(val x: Float,val y: Float)
     private var pointerPress: PointerPress?=null
     private var mouseTouch=false
@@ -788,7 +708,7 @@ class TerminalView(context: Context) : View(context) {
     }
 
     private fun pictureAt(x: Float,y: Float): TerminalImage? {
-        if(!codexImageScroll || onOpenPicture==null || !interactive) return null
+        if(!allowPictureTaps || onOpenPicture==null || !interactive) return null
         if(x<insetHorizontal || x>=width-insetHorizontal || y<insetTop || y>=height-insetBottom) return null
         return terminalImages.foregroundAt(screen ?: return null,x-insetHorizontal,y-insetTop,cellWidth,cellHeight)
     }
@@ -915,7 +835,7 @@ class TerminalView(context: Context) : View(context) {
         sample.offsetLocation(event.rawX-event.x,event.rawY-event.y)
         touchVelocity?.addMovement(sample);sample.recycle()
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {suppressScrollTap=!scrollFling.isFinished || scrollTranslation!=0f;resetImageScroll();scrollFling.abortAnimation();scrollMotion.reset();invalidate();rememberPress(event.x,event.y);pressX=event.x;pressY=event.y;removeCallbacks(longPress);postDelayed(longPress,ViewConfiguration.getLongPressTimeout().toLong());wheelCol=((event.x-insetHorizontal)/cellWidth).toInt();wheelRow=((event.y-insetTop)/cellHeight).toInt();scrollFling.abortAnimation();startX=event.rawX;startY=event.rawY;lastScrollY=event.rawY;scrollPixels=0f;scrollMotion.reset();scrolling=false;dragging=false;paneGesture.begin(event.rawX, event.rawY)}
+            MotionEvent.ACTION_DOWN -> {suppressScrollTap=!scrollFling.isFinished || scrollTranslation!=0f;scrollFling.abortAnimation();scrollMotion.reset();invalidate();rememberPress(event.x,event.y);pressX=event.x;pressY=event.y;removeCallbacks(longPress);postDelayed(longPress,ViewConfiguration.getLongPressTimeout().toLong());wheelCol=((event.x-insetHorizontal)/cellWidth).toInt();wheelRow=((event.y-insetTop)/cellHeight).toInt();scrollFling.abortAnimation();startX=event.rawX;startY=event.rawY;lastScrollY=event.rawY;scrollPixels=0f;scrollMotion.reset();scrolling=false;dragging=false;paneGesture.begin(event.rawX, event.rawY)}
             MotionEvent.ACTION_MOVE -> {
                 if (event.pointerCount != 1) { removeCallbacks(longPress);paneGesture.cancel();onPaneDrag?.invoke(0f,false);dragging=false;scrolling=false }
                 else {
@@ -929,7 +849,7 @@ class TerminalView(context: Context) : View(context) {
                     else if(dragging && !fromMouse) onPaneDrag?.invoke(dx,true)
                 }
             }
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {resetImageScroll();scrollFling.abortAnimation();scrollMotion.reset();invalidate();pressedLink=null;removeCallbacks(longPress);paneGesture.cancel();onPaneDrag?.invoke(0f,false);dragging=false;scrolling=false}
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {scrollFling.abortAnimation();scrollMotion.reset();invalidate();pressedLink=null;removeCallbacks(longPress);paneGesture.cancel();onPaneDrag?.invoke(0f,false);dragging=false;scrolling=false}
             MotionEvent.ACTION_UP -> if(scrolling) {
                 touchVelocity?.computeCurrentVelocity(1000)
                 val velocity=-(touchVelocity?.yVelocity ?: 0f).toInt()
