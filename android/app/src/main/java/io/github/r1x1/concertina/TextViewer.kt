@@ -75,6 +75,8 @@ internal sealed interface StructuredDocument
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
     var focusLine by remember(text) {mutableIntStateOf(if(initial==null) 0 else index.line(initial))}
+    var selection by remember(text) {mutableStateOf(file.target.endLine?.takeIf {initial!=null && it<=index.lineCount}
+        ?.let {LineSelection(focusLine,it)})}
     var jump by remember {mutableStateOf(false)}
     var wrap by remember {mutableStateOf(syntax.mode!=TextMode.LOG)}
     var numbers by remember {mutableStateOf(!prose)}
@@ -84,6 +86,8 @@ internal sealed interface StructuredDocument
     var matches by remember(text) {mutableStateOf(TextMatches.Empty)}
     var match by remember {mutableIntStateOf(0)}
     val hit=matches.offsets.getOrNull(match)
+    val selected=selection
+    BackHandler(enabled=selected!=null && !searching) {selection=null}
     fun closeSearch() {searching=false;query=""}
     fun goTo(line: Int) {
         val row=index.rowForLine(line) ?: return
@@ -122,7 +126,7 @@ internal sealed interface StructuredDocument
         } else {
             ViewerHeader(file,detail) {
                 if(preview!=null) ChromeButton(ChromeIcon.READ,"Show preview",onClick=preview)
-                if(text.source.isNotEmpty()) ChromeButton(ChromeIcon.SEARCH,"Find in file") {searching=true}
+                if(text.source.isNotEmpty()) ChromeButton(ChromeIcon.SEARCH,"Find in file") {selection=null;searching=true}
             }
         }
         if(text.source.isEmpty()) {
@@ -135,9 +139,14 @@ internal sealed interface StructuredDocument
             return@Column
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            SourceRows(text,syntax.mode,list,horizontal,style,wrap,numbers,focusLine,matches,hit)
+            SourceRows(text,syntax.mode,list,horizontal,style,wrap,numbers,
+                selected?.lines ?: focusLine..focusLine,matches,hit,if(searching) null else {line->
+                    selection=if(selected==null) LineSelection(line) else selected.select(line)
+                })
         }
-        if(!searching) {
+        if(selected!=null) {
+            LineActions(file,text,selected) {selection=null}
+        } else if(!searching) {
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
             Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 val line by remember(list,index) {derivedStateOf {
@@ -164,6 +173,25 @@ internal sealed interface StructuredDocument
         }
     }
     if(jump) NumberPrompt("Go to line","Line",index.lineCount,{jump=false},::goTo)
+}
+
+@Composable private fun LineActions(file: ViewerFile,text: FilePreview.Text,selection: LineSelection,close: ()->Unit) {
+    val context=LocalContext.current
+    val lines=selection.lines
+    val range=remember(text,lines) {text.index.characters(text.source,lines)}
+    val tooLong=range.last-range.first+1>150_000
+    val label=if(lines.first==lines.last) "Line ${lines.first}" else "Lines ${lines.first}–${lines.last}"
+    HorizontalDivider()
+    Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+        ChromeButton(ChromeIcon.CLOSE,"Clear selection",onClick=close)
+        Text(if(tooLong) "Too large to copy" else label,Modifier.weight(1f),
+            style=SettingsType.section,maxLines=2,overflow=TextOverflow.Ellipsis)
+        if("!/" !in file.target.path) {
+            TextButton(onClick={context.copyPreviewText("Link",selection.link(file.target.path));close()}) {Text("Copy link")}
+        }
+        TextButton(onClick={context.copyPreviewText("Text",text.source.substring(range));close()},
+            enabled=!tooLong && !range.isEmpty()) {Text("Copy text")}
+    }
 }
 
 @Composable private fun TextOptions(

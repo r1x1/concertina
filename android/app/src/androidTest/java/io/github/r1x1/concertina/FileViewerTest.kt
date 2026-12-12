@@ -91,6 +91,24 @@ class FileViewerTest {
         ui.onNodeWithText("// Line 8").assertIsDisplayed()
     }
 
+    @Test fun linkedRangesCanExtendToOffscreenLinesAndClearWithoutClosing() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/Viewer.kt",line=42,endLine=45)
+        val text=indexedText((1..1200).joinToString("\n") {"// Row $it"})
+        ui.setContent {MaterialTheme {FileViewer(target,text,1f,9000L,9000L,{})}}
+        ui.onNodeWithText("Lines 42–45").assertIsDisplayed()
+        ui.onNodeWithText("Copy link").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Select line 47").performClick()
+        ui.onNodeWithText("Lines 42–47").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Scroll by line").performTouchInput {
+            swipe(center,center.copy(y=center.y+height*20),durationMillis=500)
+        }
+        ui.onNodeWithText("// Row 1200").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Select line 1200").performClick()
+        ui.onNodeWithText("Lines 42–1200").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Clear selection").performClick()
+        ui.onNodeWithContentDescription("Go to line").assertIsDisplayed()
+    }
+
     @Test fun leavingAnInteractivePageResetsScriptsAndSourceStillWorks() {
         val target=FileDownloadTarget(server,"session","pane","/tmp/index.html")
         val text=indexedText("<p>Hello</p>")

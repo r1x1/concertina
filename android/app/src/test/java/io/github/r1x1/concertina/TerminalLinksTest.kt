@@ -44,10 +44,14 @@ class TerminalLinksTest {
         val quoted=links("see \"/tmp/Build Files/moss.png\" here").single()
         assertEquals(5,quoted.start)
         assertEquals("/tmp/Build Files/moss.png",TerminalLinks.filePath(quoted.url))
-        for(suffix in listOf(":27",":27:3","#L27","#L27-L32")) {
+        for(suffix in listOf(":27",":27:3","#L27","#L27-L23")) {
             val file=TerminalLinks.fileReference(links("/home/me/main.rs$suffix").single().url)
             assertEquals(TerminalLinks.FileReference("/home/me/main.rs",27),file)
         }
+        val range=links("/home/me/main.rs#L27-L32").single().url
+        assertEquals(TerminalLinks.FileReference("/home/me/main.rs",27,32),TerminalLinks.fileReference(range))
+        val spaced=TerminalLinks.FileReference("/tmp/Build Files/a#b.kt",9,14)
+        assertEquals(spaced,TerminalLinks.fileReference(links(spaced.url()).single().url))
         val explicit=cells("Image").map {it.copy(hyperlink="/tmp/a b.png")}
         assertEquals("/tmp/a b.png",TerminalLinks.filePath(TerminalLinks.row(explicit,0,40).single().url))
         assertEquals("/tmp/a#b.png",TerminalLinks.filePath("file:///tmp/a%23b.png#L13"))

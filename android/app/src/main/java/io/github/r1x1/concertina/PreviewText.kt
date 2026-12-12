@@ -73,10 +73,26 @@ internal class TextIndex(source: String) {
         return i
     }
 
+    // Keep original indentation, line separators and visually split long lines. The last
+    // terminator belongs outside the selection so pasting a command won't submit it.
+    fun characters(source: String,lines: IntRange): IntRange {
+        val start=offset(requireNotNull(rowForLine(lines.first)))
+        var stop=rowForLine(lines.last+1)?.let(::offset) ?: end
+        if(stop>start && source[stop-1]=='\n') stop--
+        if(stop>start && source[stop-1]=='\r') stop--
+        return start until stop
+    }
+
     fun rowAt(offset: Int): Int {
         val result=offsets.binarySearch(offset,0,visibleRows)
         return if(result>=0) result else (-2-result).coerceAtLeast(0)
     }
+}
+
+internal data class LineSelection(val anchor: Int,val extent: Int=anchor) {
+    val lines=minOf(anchor,extent)..maxOf(anchor,extent)
+    fun select(line: Int)=if(line==anchor && line==extent) null else LineSelection(anchor,line)
+    fun link(path: String)=TerminalLinks.FileReference(path,lines.first,lines.last.takeIf {it>lines.first}).url()
 }
 
 internal fun indexedText(source: String,encoding: String="UTF-8",truncated: Boolean=false): FilePreview.Text {

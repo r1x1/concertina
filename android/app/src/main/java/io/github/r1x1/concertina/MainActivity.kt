@@ -385,7 +385,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         val server=model.activeServer
         when {
             file!=null && active -> {
-                val target=FileDownloadTarget(server,session,selected,file.path,state.usesWsl(server,selected),file.line)
+                val target=FileDownloadTarget(server,session,selected,file.path,state.usesWsl(server,selected),file.line,file.endLine)
                 if(save) model.downloads.offer(target)
                 else withUploadNetwork {
                     if(model.servers.any {it.id==server.id && it.endpoint==server.endpoint}) model.downloads.open(target)

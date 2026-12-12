@@ -5,6 +5,18 @@ import org.junit.Test
 import kotlinx.coroutines.runBlocking
 
 class PreviewTextTest {
+    @Test fun selectedLinesCopyExactlyAcrossDisplayChunksAndBackwardsSelections() {
+        val long="  val x = " + "a".repeat(9000)
+        val text=indexedText("start\r\n$long\r\n\r\n    return x\nend")
+        val choice=requireNotNull(LineSelection(4).select(2))
+        assertEquals(2..4,choice.lines)
+        assertEquals("$long\r\n\r\n    return x",text.source.substring(text.index.characters(text.source,choice.lines)))
+        assertEquals("",text.source.substring(text.index.characters(text.source,3..3)))
+        assertEquals("end",text.source.substring(text.index.characters(text.source,5..5)))
+        assertNull(LineSelection(2).select(2))
+        assertEquals("file:///tmp/Build%20Files/a.kt#L2-L4",choice.link("/tmp/Build Files/a.kt"))
+    }
+
     @Test fun formatAndHighlightingDistinguishSourceLogsAndProse() {
         fun tokens(source: String,mode: TextMode)=buildList {
             sourceTokens(source,mode) {ink,start,end->add(ink to source.substring(start,end))}

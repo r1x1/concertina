@@ -18,7 +18,7 @@ internal object TerminalLinks {
             next and (ROW_METADATA or CONTINUATION)==(ROW_METADATA or CONTINUATION)
     }
     private val candidate=Regex("""(?i)(["'`])(/[^\p{Cc}"'`]+?\.[\p{L}\p{N}]+)\1|(?<![\p{L}\p{N}_@/])(?:https?://|www\.|file://)[^\s\p{Cc}<>"`“”]+|(?<![\p{L}\p{N}_@/:~])/(?:[\p{L}\p{N}_.@+~-]+/)*[\p{L}\p{N}_.@+~-]+\.[\p{L}\p{N}]+(?::[0-9]+(?::[0-9]+)?|#L[0-9]+(?:-L?[0-9]+)?)?(?![\p{L}\p{N}_@+~/%-])""")
-    private val location=Regex("""(?::([0-9]+)(?::[0-9]+)?|#L([0-9]+)(?:-L?[0-9]+)?)$""")
+    private val location=Regex("""(?::([0-9]+)(?::[0-9]+)?|#L([0-9]+)(?:-L?([0-9]+))?)$""")
     private val temporaryName=Regex("""^/(?:var/)?tmp/[^/]+\.[a-zA-Z0-9]{6,16}$""")
     fun webUrl(value: String): String? {
         val normalized=if(value.startsWith("www.",true)) "https://$value" else value
@@ -27,7 +27,12 @@ internal object TerminalLinks {
     }
 
     /** File links resolve on the terminal server and are never dispatched to Android as file URIs. */
-    data class FileReference(val path: String,val line: Int?)
+    data class FileReference(val path: String,val line: Int?,val endLine: Int?=null) {
+        fun url(): String {
+            val anchor=line?.let {"L$it"+if(endLine==null) "" else "-L$endLine"}
+            return URI("file","",path,anchor).toASCIIString()
+        }
+    }
     fun fileReference(value: String): FileReference? {
         val suffix=location.find(value)
         val address=if(suffix==null) value else value.substring(0,suffix.range.first)
@@ -43,8 +48,9 @@ internal object TerminalLinks {
         }
         if(!path.startsWith('/') || path.startsWith("//") || path.endsWith('/') ||
             path.any {it.isISOControl() || it=='\\'}) return null
-        val line=suffix?.groupValues?.drop(1)?.firstNotNullOfOrNull {it.toIntOrNull()}?.takeIf {it>0}
-        return FileReference(path,line)
+        val line=suffix?.let {(it.groups[1] ?: it.groups[2])?.value?.toIntOrNull()}?.takeIf {it>0}
+        val end=suffix?.groups?.get(3)?.value?.toIntOrNull()?.takeIf {line!=null && it>line}
+        return FileReference(path,line,end)
     }
 
     fun filePath(value: String): String?=fileReference(value)?.path
@@ -52,7 +58,7 @@ internal object TerminalLinks {
     fun openableUrl(value: String): String? {
         if(!value.startsWith('/') && !value.startsWith("file:/",true)) return webUrl(value)
         val file=fileReference(value) ?: return null
-        return if(value.startsWith('/')) URI("file","",file.path,file.line?.let {"L$it"}).toASCIIString() else value
+        return if(value.startsWith('/')) file.url() else value
     }
 
     private data class Position(val row: Int,val start: Int,val end: Int)

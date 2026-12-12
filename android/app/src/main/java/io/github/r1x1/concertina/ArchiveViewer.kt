@@ -55,7 +55,7 @@ import kotlinx.coroutines.*
 
 @Composable private fun ArchiveEntry(file: ViewerFile,archive: PreviewArchive,member: ArchiveMember,close: ()->Unit) {
     val context=LocalContext.current
-    val target=remember(member) {file.target.copy(path="${file.target.path}!/${member.path}",line=null)}
+    val target=remember(member) {file.target.copy(path="${file.target.path}!/${member.path}",line=null,endLine=null)}
     var preview by remember {mutableStateOf<FilePreview?>(null)}
     var error by remember {mutableStateOf<String?>(null)}
     LaunchedEffect(member) {

@@ -1,17 +1,24 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
@@ -19,7 +26,7 @@ import kotlin.math.roundToInt
 
 @Composable internal fun SourceRows(
     text: FilePreview.Text,mode: TextMode,list: LazyListState,horizontal: ScrollState,style: TextStyle,
-    wrap: Boolean,numbers: Boolean,focusLine: Int,matches: TextMatches,hit: Int?,
+    wrap: Boolean,numbers: Boolean,highlight: IntRange,matches: TextMatches,hit: Int?,select: ((Int)->Unit)?,
 ) {
     val colors=MaterialTheme.colorScheme
     val density=LocalDensity.current
@@ -40,7 +47,9 @@ import kotlin.math.roundToInt
             val row=index.rowAt(hit)
             val layout=measurer.measure(text.rows[row],style,softWrap=wrap,
                 constraints=if(wrap) Constraints(maxWidth=rowWidth) else Constraints())
-            val bounds=layout.getBoundingBox(hit-index.offset(row))
+            val offset=hit-index.offset(row)
+            val bounds=if(offset<layout.layoutInput.text.length) layout.getBoundingBox(offset)
+                else layout.getCursorRect(layout.layoutInput.text.length)
             list.scrollToItem(row,bounds.top.roundToInt()-list.layoutInfo.viewportSize.height/4)
             if(!wrap) horizontal.scrollTo((bounds.left-viewport*.22f).roundToInt().coerceAtLeast(0))
         }
@@ -53,7 +62,7 @@ import kotlin.math.roundToInt
                         val start=index.offset(row)
                         val value=remember(text,row) {text.rows[row]}
                         val active=hit?.takeIf {it<start+value.length && it+matches.query.length>start}
-                        val selected=if(hit==null) line==focusLine else active!=null
+                        val selected=if(hit==null) line in highlight else active!=null
                         val background=if(selected) colors.secondaryContainer.copy(alpha=.58f) else Color.Transparent
                         val styled=remember(value,start,mode,ink,matches,active) {
                             ink.annotate(value,start,mode,matches,active)
@@ -63,8 +72,11 @@ import kotlin.math.roundToInt
                             if(numbers) DisableSelection {
                                 // The content scrolls in one piece. Counter-scroll the opaque gutter in placement.
                                 Row(Modifier.matchParentSize().offset {IntOffset(if(wrap) 0 else horizontal.value,0)}) {
+                                    val tap=if(select==null) Modifier else Modifier
+                                        .semantics {contentDescription="Select line $line"}
+                                        .clickable {select(line)}
                                     Box(Modifier.width(gutter).fillMaxHeight().background(
-                                        if(selected) colors.secondaryContainer else colors.surfaceContainerLow)) {
+                                        if(selected) colors.secondaryContainer else colors.surfaceContainerLow).then(tap)) {
                                         if(index.first(row)) Text(line.toString(),
                                             Modifier.fillMaxWidth().padding(end=10.dp),
                                             style=style.copy(fontFamily=MonoUi,fontSize=style.fontSize*.86f),
@@ -80,6 +92,39 @@ import kotlin.math.roundToInt
                     }
                 }
             }
+        }
+        if(index.visibleRows>100) LineScrubber(list,index)
+    }
+}
+
+/** The thumb moves in placement, without recomposing the reader during a fling. While
+ * dragging, request at most one positioning pass per frame even with high-rate touch input. */
+@Composable private fun BoxWithConstraintsScope.LineScrubber(list: LazyListState,index: TextIndex) {
+    if(maxHeight<128.dp) return
+    val travel=with(LocalDensity.current) {(maxHeight-52.dp).toPx()}
+    val colors=MaterialTheme.colorScheme
+    var held by remember {mutableStateOf(false)}
+    var fraction by remember {mutableFloatStateOf(0f)}
+    fun position(): Float=when {
+        held -> fraction
+        !list.canScrollForward -> 1f
+        else -> list.firstVisibleItemIndex.toFloat()/(index.visibleRows-1)
+    }
+    fun row()=(fraction*(index.visibleRows-1)).roundToInt().coerceIn(0,index.visibleRows-1)
+    val drag=rememberDraggableState {dy->
+        fraction=(fraction+dy/travel).coerceIn(0f,1f)
+        list.requestScrollToItem(row())
+    }
+    Row(Modifier.align(Alignment.TopEnd).offset {IntOffset(0,(position()*travel).roundToInt())},
+        verticalAlignment=Alignment.CenterVertically) {
+        if(held) Surface(shape=CircleShape,color=colors.primary) {
+            Text("Line ${index.line(row())}",Modifier.padding(horizontal=14.dp,vertical=7.dp),style=SettingsType.section)
+        }
+        Box(Modifier.size(32.dp,52.dp).semantics {contentDescription="Scroll by line"}
+            .draggable(drag,Orientation.Vertical,onDragStarted={fraction=position();held=true},onDragStopped={held=false})
+            .padding(end=3.dp),contentAlignment=Alignment.CenterEnd) {
+            Box(Modifier.size(if(held) 10.dp else 5.dp,40.dp)
+                .background(if(held) colors.primary else colors.onSurfaceVariant.copy(alpha=.45f),CircleShape))
         }
     }
 }

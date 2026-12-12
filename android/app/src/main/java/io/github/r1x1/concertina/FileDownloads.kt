@@ -38,7 +38,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 internal data class FileDownloadTarget(val server: ServerProfile,val session: String,val block: String,val path: String,
-    val wsl: Boolean=false,val line: Int?=null) {
+    val wsl: Boolean=false,val line: Int?=null,val endLine: Int?=null) {
     val source: String get()=if(wsl) wslFilePath(path,server.wslDistribution) else path
     val name=path.substringAfterLast('/').takeUnless {it.isBlank() || it=="." || it==".."} ?: "Download"
 }
