@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDescriptorDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.util.Locale
@@ -44,6 +46,8 @@ internal class PreviewPlayback private constructor(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    var audioFailure by mutableStateOf(false)
+        private set
     var speed by mutableFloatStateOf(1f)
         private set
     var muted by mutableStateOf(false)
@@ -72,7 +76,10 @@ internal class PreviewPlayback private constructor(
         val tracks=player.currentTracks
         val hasVideo=tracks.containsType(C.TRACK_TYPE_VIDEO)
         if(!tracks.isEmpty) audioOnly=!hasVideo && tracks.containsType(C.TRACK_TYPE_AUDIO)
+        val failedFormat=(player.playerError as? ExoPlaybackException)?.rendererFormat
+        audioFailure=MimeTypes.isAudio(failedFormat?.sampleMimeType)
         error=when {
+            audioFailure -> "This device couldn’t start the audio decoder."
             player.playerError!=null -> "This device couldn’t play the file."
             state==Player.STATE_READY && hasVideo && !tracks.isTypeSelected(C.TRACK_TYPE_VIDEO) ->
                 "This device can’t decode the video track."
@@ -125,15 +132,20 @@ internal class PreviewPlayback private constructor(
     }
 
     companion object {
-        fun open(context: Context,media: FilePreview.Media): PreviewPlayback {
+        fun open(context: Context,media: FilePreview.Media,withoutSound: Boolean=false): PreviewPlayback {
             val fd=media.open()
             var player: ExoPlayer?=null
             try {
-                player=ExoPlayer.Builder(context.applicationContext)
+                val renderers=DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true)
+                player=ExoPlayer.Builder(context.applicationContext,renderers)
                     .setAudioAttributes(AudioAttributes.DEFAULT,true)
                     .setHandleAudioBecomingNoisy(true)
                     .build()
                 val playback=PreviewPlayback(player,fd,media.audio)
+                if(withoutSound) {
+                    player.trackSelectionParameters=player.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,true).build()
+                }
                 val length=fd.statSize.takeIf {it>=0} ?: C.LENGTH_UNSET.toLong()
                 val source=ProgressiveMediaSource.Factory {
                     FileDescriptorDataSource(fd.fileDescriptor,0L,length)

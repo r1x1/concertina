@@ -32,10 +32,21 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable internal fun MediaViewer(file: ViewerFile,media: FilePreview.Media) {
+    var attempt by remember(media) {mutableIntStateOf(0)}
+    var silent by remember(media) {mutableStateOf(false)}
+    key(media,attempt) {
+        MediaSession(file,media,silent) {withoutSound->
+            silent=withoutSound
+            attempt++
+        }
+    }
+}
+
+@Composable private fun MediaSession(file: ViewerFile,media: FilePreview.Media,silent: Boolean,retry: (Boolean)->Unit) {
     val context=LocalContext.current
     var session by remember(media) {mutableStateOf<Result<PreviewPlayback>?>(null)}
     DisposableEffect(media) {
-        val opened=runCatching {PreviewPlayback.open(context,media)}
+        val opened=runCatching {PreviewPlayback.open(context,media,silent)}
         session=opened
         onDispose {opened.getOrNull()?.close()}
     }
@@ -46,15 +57,22 @@ import kotlinx.coroutines.delay
             error!=null -> {
                 ViewerSystemBars()
                 Box(Modifier.align(Alignment.TopCenter)) {MediaHeading {ViewerHeader(file,file.size,overlay=true)}}
-                Text(error,Modifier.padding(24.dp),textAlign=TextAlign.Center)
+                Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                    verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(error,textAlign=TextAlign.Center)
+                    FilledTonalButton(onClick={retry(false)}) {Text("Try again")}
+                    if(playback?.audioFailure==true && !playback.audioOnly && !silent) {
+                        TextButton(onClick={retry(true)}) {Text("Play without sound")}
+                    }
+                }
             }
-            playback!=null -> PlayerScreen(file,playback)
+            playback!=null -> PlayerScreen(file,playback,silent)
             else -> CircularProgressIndicator()
         }
     }
 }
 
-@Composable private fun PlayerScreen(file: ViewerFile,playback: PreviewPlayback) {
+@Composable private fun PlayerScreen(file: ViewerFile,playback: PreviewPlayback,silent: Boolean) {
     val audio=playback.audioOnly
     val view=LocalView.current
     val accessibility=LocalAccessibilityManager.current
@@ -64,7 +82,7 @@ import kotlinx.coroutines.delay
     var speedMenu by remember {mutableStateOf(false)}
     var interaction by remember {mutableIntStateOf(0)}
     var skipped by remember {mutableIntStateOf(0)}
-    val show=audio || visible || !playback.playing || playback.dragging || speedMenu
+    val show=audio || visible || playback.dragging || speedMenu
     val video=playback.videoSize
     val detail=when {
         audio -> "Audio"
@@ -80,8 +98,10 @@ import kotlinx.coroutines.delay
         if(playback.playing) view.keepScreenOn=true
         onDispose {view.keepScreenOn=previous}
     }
-    LaunchedEffect(show,playback.playing,playback.dragging,speedMenu,interaction) {
+    LaunchedEffect(playback.playing) {
         if(!playback.playing) visible=true
+    }
+    LaunchedEffect(show,playback.playing,playback.dragging,speedMenu,interaction) {
         if(!audio && playback.playing && visible && !playback.dragging && !speedMenu) {
             delay(accessibility?.calculateRecommendedTimeoutMillis(3200,containsIcons=true,containsControls=true) ?: 3200)
             visible=false
@@ -149,7 +169,7 @@ import kotlinx.coroutines.delay
                 .padding(start=16.dp,end=16.dp,bottom=10.dp,top=18.dp)) {
                 Timeline(playback)
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    ChromeButton(if(playback.muted) ChromeIcon.MUTED else ChromeIcon.VOLUME,
+                    if(!silent) ChromeButton(if(playback.muted) ChromeIcon.MUTED else ChromeIcon.VOLUME,
                         if(playback.muted) "Unmute" else "Mute") {
                         playback.player.volume=if(playback.muted) 1f else 0f
                         interaction++
