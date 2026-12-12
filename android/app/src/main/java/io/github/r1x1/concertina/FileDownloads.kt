@@ -9,11 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +50,8 @@ internal data class CompletedDownload(
     val bytesTotal: Long,
 )
 
+internal data class PreviewFailure(val target: FileDownloadTarget,val message: String,val received: Boolean)
+
 internal class FileDownloads(private val context: Context,private val scope: CoroutineScope,
     private val receive: suspend (FileDownloadTarget, File, (Long, Long)->Unit)->Unit = ::receiveDownload,
 ) {
@@ -54,6 +59,8 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
     var viewing by mutableStateOf<FileDownloadTarget?>(null)
         private set
     var preview by mutableStateOf<FilePreview?>(null)
+        private set
+    var failure by mutableStateOf<PreviewFailure?>(null)
         private set
     var prompt by mutableStateOf<FileDownloadTarget?>(null)
     var pendingSave: FileDownloadTarget?=null
@@ -70,11 +77,17 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
     private var job: Job?=null
 
     fun offer(target: FileDownloadTarget) {
-        if(active==null && pendingSave==null && prompt==null) prompt=target
+        if(active==null && pendingSave==null && prompt==null && failure==null) prompt=target
         else notice="Finish the current file download before starting another."
     }
 
-    fun cancel() {job?.cancel()}
+    fun cancel() {failure=null;job?.cancel()}
+
+    fun recover(item: PreviewFailure) {
+        if(failure!==item) return
+        failure=null
+        if(item.received) offer(item.target) else open(item.target)
+    }
 
     fun dismissCompleted(item: CompletedDownload) {
         if(completed==item) {
@@ -111,12 +124,13 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
         if(prompt?.server?.id==serverId) {prompt=null;canceled=true}
         if(pendingSave?.server?.id==serverId) {pendingSave=null;canceled=true}
         if(active?.server?.id==serverId) {job?.cancel();canceled=true}
+        if(failure?.target?.server?.id==serverId) failure=null
         if(completed?.target?.server?.id==serverId) completed=null
         if(canceled) notice="The download was canceled because the server changed or was removed."
     }
 
     fun open(target: FileDownloadTarget) {
-        if(active!=null || pendingSave!=null || prompt!=null) {
+        if(active!=null || pendingSave!=null || prompt!=null || failure!=null) {
             notice="Finish the current file download before starting another."
             return
         }
@@ -132,6 +146,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
         completed=null
         notice=""
         job=scope.launch {
+            var receivedFile=false
             try {
                 val savedBytes=withContext(Dispatchers.IO) {
                     TemporaryDownloads.stage(context.cacheDir) {file->
@@ -143,6 +158,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                         currentCoroutineContext().ensureActive()
                         val size=file.length()
                         if(destination==null) {
+                            receivedFile=true
                             showTemporaryPreview(file,target.name) {content->
                                 withContext(Dispatchers.Main.immediate) {
                                     bytesTotal=size
@@ -163,7 +179,10 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
             } catch(canceled: CancellationException) {
                 throw canceled
             } catch(error: Exception) {
-                notice=downloadError(target,error)
+                currentCoroutineContext().ensureActive()
+                if(destination!=null) notice=downloadError(target,error)
+                else failure=PreviewFailure(target,
+                    if(receivedFile) previewError(error) else downloadError(target,error),receivedFile)
             } finally {
                 viewing=null
                 preview=null
@@ -185,6 +204,12 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
     }
 }
 
+internal fun previewError(error: Exception): String=when(error) {
+    is java.util.zip.ZipException -> "The archive is damaged or uses an unsupported format."
+    is SecurityException -> "The document may be encrypted or password protected."
+    else -> "This file is damaged or uses a format the viewer can’t display."
+}
+
 internal fun downloadError(target: FileDownloadTarget,error: Exception): String {
     val message=error.message.orEmpty()
     return when {
@@ -193,7 +218,7 @@ internal fun downloadError(target: FileDownloadTarget,error: Exception): String 
             "Couldn’t find ${target.name} on ${target.server.label}." +
                 if(target.wsl) " Check the path and WSL distribution (${target.server.wslDistribution})." else ""
         "staging limit" in message -> "There isn’t enough temporary space for this file, or it exceeds 256 MB."
-        "code=" in message -> "Rex couldn’t read ${target.name}. Check the file and its permissions."
+        "code=" in message || "com.superlogical." in message -> "Rex couldn’t read ${target.name}. Check the file and its permissions."
         error is IllegalStateException && message.isNotBlank() -> message
         else -> "Couldn’t open ${target.name} on ${target.server.label}. Try the link again."
     }
@@ -235,6 +260,24 @@ private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,prog
     val viewing=downloads.viewing
     if(viewing!=null) {
         FileViewer(viewing,downloads.preview,downloads.fraction,downloads.bytesReceived,downloads.bytesTotal,downloads::cancel)
+        return
+    }
+    downloads.failure?.let {failure->
+        val context=LocalContext.current
+        AlertDialog(onDismissRequest=downloads::cancel,title={
+            Text(if(failure.received) "Preview unavailable" else "File unavailable",style=SettingsType.title)
+        },text={
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                Text(failure.message,style=SettingsType.body)
+                Text(failure.target.server.label,style=SettingsType.section,color=scheme.primary)
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text(failure.target.path,Modifier.weight(1f),style=SettingsType.paneDetail.copy(fontFamily=MonoUi))
+                    ChromeButton(ChromeIcon.COPY,"Copy path") {context.copyPreviewText("Path",failure.target.path)}
+                }
+            }
+        },confirmButton={
+            TextButton(onClick={downloads.recover(failure)}) {Text(if(failure.received) "Save as…" else "Try again")}
+        },dismissButton={TextButton(onClick=downloads::cancel) {Text("Close")}})
         return
     }
     if (active != null) FloatingNotice(active, timeout = null) {

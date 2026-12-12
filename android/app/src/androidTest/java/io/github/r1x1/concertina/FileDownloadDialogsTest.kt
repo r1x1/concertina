@@ -6,6 +6,7 @@ import android.provider.MediaStore
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
@@ -21,6 +22,32 @@ import org.junit.Test
 
 class FileDownloadDialogsTest {
     @get:Rule val ui=createComposeRule()
+
+    @Test fun aMissingPreviewShowsItsPathAndCanRetryWithoutSaving() {
+        val scope=CoroutineScope(Dispatchers.Main)
+        val target=FileDownloadTarget(ServerProfile.create("Desktop","http://127.0.0.1"),"session","block","/tmp/Build Files/output.txt")
+        var attempted=false
+        val downloads=FileDownloads(InstrumentationRegistry.getInstrumentation().targetContext,scope) {requested,file,_->
+            assertEquals(target,requested)
+            if(!attempted) {
+                attempted=true
+                error("com.superlogical.terminal.download_begin: not found (code=not_found, status=404)")
+            }
+            file.writeText("Preview after retry")
+        }
+        try {
+            ui.setContent {MaterialTheme {FileDownloadDialogs(downloads) {error("Unexpected picker")}}}
+            ui.runOnIdle {downloads.open(target)}
+            ui.waitUntil(15_000) {ui.runOnUiThread {downloads.failure!=null}}
+            ui.onNodeWithText("Couldn’t find output.txt on Desktop.").assertIsDisplayed()
+            ui.onNodeWithText(target.path).assertIsDisplayed()
+            ui.onNodeWithContentDescription("Copy path").assertIsDisplayed()
+            ui.onNodeWithText("Try again").performClick()
+            ui.waitUntil(15_000) {ui.runOnUiThread {downloads.preview!=null}}
+            ui.onNodeWithText("Preview after retry").assertIsDisplayed()
+            ui.runOnIdle {assertNull(downloads.failure);assertNull(downloads.completed);downloads.cancel()}
+        } finally {scope.cancel()}
+    }
 
     @Test fun aRemoteFileRequiresConfirmationBeforeThePickerOpens() {
         val scope=CoroutineScope(Dispatchers.Main)

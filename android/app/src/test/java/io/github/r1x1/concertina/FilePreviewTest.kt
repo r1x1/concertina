@@ -17,6 +17,10 @@ class FilePreviewTest {
         assertFalse(missing.contains("download_begin"))
         val folder=downloadError(target,IllegalStateException("not a regular file: path is a directory (code=bad_request)"))
         assertTrue(folder.contains("regular file"))
+        val internal=downloadError(target,IllegalStateException("com.superlogical.terminal.download_chunk: denied"))
+        assertFalse(internal.contains("download_chunk"))
+        assertTrue(previewError(SecurityException()).contains("password"))
+        assertTrue(previewError(java.util.zip.ZipException()).contains("archive"))
     }
 
     @Test fun boundedLayoutPreservesTextAndHandlesUnicode() {
