@@ -33,6 +33,25 @@ class TerminalLinksTest {
         assertNull(TerminalLinks.filePath("https://example.com/download.apk"))
         assertTrue(links("ftp://example.com/report.pdf").isEmpty())
     }
+    @Test fun temporaryDirectoriesAreNotMistakenForDownloads() {
+        val dir="/tmp/file-links.iHuuUUtg"
+        assertTrue(links("export b=$dir src=android/app").isEmpty())
+        assertEquals("$dir/example.txt",TerminalLinks.filePath(links("$dir/example.txt").single().url))
+        assertEquals("/tmp/photo.JPEG",TerminalLinks.filePath(links("/tmp/photo.JPEG").single().url))
+        assertNull(TerminalLinks.openableUrl("file:////remote/share/test.png"))
+    }
+    @Test fun quotedPathsAndSourceLocationsStayIntact() {
+        val quoted=links("see \"/tmp/Build Files/moss.png\" here").single()
+        assertEquals(5,quoted.start)
+        assertEquals("/tmp/Build Files/moss.png",TerminalLinks.filePath(quoted.url))
+        for(suffix in listOf(":27",":27:3","#L27","#L27-L32")) {
+            val file=TerminalLinks.fileReference(links("/home/me/main.rs$suffix").single().url)
+            assertEquals(TerminalLinks.FileReference("/home/me/main.rs",27),file)
+        }
+        val explicit=cells("Image").map {it.copy(hyperlink="/tmp/a b.png")}
+        assertEquals("/tmp/a b.png",TerminalLinks.filePath(TerminalLinks.row(explicit,0,40).single().url))
+        assertEquals("/tmp/a#b.png",TerminalLinks.filePath("file:///tmp/a%23b.png#L13"))
+    }
     @Test fun sparseAndWideCellsKeepAccurateTapColumns() {
         val prefix=listOf(TerminalCell(0,0,"🦖",-1,0,0,2),TerminalCell(1,0,"",-1,0,0,0))
         val url="https://example.com"

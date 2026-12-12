@@ -17,7 +17,9 @@ internal object TerminalLinks {
         return current and (ROW_METADATA or WRAP)==(ROW_METADATA or WRAP) &&
             next and (ROW_METADATA or CONTINUATION)==(ROW_METADATA or CONTINUATION)
     }
-    private val candidate=Regex("""(?i)(?<![\p{L}\p{N}_@/])(?:https?://|www\.|file://)[^\s\p{Cc}<>"`“”]+|(?<![\p{L}\p{N}_@/:~])/(?:[\p{L}\p{N}_.@+~-]+/)*[\p{L}\p{N}_.@+~-]+\.[\p{L}\p{N}]+(?![\p{L}\p{N}_@+~/%-])""")
+    private val candidate=Regex("""(?i)(["'`])(/[^\p{Cc}"'`]+?\.[\p{L}\p{N}]+)\1|(?<![\p{L}\p{N}_@/])(?:https?://|www\.|file://)[^\s\p{Cc}<>"`“”]+|(?<![\p{L}\p{N}_@/:~])/(?:[\p{L}\p{N}_.@+~-]+/)*[\p{L}\p{N}_.@+~-]+\.[\p{L}\p{N}]+(?::[0-9]+(?::[0-9]+)?|#L[0-9]+(?:-L?[0-9]+)?)?(?![\p{L}\p{N}_@+~/%-])""")
+    private val location=Regex("""(?::([0-9]+)(?::[0-9]+)?|#L([0-9]+)(?:-L?[0-9]+)?)$""")
+    private val temporaryName=Regex("""^/(?:var/)?tmp/[^/]+\.[a-zA-Z0-9]{6,16}$""")
     fun webUrl(value: String): String? {
         val normalized=if(value.startsWith("www.",true)) "https://$value" else value
         val uri=runCatching {URI(normalized)}.getOrNull() ?: return null
@@ -25,15 +27,33 @@ internal object TerminalLinks {
     }
 
     /** File links resolve on the terminal server and are never dispatched to Android as file URIs. */
-    fun filePath(value: String): String? {
-        if(!value.startsWith("file:/",ignoreCase=true)) return null
-        val uri=runCatching {URI(value)}.getOrNull() ?: return null
-        if(uri.rawQuery!=null || uri.rawUserInfo!=null || uri.port!=-1 ||
-            (uri.rawAuthority!=null && uri.host==null)) return null
-        return uri.path?.takeIf {it.startsWith('/') && !it.endsWith('/') && it.none(Char::isISOControl)}
+    data class FileReference(val path: String,val line: Int?)
+    fun fileReference(value: String): FileReference? {
+        val suffix=location.find(value)
+        val address=if(suffix==null) value else value.substring(0,suffix.range.first)
+        val path=when {
+            address.startsWith("/") -> address
+            address.startsWith("file:/",true) -> {
+                val uri=runCatching {URI(address)}.getOrNull() ?: return null
+                if(uri.rawQuery!=null || uri.rawUserInfo!=null || uri.port!=-1 ||
+                    (uri.rawAuthority!=null && uri.host==null)) return null
+                uri.path ?: return null
+            }
+            else -> return null
+        }
+        if(!path.startsWith('/') || path.startsWith("//") || path.endsWith('/') ||
+            path.any {it.isISOControl() || it=='\\'}) return null
+        val line=suffix?.groupValues?.drop(1)?.firstNotNullOfOrNull {it.toIntOrNull()}?.takeIf {it>0}
+        return FileReference(path,line)
     }
 
-    fun openableUrl(value: String): String?=webUrl(value) ?: value.takeIf {filePath(it)!=null}
+    fun filePath(value: String): String?=fileReference(value)?.path
+
+    fun openableUrl(value: String): String? {
+        if(!value.startsWith('/') && !value.startsWith("file:/",true)) return webUrl(value)
+        val file=fileReference(value) ?: return null
+        return if(value.startsWith('/')) URI("file","",file.path,file.line?.let {"L$it"}).toASCIIString() else value
+    }
 
     private data class Position(val row: Int,val start: Int,val end: Int)
     /** Conservative allocation-free scan of the same logical text used below.
@@ -90,16 +110,21 @@ internal object TerminalLinks {
         }
         val inferred=ArrayList<TerminalLink>()
         for(match in candidate.findAll(text)) {
-            var value=match.value
+            val quoted=match.groups[2]
+            val start=quoted?.range?.first ?: match.range.first
+            var value=quoted?.value ?: match.value
             while(value.isNotEmpty()) {
                 val last=value.last();val pair=when(last) {')'->'(';']'->'[';'}'->'{';else->null}
                 if(last in ".,;!:'’" || (pair!=null && value.count {it==last}>value.count {it==pair})) value=value.dropLast(1) else break
             }
-            val url=if(value.startsWith('/')) URI("file","",value,null).toASCIIString() else openableUrl(value) ?: continue
-            val first=positions[match.range.first];val last=positions[match.range.first+value.length-1]
+            // mktemp creates directories like /tmp/build.iHuuUUtg. A random
+            // suffix alone is weak evidence for a file. Explicit links still win.
+            if(quoted==null && temporaryName.matches(value) && value.substringAfterLast('.').any {it.isUpperCase()}) continue
+            val url=openableUrl(value) ?: continue
+            val first=positions[start];val last=positions[start+value.length-1]
             if(partialStart && first.row==firstRow && first.start==0) continue
             if(partialEnd && last.row==firstRow+source.lastIndex && last.end>=columns) continue
-            for(index in match.range.first until match.range.first+value.length) {
+            for(index in start until start+value.length) {
                 val at=positions[index];val previous=inferred.lastOrNull()
                 if(previous!=null && previous.row==at.row && previous.url==url && at.start<=previous.end)
                     inferred[inferred.lastIndex]=previous.copy(end=maxOf(previous.end,at.end))
