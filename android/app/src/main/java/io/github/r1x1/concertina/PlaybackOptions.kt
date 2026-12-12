@@ -1,7 +1,5 @@
 package io.github.r1x1.concertina
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -90,16 +88,4 @@ internal fun speedText(speed: Float)=speed.toString().removeSuffix(".0")+"×"
     },update={it.setCues(playback.cues)},
         modifier=Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
             .padding(bottom=if(controls) 128.dp else 0.dp).heightIn(max=380.dp).fillMaxSize())
-}
-
-internal fun decodeArtwork(data: ByteArray): Bitmap? {
-    if(data.size>8*1024*1024) return null
-    val options=BitmapFactory.Options().apply {inJustDecodeBounds=true}
-    BitmapFactory.decodeByteArray(data,0,data.size,options)
-    if(options.outWidth<=0 || options.outHeight<=0) return null
-    var factor=1
-    while(maxOf(options.outWidth,options.outHeight)/factor>768) factor*=2
-    options.inSampleSize=factor
-    options.inJustDecodeBounds=false
-    return BitmapFactory.decodeByteArray(data,0,data.size,options)?.apply {prepareToDraw()}
 }

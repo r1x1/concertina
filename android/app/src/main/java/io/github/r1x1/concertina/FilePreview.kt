@@ -1,6 +1,7 @@
 package io.github.r1x1.concertina
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.drawable.BitmapDrawable
@@ -122,4 +123,16 @@ internal suspend fun showTemporaryPreview(
     } finally {
         if(preview is AutoCloseable) preview.close()
     }
+}
+
+internal fun decodeThumbnail(data: ByteArray): Bitmap? {
+    if(data.size>8*1024*1024) return null
+    val options=BitmapFactory.Options().apply {inJustDecodeBounds=true}
+    BitmapFactory.decodeByteArray(data,0,data.size,options)
+    if(options.outWidth<=0 || options.outHeight<=0) return null
+    var factor=1
+    while(maxOf(options.outWidth,options.outHeight)/factor>768) factor*=2
+    options.inSampleSize=factor
+    options.inJustDecodeBounds=false
+    return BitmapFactory.decodeByteArray(data,0,data.size,options)?.apply {prepareToDraw()}
 }

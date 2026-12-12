@@ -14,6 +14,7 @@ import kotlinx.coroutines.*
 
 @Composable internal fun ArchiveViewer(file: ViewerFile,archive: PreviewArchive) {
     if(archive.office is Workbook) return WorkbookViewer(file,archive.office)
+    if(archive.office is OfficeReading) return ReadingViewer(file,archive,archive.office)
     var find by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var selected by remember {mutableStateOf<ArchiveMember?>(null)}
@@ -54,7 +55,7 @@ import kotlinx.coroutines.*
     selected?.let {member->key(member) {ArchiveEntry(file,archive,member) {selected=null}}}
 }
 
-@Composable private fun ArchiveEntry(file: ViewerFile,archive: PreviewArchive,member: ArchiveMember,close: ()->Unit) {
+@Composable internal fun ArchiveEntry(file: ViewerFile,archive: PreviewArchive,member: ArchiveMember,close: ()->Unit) {
     val context=LocalContext.current
     val target=remember(member) {file.target.copy(path="${file.target.path}!/${member.path}",line=null,endLine=null)}
     var preview by remember {mutableStateOf<FilePreview?>(null)}

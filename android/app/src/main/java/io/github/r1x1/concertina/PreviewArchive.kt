@@ -17,6 +17,8 @@ internal class PreviewArchive private constructor(
 ): FilePreview,AutoCloseable {
     override fun close()=zip.close()
 
+    fun thumbnailData(member: ArchiveMember)=zip.readPart(member.path,8*1024*1024)
+
     suspend fun preview(cache: File,member: ArchiveMember,show: suspend (FilePreview)->Unit) {
         val entry=checkNotNull(zip.getEntry(member.path)) {"This entry is no longer available."}
         check(entry.size in 0L..MAX_MEMBER_BYTES) {"This entry exceeds the 32 MB preview limit."}
@@ -67,6 +69,8 @@ internal class PreviewArchive private constructor(
                 val office=try {
                     when(name.substringAfterLast('.').lowercase()) {
                         "xlsx","xlsm" -> OfficePackage(zip).workbook()
+                        "docx","docm" -> OfficePackage(zip).wordDocument()
+                        "pptx","pptm" -> OfficePackage(zip).presentation()
                         else -> null
                     }
                 } catch(_: Exception) {null} // Retain the package browser for large or malformed documents.

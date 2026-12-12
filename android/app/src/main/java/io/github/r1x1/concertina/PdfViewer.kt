@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,8 +26,6 @@ import kotlinx.coroutines.*
 
 @Composable internal fun PdfViewer(file: ViewerFile,pdf: FilePreview.Pdf) {
     val pager=rememberPagerState {pdf.pages}
-    val scope=rememberCoroutineScope()
-    var jump by remember {mutableStateOf(false)}
     var reading by remember {mutableStateOf(false)}
     Column(Modifier.fillMaxSize()) {
         if(!reading) ViewerHeader(file,"PDF · ${pdf.pages} ${if(pdf.pages==1) "page" else "pages"}")
@@ -34,22 +33,30 @@ import kotlinx.coroutines.*
             pageSpacing=12.dp) {index->
             PdfPage(pdf,index,pager.settledPage==index) {reading=!reading}
         }
-        if(!reading && pdf.pages>1) {
-            Row(Modifier.fillMaxWidth().padding(vertical=4.dp),
-                horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
-                ChromeButton(ChromeIcon.LEFT,"Previous page",pager.currentPage>0) {
-                    scope.launch {pager.animateScrollToPage(pager.currentPage-1)}
-                }
-                TextButton(onClick={jump=true},modifier=Modifier.semantics {contentDescription="Go to page"}) {
-                    Text("${pager.currentPage+1} / ${pdf.pages}",style=SettingsType.paneTitle.copy(fontFamily=MonoUi))
-                }
-                ChromeButton(ChromeIcon.RIGHT,"Next page",pager.currentPage+1<pdf.pages) {
-                    scope.launch {pager.animateScrollToPage(pager.currentPage+1)}
-                }
+        if(!reading && pdf.pages>1) PageNavigation(pager,"page")
+    }
+}
+
+@Composable internal fun PageNavigation(pager: PagerState,unit: String,overview: (()->Unit)?=null) {
+    val scope=rememberCoroutineScope()
+    var jump by remember {mutableStateOf(false)}
+    Row(Modifier.fillMaxWidth().padding(vertical=4.dp),
+        horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+        ChromeButton(ChromeIcon.LEFT,"Previous $unit",pager.currentPage>0) {
+            scope.launch {pager.animateScrollToPage(pager.currentPage-1)}
+        }
+        TextButton(onClick=overview ?: {jump=true},modifier=Modifier.semantics {contentDescription="Go to $unit"}) {
+            if(overview!=null) {
+                ChromeSymbol(ChromeIcon.GRID,Modifier.size(16.dp),MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
             }
+            Text("${pager.currentPage+1} / ${pager.pageCount}",style=SettingsType.paneTitle.copy(fontFamily=MonoUi))
+        }
+        ChromeButton(ChromeIcon.RIGHT,"Next $unit",pager.currentPage+1<pager.pageCount) {
+            scope.launch {pager.animateScrollToPage(pager.currentPage+1)}
         }
     }
-    if(jump) NumberPrompt("Go to page","Page",pdf.pages,{jump=false}) {page->
+    if(jump) NumberPrompt("Go to $unit",unit.replaceFirstChar {it.uppercase()},pager.pageCount,{jump=false}) {page->
         scope.launch {pager.scrollToPage(page-1)}
     }
 }

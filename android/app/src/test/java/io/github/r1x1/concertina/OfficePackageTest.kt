@@ -72,4 +72,45 @@ class OfficePackageTest {
         assertEquals("AA",excelColumn(26))
         assertEquals("BL",excelColumn(63))
     }
+
+    @Test fun wordStylesTablesAndPictureReferencesHaveReadingOrder() {
+        read(
+            "word/document.xml" to """<document><body>
+                <p><pPr><pStyle val="Heading1"/></pPr><r><t>Intro</t></r></p>
+                <p><r><t>Hello </t></r><del><r><t>old</t></r></del><r><rPr><b/></rPr><t>reader</t></r></p>
+                <tbl><tr><tc><p><r><t>A</t></r></p></tc><tc><p><r><t>B</t></r></p></tc></tr></tbl>
+                <p><r><blip embed="img"/></r></p></body></document>""",
+            "word/media/picture.png" to "sample",
+            "word/_rels/document.xml.rels" to """<Relationships>
+                <Relationship Id="img" Target="media/picture.png"/></Relationships>"""
+        ) {pkg->
+            val doc=pkg.wordDocument()
+            assertEquals("Intro",doc.outline.single().title)
+            val page=doc.pages.single()
+            assertEquals(ReadingStyle.HEADING,(page[0] as ReadingBlock.Paragraph).style)
+            val content=(page[1] as ReadingBlock.Paragraph).content
+            assertEquals("Hello reader",content.text)
+            assertEquals(6,content.spanStyles.single().start)
+            assertEquals(listOf("A","B"),(page[2] as ReadingBlock.Row).table.cells.single())
+            assertEquals("word/media/picture.png",(page[3] as ReadingBlock.Picture).path)
+        }
+    }
+
+    @Test fun slidesFollowRelationshipOrderNotZipOrder() {
+        read(
+            "ppt/presentation.xml" to """<presentation xmlns:r="urn:office/relationships">
+                <sldId id="256" r:id="b"/><sldId id="257" r:id="a"/></presentation>""",
+            "ppt/_rels/presentation.xml.rels" to """<Relationships>
+                <Relationship Id="a" Target="slides/slide1.xml"/>
+                <Relationship Id="b" Target="slides/slide2.xml"/></Relationships>""",
+            "ppt/slides/slide1.xml" to """<sp><p><r><t>Last</t></r></p></sp>""",
+            "ppt/slides/slide2.xml" to """<sp><ph type="ctrTitle"/><p><r><t>First</t></r></p></sp>"""
+        ) {pkg->
+            val deck=pkg.presentation()
+            assertEquals(listOf("First","Last"),deck.outline.map {it.title})
+            val slides=deck.pages
+            assertEquals(listOf("First","Last"),slides.map {(it.single() as ReadingBlock.Paragraph).content.text})
+            assertEquals(ReadingStyle.TITLE,(slides.first().single() as ReadingBlock.Paragraph).style)
+        }
+    }
 }

@@ -179,4 +179,40 @@ class FileViewerTest {
             }
         } finally {file.delete()}
     }
+
+    @Test fun aPresentationSupportsNamedSlidesAndSearchAfterUnlinking() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/Slides.pptx")
+        val cache=InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val file=java.io.File.createTempFile("slides-",".pptx",cache)
+        try {
+            java.util.zip.ZipOutputStream(file.outputStream()).use {zip->
+                fun part(name: String,xml: String) {
+                    zip.putNextEntry(java.util.zip.ZipEntry(name))
+                    zip.write(xml.toByteArray())
+                    zip.closeEntry()
+                }
+                part("ppt/presentation.xml","""<presentation xmlns:r="urn:test/relationships">
+                    <sldId r:id="s1"/><sldId r:id="s2"/></presentation>""")
+                part("ppt/_rels/presentation.xml.rels","""<Relationships>
+                    <Relationship Id="s1" Target="slides/slide1.xml"/>
+                    <Relationship Id="s2" Target="slides/slide2.xml"/></Relationships>""")
+                part("ppt/slides/slide1.xml","<sp><p><r><t>Survey</t></r></p></sp>")
+                part("ppt/slides/slide2.xml","<sp><p><r><t>Readings</t></r></p></sp>")
+            }
+            val size=file.length()
+            PreviewArchive.open(file).use {archive->
+                assertTrue(file.delete())
+                ui.setContent {MaterialTheme {FileViewer(target,archive,1f,size,size,{})}}
+                ui.onNodeWithText("Survey").assertIsDisplayed()
+                ui.onNodeWithContentDescription("Go to slide").performClick()
+                ui.onNodeWithText("Readings").performClick()
+                ui.onNodeWithText("2 / 2").assertIsDisplayed()
+                ui.onNodeWithContentDescription("Find in document").performClick()
+                ui.onNode(hasSetTextAction()).performTextInput("survey")
+                ui.waitUntil(15_000) {ui.onAllNodesWithText("1 / 1").fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithText("1 / 2").assertIsDisplayed()
+                ui.onNodeWithText("Survey").assertIsDisplayed()
+            }
+        } finally {file.delete()}
+    }
 }

@@ -272,7 +272,7 @@ import kotlinx.coroutines.withContext
 @Composable private fun BoxScope.AudioTitle(file: ViewerFile,playback: PreviewPlayback) {
     val bytes=playback.artwork
     val cover by produceState<android.graphics.Bitmap?>(null,bytes) {
-        value=if(bytes==null) null else withContext(Dispatchers.IO) {decodeArtwork(bytes)}
+        value=if(bytes==null) null else withContext(Dispatchers.IO) {decodeThumbnail(bytes)}
     }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF273443),Color(0xFF0E1319)))))
     Column(Modifier.align(Alignment.Center).padding(start=24.dp,end=24.dp,bottom=176.dp),

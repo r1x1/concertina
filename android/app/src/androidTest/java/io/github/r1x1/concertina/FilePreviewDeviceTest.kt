@@ -140,12 +140,12 @@ class FilePreviewDeviceTest {
         original.eraseColor(Color.GREEN)
         original.compress(Bitmap.CompressFormat.PNG,100,data)
         original.recycle()
-        val cover=requireNotNull(decodeArtwork(data.toByteArray()))
+        val cover=requireNotNull(decodeThumbnail(data.toByteArray()))
         assertEquals(500,cover.width)
         assertEquals(150,cover.height)
         assertEquals(Color.GREEN,cover.getPixel(250,75))
         cover.recycle()
-        assertNull(decodeArtwork(byteArrayOf(0x10,0x08)))
+        assertNull(decodeThumbnail(byteArrayOf(0x10,0x08)))
     }
 
     private suspend fun playTemporaryAudio() {
