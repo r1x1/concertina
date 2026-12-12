@@ -19,6 +19,11 @@ import kotlinx.coroutines.ensureActive
 
 internal sealed interface FilePreview {
     class Picture(val drawable: Drawable,val width: Int,val height: Int): FilePreview
+    class Media(private val fd: ParcelFileDescriptor,val audio: Boolean): FilePreview,AutoCloseable {
+        // The player can outlive the transfer briefly during dialog teardown.
+        @Synchronized fun open(): ParcelFileDescriptor=fd.dup()
+        @Synchronized override fun close()=fd.close()
+    }
     class Text(val rows: List<String>,val truncated: Boolean): FilePreview
     class Pdf(private val renderer: PdfRenderer): FilePreview, AutoCloseable {
         val pages=renderer.pageCount
@@ -89,26 +94,46 @@ private fun decodePicture(file: File): FilePreview.Picture {
     return FilePreview.Picture(drawable,width,height)
 }
 
-/** Called off the main thread. After decoding, even a PDF only needs its
- * open descriptor. Remove the directory entry before presenting any content.
- */
-internal suspend fun showTemporaryPreview(file: File,show: suspend (FilePreview)->Unit) {
-    val header=ByteArray(16)
+internal enum class PreviewKind { PICTURE, PDF, VIDEO, AUDIO, TEXT }
+
+internal fun previewKind(header: ByteArray,name: String): PreviewKind {
+    val magic=String(header,Charsets.ISO_8859_1)
+    val extension=name.substringAfterLast('.',"").lowercase()
+    // ISO base media containers hold both stills and movies. The major brand follows ftyp.
+    val brand=if(magic.startsWith("ftyp",4)) magic.drop(8).take(4) else null
+    return when {
+        magic.startsWith("%PDF-") -> PreviewKind.PDF
+        imageExtension(header)!=null || magic.startsWith("BM") && magic.startsWith("\u0000".repeat(4),6) ||
+            brand in setOf("heic","heix","hevc","hevx","mif1","msf1","avif","avis") -> PreviewKind.PICTURE
+        brand in setOf("M4A ","M4B ","M4P ") || magic.startsWith("ID3") || magic.startsWith("fLaC") ||
+            magic.startsWith("RIFF") && magic.startsWith("WAVE",8) ||
+            extension in setOf("mp3","m4a","m4b","aac","flac","wav","ogg","opus","oga","amr","weba") -> PreviewKind.AUDIO
+        brand!=null || magic.startsWith("\u001a\u0045\u00df\u00a3") || magic.startsWith("OggS") ||
+            extension in setOf("mp4","m4v","mov","mkv","webm","avi","3gp","3gpp","mpeg","mpg","ogv","m2ts") -> PreviewKind.VIDEO
+        else -> PreviewKind.TEXT
+    }
+}
+
+/** Decode off the main thread and unlink before display. The PDF and media players
+ * seek through open descriptors. Neither needs a cache entry or a public URI. */
+internal suspend fun showTemporaryPreview(file: File,name: String=file.name,show: suspend (FilePreview)->Unit) {
+    val header=ByteArray(32)
     file.inputStream().use {it.read(header)}
-    val preview=when {
-        String(header,0,5,Charsets.US_ASCII)=="%PDF-" -> {
+    val preview=when(val kind=previewKind(header,name)) {
+        PreviewKind.PDF -> {
             val fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)
             try {FilePreview.Pdf(PdfRenderer(fd))} catch(error: Exception) {fd.close();throw error}
         }
-        imageExtension(header)!=null || String(header,0,2,Charsets.US_ASCII)=="BM" ||
-            String(header,4,4,Charsets.US_ASCII)=="ftyp" -> decodePicture(file)
-        else -> file.inputStream().use {previewText(it,file.length())}
+        PreviewKind.PICTURE -> decodePicture(file)
+        PreviewKind.AUDIO,PreviewKind.VIDEO -> FilePreview.Media(
+            ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY),kind==PreviewKind.AUDIO)
+        PreviewKind.TEXT -> file.inputStream().use {previewText(it,file.length())}
     }
     try {
         check(file.delete() || !file.exists()) {"Couldn’t remove the temporary file."}
         currentCoroutineContext().ensureActive()
         show(preview)
     } finally {
-        if(preview is FilePreview.Pdf) preview.close()
+        if(preview is AutoCloseable) preview.close()
     }
 }

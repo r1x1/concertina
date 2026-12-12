@@ -92,4 +92,41 @@ class FilePreviewDeviceTest {
             }
         }
     }
+
+    @Test fun playerSeeksAndReleasesAnUnlinkedWavFile()=runBlocking {
+        TemporaryDownloads.stage(context.cacheDir) {file->
+            val pcm=ByteArray(32000)
+            val wav=java.nio.ByteBuffer.allocate(pcm.size+44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            wav.put("RIFF".toByteArray()).putInt(pcm.size+36).put("WAVEfmt ".toByteArray())
+                .putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16)
+                .put("data".toByteArray()).putInt(pcm.size).put(pcm)
+            file.writeBytes(wav.array())
+            showTemporaryPreview(file,"tone.wav") {preview->
+                assertFalse(file.exists())
+                withContext(Dispatchers.Main) {
+                    val playback=PreviewPlayback.open(context,preview as FilePreview.Media)
+                    try {
+                        withTimeout(30_000) {while(playback.buffering && playback.error==null) delay(25)}
+                        assertNull(playback.error)
+                        assertTrue(playback.audioOnly)
+                        assertFalse(playback.playing)
+                        assertTrue(playback.duration in 1990L..2010L)
+                        playback.skip(1000L)
+                        assertEquals(1000L,playback.player.currentPosition)
+                        playback.scrub(500L)
+                        assertTrue(playback.dragging)
+                        playback.finishScrub()
+                        assertEquals(500L,playback.player.currentPosition)
+                        playback.toggle()
+                        withTimeout(30_000) {while(!playback.ended && playback.error==null) delay(25)}
+                        assertTrue(playback.ended)
+                        playback.toggle()
+                        assertTrue(playback.player.currentPosition<1000L)
+                        playback.pause()
+                        assertFalse(playback.player.playWhenReady)
+                    } finally {playback.close()}
+                }
+            }
+        }
+    }
 }

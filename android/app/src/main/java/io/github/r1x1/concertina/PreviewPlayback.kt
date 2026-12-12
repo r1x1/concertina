@@ -1,0 +1,153 @@
+package io.github.r1x1.concertina
+
+import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.annotation.OptIn
+import androidx.compose.runtime.*
+import androidx.media3.common.*
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.FileDescriptorDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import java.util.Locale
+
+internal fun playbackTime(ms: Long): String {
+    val seconds=ms.coerceAtLeast(0L)/1000L
+    return if(seconds<3600) String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60)
+    else String.format(Locale.ROOT,"%d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60)
+}
+
+internal fun seekPosition(position: Long,delta: Long,duration: Long)=(position+delta).coerceIn(0L,duration.coerceAtLeast(0L))
+
+/** One player per visible preview. Only this file descriptor is a possible data source. */
+@OptIn(UnstableApi::class)
+@Stable
+internal class PreviewPlayback private constructor(
+    val player: ExoPlayer,private val fd: ParcelFileDescriptor,audio: Boolean,
+): Player.Listener,AutoCloseable {
+    var audioOnly by mutableStateOf(audio)
+        private set
+    var title by mutableStateOf("")
+        private set
+    var artist by mutableStateOf("")
+        private set
+    var videoSize by mutableStateOf(VideoSize.UNKNOWN)
+        private set
+    var duration by mutableLongStateOf(0L)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    var ended by mutableStateOf(false)
+        private set
+    var buffering by mutableStateOf(true)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var speed by mutableFloatStateOf(1f)
+        private set
+    var muted by mutableStateOf(false)
+        private set
+    var seekable by mutableStateOf(false)
+        private set
+    var dragging by mutableStateOf(false)
+        private set
+    var change by mutableIntStateOf(0)
+        private set
+    private var closed=false
+
+    override fun onEvents(player: Player,events: Player.Events) {
+        if(closed) return
+        val state=player.playbackState
+        ended=state==Player.STATE_ENDED
+        buffering=state==Player.STATE_BUFFERING
+        playing=player.playWhenReady && !ended && state!=Player.STATE_IDLE
+        duration=player.duration.coerceAtLeast(0L)
+        seekable=duration>0 && player.isCurrentMediaItemSeekable
+        speed=player.playbackParameters.speed
+        muted=player.volume==0f
+        videoSize=player.videoSize
+        title=player.mediaMetadata.title?.toString().orEmpty()
+        artist=player.mediaMetadata.artist?.toString().orEmpty()
+        val tracks=player.currentTracks
+        val hasVideo=tracks.containsType(C.TRACK_TYPE_VIDEO)
+        if(!tracks.isEmpty) audioOnly=!hasVideo && tracks.containsType(C.TRACK_TYPE_AUDIO)
+        error=when {
+            player.playerError!=null -> "This device couldn’t play the file."
+            state==Player.STATE_READY && hasVideo && !tracks.isTypeSelected(C.TRACK_TYPE_VIDEO) ->
+                "This device can’t decode the video track."
+            state==Player.STATE_READY && audioOnly && !tracks.isTypeSelected(C.TRACK_TYPE_AUDIO) ->
+                "This device can’t decode the audio track."
+            else -> null
+        }
+        if(error!=null) player.pause()
+        if(events.containsAny(Player.EVENT_POSITION_DISCONTINUITY,Player.EVENT_PLAYBACK_STATE_CHANGED)) change++
+    }
+
+    fun toggle() {
+        if(playing) player.pause() else {
+            if(ended) player.seekTo(0)
+            player.play()
+        }
+    }
+
+    fun skip(ms: Long) {
+        if(seekable) player.seekTo(seekPosition(player.currentPosition,ms,duration))
+    }
+
+    fun scrub(ms: Long) {
+        if(!seekable) return
+        if(!dragging) {
+            dragging=true
+            player.isScrubbingModeEnabled=true
+        }
+        player.seekTo(ms.coerceIn(0L,duration))
+    }
+
+    fun finishScrub() {
+        if(closed || !dragging) return
+        player.isScrubbingModeEnabled=false
+        dragging=false
+        change++
+    }
+
+    fun pause() {
+        if(!closed) {
+            player.pause()
+            finishScrub()
+        }
+    }
+
+    override fun close() {
+        closed=true
+        player.removeListener(this)
+        try {player.release()} finally {fd.close()}
+    }
+
+    companion object {
+        fun open(context: Context,media: FilePreview.Media): PreviewPlayback {
+            val fd=media.open()
+            var player: ExoPlayer?=null
+            try {
+                player=ExoPlayer.Builder(context.applicationContext)
+                    .setAudioAttributes(AudioAttributes.DEFAULT,true)
+                    .setHandleAudioBecomingNoisy(true)
+                    .build()
+                val playback=PreviewPlayback(player,fd,media.audio)
+                val length=fd.statSize.takeIf {it>=0} ?: C.LENGTH_UNSET.toLong()
+                val source=ProgressiveMediaSource.Factory {
+                    FileDescriptorDataSource(fd.fileDescriptor,0L,length)
+                }.createMediaSource(MediaItem.fromUri(Uri.EMPTY))
+                player.addListener(playback)
+                player.setMediaSource(source)
+                // Prepare a poster frame. Audio starts only after an explicit play action.
+                player.prepare()
+                return playback
+            } catch(failure: Exception) {
+                player?.release()
+                fd.close()
+                throw failure
+            }
+        }
+    }
+}

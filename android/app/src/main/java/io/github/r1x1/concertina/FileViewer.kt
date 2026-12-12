@@ -47,6 +47,7 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
         Box(Modifier.fillMaxSize().semantics {paneTitle=file.name},contentAlignment=Alignment.Center) {
             when(preview) {
                 is FilePreview.Picture -> MediaTheme {PictureViewer(file,preview)}
+                is FilePreview.Media -> MediaTheme {MediaViewer(file,preview)}
                 else -> {
                     ViewerSystemBars()
                     Surface(Modifier.fillMaxSize()) {
@@ -78,7 +79,9 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
 }
 
 @Composable internal fun MediaTheme(content: @Composable ()->Unit) {
-    MaterialTheme(colorScheme=darkColorScheme(surface=Color.Black,onSurface=Color.White),content=content)
+    MaterialTheme(colorScheme=darkColorScheme(surface=Color.Black,onSurface=Color.White)) {
+        CompositionLocalProvider(LocalContentColor provides Color.White,content=content)
+    }
 }
 
 /** The dialog owns its system bars. Hiding the overlay never resizes the media. */
@@ -103,7 +106,7 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
 }
 
 @Composable internal fun ViewerHeader(
-    file: ViewerFile,detail: String,overlay: Boolean=false,actions: @Composable RowScope.()->Unit={},
+    file: ViewerFile,detail: String,overlay: Boolean=false,onDetails: ()->Unit={},actions: @Composable RowScope.()->Unit={},
 ) {
     var info by remember {mutableStateOf(false)}
     Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -114,7 +117,7 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
                 color=if(overlay) Color.White.copy(alpha=.8f) else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         actions()
-        ChromeButton(ChromeIcon.INFO,"File details") {info=true}
+        ChromeButton(ChromeIcon.INFO,"File details") {onDetails();info=true}
     }
     if(!overlay) HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
     if(info) FileDetails(file,detail) {info=false}

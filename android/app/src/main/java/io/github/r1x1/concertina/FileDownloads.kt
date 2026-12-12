@@ -143,11 +143,11 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                         currentCoroutineContext().ensureActive()
                         val size=file.length()
                         if(destination==null) {
-                            showTemporaryPreview(file) {content->
+                            showTemporaryPreview(file,target.name) {content->
                                 withContext(Dispatchers.Main.immediate) {
                                     bytesTotal=size
                                     preview=content
-                                    // Keep PDF ownership in the transfer coroutine until dismissal.
+                                    // Keep seekable descriptors alive until dismissal.
                                     awaitCancellation()
                                 }
                             }

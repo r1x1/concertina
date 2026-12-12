@@ -1,0 +1,251 @@
+package io.github.r1x1.concertina
+
+import android.view.TextureView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+@Composable internal fun MediaViewer(file: ViewerFile,media: FilePreview.Media) {
+    val context=LocalContext.current
+    var session by remember(media) {mutableStateOf<Result<PreviewPlayback>?>(null)}
+    DisposableEffect(media) {
+        val opened=runCatching {PreviewPlayback.open(context,media)}
+        session=opened
+        onDispose {opened.getOrNull()?.close()}
+    }
+    val playback=session?.getOrNull()
+    val error=playback?.error ?: if(session?.isFailure==true) "Couldn’t start the media player." else null
+    Box(Modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center) {
+        when {
+            error!=null -> {
+                ViewerSystemBars()
+                Box(Modifier.align(Alignment.TopCenter)) {MediaHeading {ViewerHeader(file,file.size,overlay=true)}}
+                Text(error,Modifier.padding(24.dp),textAlign=TextAlign.Center)
+            }
+            playback!=null -> PlayerScreen(file,playback)
+            else -> CircularProgressIndicator()
+        }
+    }
+}
+
+@Composable private fun PlayerScreen(file: ViewerFile,playback: PreviewPlayback) {
+    val audio=playback.audioOnly
+    val view=LocalView.current
+    val accessibility=LocalAccessibilityManager.current
+    var visible by remember {mutableStateOf(true)}
+    var rotated by remember {mutableStateOf(false)}
+    var fill by remember {mutableStateOf(false)}
+    var speedMenu by remember {mutableStateOf(false)}
+    var interaction by remember {mutableIntStateOf(0)}
+    var skipped by remember {mutableIntStateOf(0)}
+    val show=audio || visible || !playback.playing || playback.dragging || speedMenu
+    val video=playback.videoSize
+    val detail=when {
+        audio -> "Audio"
+        video.width>0 -> "${video.width} × ${video.height}"
+        else -> "Video"
+    }
+    ViewerSystemBars(!show)
+    LifecycleResumeEffect(playback) {
+        onPauseOrDispose {playback.pause()}
+    }
+    DisposableEffect(view,playback.playing) {
+        val previous=view.keepScreenOn
+        if(playback.playing) view.keepScreenOn=true
+        onDispose {view.keepScreenOn=previous}
+    }
+    LaunchedEffect(show,playback.playing,playback.dragging,speedMenu,interaction) {
+        if(!playback.playing) visible=true
+        if(!audio && playback.playing && visible && !playback.dragging && !speedMenu) {
+            delay(accessibility?.calculateRecommendedTimeoutMillis(3200,containsIcons=true,containsControls=true) ?: 3200)
+            visible=false
+        }
+    }
+    LaunchedEffect(skipped,interaction) {
+        if(skipped!=0) {
+            delay(650)
+            skipped=0
+        }
+    }
+    fun skip(seconds: Int) {
+        if(!playback.seekable) return
+        playback.skip(seconds*1000L)
+        skipped=if(skipped*seconds>0) skipped+seconds else seconds
+        interaction++
+    }
+    val surface=if(rotated && !audio) Modifier.windowInsetsPadding(WindowInsets.safeDrawing).quarterTurns(1) else Modifier
+    Box(Modifier.fillMaxSize().then(surface).clipToBounds()) {
+        if(audio) {
+            AudioTitle(file,playback)
+        } else {
+            val aspect=(video.width*video.pixelWidthHeightRatio/video.height).takeIf {it.isFinite() && it>0}
+                ?.coerceIn(.1f,10f) ?: (16f/9f)
+            VideoSurface(playback,aspect,fill)
+            Box(Modifier.fillMaxSize().pointerInput(playback) {
+                detectTapGestures(onTap={visible=!visible;interaction++},onDoubleTap={at->
+                    when {
+                        at.x<size.width*.4f -> skip(-10)
+                        at.x>size.width*.6f -> skip(10)
+                        else -> playback.toggle()
+                    }
+                })
+            })
+        }
+        MediaOverlay(show) {
+            MediaHeading {ViewerHeader(file,detail,overlay=true,onDetails=playback::pause)}
+            Row(Modifier.align(Alignment.Center)
+                .padding(top=if(audio) 142.dp else 0.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(24.dp)) {
+                SkipButton(false,playback.seekable) {skip(-10)}
+                if(playback.buffering && !playback.dragging) {
+                    Box(Modifier.size(68.dp),contentAlignment=Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(34.dp),color=Color.White)
+                    }
+                } else {
+                    FilledIconButton(onClick={playback.toggle();interaction++},modifier=Modifier.size(68.dp)
+                        .semantics {contentDescription=when {
+                            playback.ended -> "Replay"
+                            playback.playing -> "Pause"
+                            else -> "Play"
+                        }},colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.White)) {
+                        ChromeSymbol(when {
+                            playback.ended -> ChromeIcon.REFRESH
+                            playback.playing -> ChromeIcon.PAUSE
+                            else -> ChromeIcon.PLAY
+                        },Modifier.size(30.dp),Color.Black)
+                    }
+                }
+                SkipButton(true,playback.seekable) {skip(10)}
+            }
+            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                .background(Brush.verticalGradient(listOf(Color.Transparent,Color(0xCF000000),Color(0xEF000000))))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))
+                .padding(start=16.dp,end=16.dp,bottom=10.dp,top=18.dp)) {
+                Timeline(playback)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    ChromeButton(if(playback.muted) ChromeIcon.MUTED else ChromeIcon.VOLUME,
+                        if(playback.muted) "Unmute" else "Mute") {
+                        playback.player.volume=if(playback.muted) 1f else 0f
+                        interaction++
+                    }
+                    Box {
+                        TextButton(onClick={speedMenu=true},modifier=Modifier.semantics {contentDescription="Playback speed"}) {
+                            Text(speedText(playback.speed),color=Color.White)
+                        }
+                        DropdownMenu(expanded=speedMenu,onDismissRequest={speedMenu=false}) {
+                            for(speed in listOf(.5f,.75f,1f,1.25f,1.5f,2f)) {
+                                DropdownMenuItem(text={Text(speedText(speed))},trailingIcon={
+                                    if(speed==playback.speed) ChromeSymbol(ChromeIcon.CHECK)
+                                },onClick={playback.player.setPlaybackSpeed(speed);speedMenu=false})
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if(!audio) {
+                        ChromeButton(if(fill) ChromeIcon.UNZOOM else ChromeIcon.ZOOM,if(fill) "Fit video" else "Fill screen") {
+                            fill=!fill
+                            interaction++
+                        }
+                        ChromeButton(ChromeIcon.ROTATE,if(rotated) "Portrait" else "Landscape") {
+                            rotated=!rotated
+                            interaction++
+                        }
+                    }
+                }
+            }
+        }
+        if(skipped!=0) {
+            Surface(Modifier.align(Alignment.Center).offset(y=(-68).dp),shape=CircleShape,color=Color(0xCF101012)) {
+                Text((if(skipped>0) "+" else "")+"$skipped s",Modifier.padding(horizontal=16.dp,vertical=8.dp),
+                    color=Color.White,style=SettingsType.paneTitle)
+            }
+        }
+    }
+}
+
+private fun speedText(speed: Float)=speed.toString().removeSuffix(".0")+"×"
+
+@Composable private fun Timeline(playback: PreviewPlayback) {
+    var position by remember(playback) {mutableLongStateOf(0L)}
+    LaunchedEffect(playback.playing,playback.dragging,playback.change) {
+        if(!playback.dragging) {
+            do {
+                position=playback.player.currentPosition.coerceIn(0L,playback.duration)
+                if(playback.playing) delay(200)
+            } while(playback.playing)
+        }
+    }
+    DisposableEffect(playback) {onDispose {playback.finishScrub()}}
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+        val style=SettingsType.detail.copy(fontFamily=MonoUi)
+        Text(playbackTime(position),style=style,color=Color.White)
+        Text(if(playback.duration>0) playbackTime(playback.duration) else "–:––",style=style,color=Color.White)
+    }
+    Slider(value=position.toFloat(),valueRange=0f..playback.duration.coerceAtLeast(1L).toFloat(),
+        onValueChange={position=it.toLong();playback.scrub(position)},onValueChangeFinished=playback::finishScrub,
+        enabled=playback.seekable,modifier=Modifier.semantics {contentDescription="Playback position"},
+        colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=Color.White,inactiveTrackColor=Color.White.copy(.3f)))
+}
+
+@Composable private fun SkipButton(forward: Boolean,enabled: Boolean,onClick: ()->Unit) {
+    FilledIconButton(onClick=onClick,enabled=enabled,
+        modifier=Modifier.size(50.dp).semantics {contentDescription=if(forward) "Forward 10 seconds" else "Back 10 seconds"},
+        colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color(0xA6000000),contentColor=Color.White)) {
+        Box(contentAlignment=Alignment.Center) {
+            ChromeSymbol(ChromeIcon.ROTATE,Modifier.size(32.dp).graphicsLayer {scaleX=if(forward) 1f else -1f},LocalContentColor.current)
+            Text("10",style=SettingsType.section,maxLines=1)
+        }
+    }
+}
+
+@Composable private fun BoxScope.AudioTitle(file: ViewerFile,playback: PreviewPlayback) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF273443),Color(0xFF0E1319)))))
+    Column(Modifier.align(Alignment.Center).padding(start=24.dp,end=24.dp,bottom=176.dp),
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Surface(shape=CircleShape,color=Color.White.copy(.09f)) {
+            ChromeSymbol(ChromeIcon.MUSIC,Modifier.padding(32.dp).size(54.dp),Color.White)
+        }
+        Text(playback.title.ifBlank {file.name},style=SettingsType.title,textAlign=TextAlign.Center,
+            maxLines=2,overflow=TextOverflow.Ellipsis)
+        Text(playback.artist.ifBlank {file.target.server.label},color=Color.White.copy(.72f),style=SettingsType.body,
+            maxLines=1,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable private fun VideoSurface(playback: PreviewPlayback,aspect: Float,fill: Boolean) {
+    AndroidView(factory={context->TextureView(context).also(playback.player::setVideoTextureView)},
+        onRelease={playback.player.clearVideoTextureView(it)},
+        modifier=Modifier.fillMaxSize().layout {measurable,constraints->
+            val w=constraints.maxWidth
+            val h=constraints.maxHeight
+            val height=if(fill) max(h.toFloat(),w/aspect) else min(h.toFloat(),w/aspect)
+            val child=measurable.measure(Constraints.fixed((height*aspect).roundToInt(),height.roundToInt()))
+            layout(w,h) {child.place((w-child.width)/2,(h-child.height)/2)}
+        })
+}
