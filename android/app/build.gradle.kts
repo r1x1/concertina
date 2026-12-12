@@ -27,7 +27,7 @@ android {
         applicationId = "io.github.r1x1.concertina"
         minSdk = 28
         targetSdk = 37
-        versionCode = 7
+        versionCode = 8
         versionName = dateVersion
         buildConfigField("String","GIT_REVISION","\"$revision\"")
         buildConfigField("boolean","LOCAL_CHANGES",modified.toString())
