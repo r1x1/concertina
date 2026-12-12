@@ -16,6 +16,22 @@ class FilePreviewDeviceTest {
     private val instrumentation=InstrumentationRegistry.getInstrumentation()
     private val context get()=instrumentation.targetContext
 
+    @Test fun webPagesHaveARealViewportAndNoAccessToDeviceFilesOrRemoteResources() {
+        instrumentation.runOnMainSync {
+            val page=android.webkit.WebView(context)
+            try {
+                page.configurePreviewPage(false,{},{},{})
+                assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT,page.layoutParams.height)
+                assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT,page.layoutParams.width)
+                assertFalse(page.settings.allowContentAccess)
+                assertFalse(page.settings.allowFileAccess)
+                assertFalse(page.settings.domStorageEnabled)
+                assertTrue(page.settings.blockNetworkLoads)
+                assertFalse(page.settings.javaScriptEnabled)
+            } finally {page.destroy()}
+        }
+    }
+
     @Test fun aFileTapPreviewsWithoutASavePickerAndLongPressCanStillSave() {
         instrumentation.runOnMainSync {
             val path="/tmp/diagram.png"

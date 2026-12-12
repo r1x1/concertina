@@ -2,6 +2,7 @@ package io.github.r1x1.concertina
 
 import android.annotation.SuppressLint
 import android.view.View
+import android.view.ViewGroup.LayoutParams
 import android.webkit.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -23,7 +24,9 @@ import kotlinx.coroutines.*
     file: ViewerFile,text: FilePreview.Text,syntax: SourceSyntax,source: ()->Unit,
 ) {
     val html=syntax.mode==TextMode.HTML
-    val dark=MaterialTheme.colorScheme.surface.luminance()<.5f
+    val systemDark=MaterialTheme.colorScheme.surface.luminance()<.5f
+    val svg=syntax.mode==TextMode.SVG
+    var dark by remember(systemDark) {mutableStateOf(systemDark)}
     var scripts by remember {mutableStateOf(false)}
     var confirm by remember {mutableStateOf(false)}
     var find by remember {mutableStateOf(false)}
@@ -63,7 +66,9 @@ import kotlinx.coroutines.*
             ViewerFind(query,{query=it},count,{query="";find=false},matches>0,{web?.findNext(it>0)},"Find on page")
         } else {
             ViewerHeader(file,if(html) "HTML · Offline" else syntax.name) {
-                if(syntax.mode!=TextMode.SVG) ChromeButton(ChromeIcon.SEARCH,"Find on page",ready) {find=true}
+                if(svg) ChromeButton(if(dark) ChromeIcon.SUN else ChromeIcon.MOON,
+                    if(dark) "Light background" else "Dark background") {ready=false;dark=!dark}
+                else ChromeButton(ChromeIcon.SEARCH,"Find on page",ready) {find=true}
                 ChromeButton(ChromeIcon.CODE,"View source",onClick=source)
             }
         }
@@ -141,6 +146,9 @@ import kotlinx.coroutines.*
 internal fun WebView.configurePreviewPage(
     scripts: Boolean,onReady: ()->Unit,onBlocked: ()->Unit,onFailure: ()->Unit,
 ) {
+    // WebView otherwise uses wrap_content with AndroidView. On older WebViews that
+    // makes percentage heights and vh resolve to zero even inside a full-size host.
+    layoutParams=LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT)
     isSaveEnabled=false
     importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     settings.apply {
