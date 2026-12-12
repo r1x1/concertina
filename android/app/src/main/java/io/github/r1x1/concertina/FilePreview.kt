@@ -3,6 +3,8 @@ package io.github.r1x1.concertina
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.core.graphics.createBitmap
@@ -16,18 +18,20 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal sealed interface FilePreview {
-    class Picture(val bitmap: Bitmap,val width: Int,val height: Int): FilePreview
+    class Picture(val drawable: Drawable,val width: Int,val height: Int): FilePreview
     class Text(val rows: List<String>,val truncated: Boolean): FilePreview
     class Pdf(private val renderer: PdfRenderer): FilePreview, AutoCloseable {
         val pages=renderer.pageCount
 
         // PdfRenderer allows a single open page. Closing on the IO dispatcher
         // also waits for an in-flight render when the viewer is dismissed.
-        @Synchronized fun render(index: Int): Bitmap = renderer.openPage(index).use {page->
-            val (width,height)=previewSize(page.width,page.height,3.0)
+        @Synchronized fun render(index: Int,viewport: Int=0): Bitmap = renderer.openPage(index).use {page->
+            val scale=if(viewport>0) viewport*2.0/page.width else 3.0
+            val (width,height)=previewSize(page.width,page.height,scale)
             createBitmap(width,height).apply {
                 eraseColor(Color.WHITE)
                 page.render(this,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                prepareToDraw()
             }
         }
 
@@ -75,14 +79,14 @@ internal fun previewText(input: InputStream,length: Long): FilePreview.Text {
 private fun decodePicture(file: File): FilePreview.Picture {
     var width=0
     var height=0
-    val bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) {decoder,info,_->
+    val drawable=ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) {decoder,info,_->
         width=info.size.width
         height=info.size.height
         val (w,h)=previewSize(width,height)
         if(w!=width || h!=height) decoder.setTargetSize(w,h)
     }
-    bitmap.prepareToDraw()
-    return FilePreview.Picture(bitmap,width,height)
+    (drawable as? BitmapDrawable)?.bitmap?.prepareToDraw()
+    return FilePreview.Picture(drawable,width,height)
 }
 
 /** Called off the main thread. After decoding, even a PDF only needs its

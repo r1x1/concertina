@@ -61,7 +61,7 @@ class FilePreviewDeviceTest {
             val image=downloads.preview
             assertTrue(downloads.notice,image is FilePreview.Picture)
             assertEquals(200,(image as FilePreview.Picture).width)
-            assertEquals(120,image.bitmap.height)
+            assertEquals(120,(image.drawable as android.graphics.drawable.BitmapDrawable).bitmap.height)
             assertFalse(requireNotNull(staging).exists())
             assertNull(downloads.prompt)
             assertNull(downloads.completed)

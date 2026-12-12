@@ -49,13 +49,13 @@ private val LocalSettingsRoute = staticCompositionLocalOf<SettingsRoute?> { null
 @Composable internal fun SettingsDrawer(title: String,closeDescription: String,onClose: ()->Unit,
     onBack: (() -> Unit)?=null,backDescription: String?=null,
     subtitle: String?=null,surfaceColor: Color=Color.Transparent,dismissEnabled: Boolean=true,
-    depth: Int=0,headerActions: @Composable RowScope.()->Unit={},titleMaxLines: Int=Int.MAX_VALUE,content: @Composable ColumnScope.()->Unit) {
+    depth: Int=0,headerActions: @Composable RowScope.()->Unit={},content: @Composable ColumnScope.()->Unit) {
     val navigateBack=onBack ?: onClose
     val route = LocalSettingsRoute.current
     if (route == null) {
         SettingsWindow {
             SettingsDrawer(title, closeDescription, onClose, onBack, backDescription, subtitle,
-                surfaceColor, dismissEnabled, depth, headerActions, titleMaxLines, content)
+                surfaceColor, dismissEnabled, depth, headerActions, content)
         }
         return
     }
@@ -88,7 +88,7 @@ private val LocalSettingsRoute = staticCompositionLocalOf<SettingsRoute?> { null
                             description, enabled = dismissEnabled, onClick = navigateBack)
                         Column(Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center) {
                             Text(title, style = SettingsType.title.copy(fontWeight = FontWeight.Medium),
-                                maxLines=titleMaxLines,overflow=TextOverflow.Ellipsis)
+                                overflow=TextOverflow.Ellipsis)
                             subtitle?.let { Text(it, style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }

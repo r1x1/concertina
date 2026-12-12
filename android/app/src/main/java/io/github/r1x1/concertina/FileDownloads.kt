@@ -145,6 +145,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                         if(destination==null) {
                             showTemporaryPreview(file) {content->
                                 withContext(Dispatchers.Main.immediate) {
+                                    bytesTotal=size
                                     preview=content
                                     // Keep PDF ownership in the transfer coroutine until dismissal.
                                     awaitCancellation()
