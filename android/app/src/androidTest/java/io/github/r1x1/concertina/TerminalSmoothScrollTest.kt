@@ -122,6 +122,42 @@ class TerminalSmoothScrollTest {
         }
     }
 
+    @Test fun codexDragMovesImageBeforeNetworkReplyAndLeavesControlsInPlace() {
+        instrumentation.runOnMainSync {
+            val bitmap=Bitmap.createBitmap(4,4,Bitmap.Config.ARGB_8888).apply {eraseColor(0xff00ff00.toInt())}
+            val image=TerminalImage(7,1,4,4,bitmap)
+            fun content(row: Int)=frame(50).copy(inputFlags=3,scroll=TerminalScroll(20,0,20),
+                images=listOf(TerminalImagePlacement(image,2,0,0,row,0,0,320,80,0,0,4,4)))
+            val view=view().apply {screen=content(5);codexImageScroll=true}
+            val h=TerminalFonts(context).configure(Paint(),10f).cellHeight
+            val sent=mutableListOf<Int>()
+            view.onWheel={lines,_,_,_,_->sent.add(lines)}
+            val before=draw(view)
+            view.scrollByPixels(h/2)
+            val preview=draw(view)
+            val x=view.width/2
+            assertNotEquals(before.getPixel(x,(4.75f*h).toInt()),preview.getPixel(x,(4.75f*h).toInt()))
+            for(y in listOf(.75f,16.75f)) assertEquals(before.getPixel(x,(h*y).toInt()),preview.getPixel(x,(h*y).toInt()))
+            assertTrue(sent.isEmpty())
+            view.scrollByPixels(h/2)
+            view.scrollByPixels(h)
+            view.scrollByPixels(h)
+            assertEquals(listOf(1),sent)
+            view.screen=content(4)
+            assertEquals(listOf(1,2),sent)
+            assertEquals(2*h,view.scrollTranslation,.01f)
+            view.screen=content(2)
+            assertEquals(0f,view.scrollTranslation,.01f)
+            view.scrollByPixels(h)
+            view.scrollByPixels(h)
+            view.mouseTarget={"different"}
+            view.screen=content(3)
+            assertEquals(listOf(1,2,1),sent)
+            assertEquals(0f,view.scrollTranslation,.01f)
+            before.recycle();preview.recycle();bitmap.recycle()
+        }
+    }
+
     @Test fun tappingDuringMovementOnlyStopsItThenLinksUseTheSettledGrid() {
         instrumentation.runOnMainSync {
             val view=view();var opened="";view.onOpenLink={opened=it}

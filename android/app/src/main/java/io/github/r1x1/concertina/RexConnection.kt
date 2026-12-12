@@ -140,6 +140,7 @@ internal class RexConnection(application: Application, private val scope: Corout
                 "columns" to frame.columns,"rows" to frame.rows,"scrollTotal" to frame.scroll.total,
                 "scrollOffset" to frame.scroll.offset,"viewport" to frame.plainText(),"col" to col,"row" to row,"output" to output)
         }
+        view.codexImageScroll=current.programs[block]?.kind==ProgramKind.CODEX
         view.allowHiddenCursorInput=current.programs[block]?.supportsHiddenCursorInput==true
         view.onCursorTap={
             val active=state.value
