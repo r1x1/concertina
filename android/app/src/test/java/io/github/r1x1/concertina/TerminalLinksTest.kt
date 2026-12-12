@@ -6,6 +6,87 @@ import org.junit.Test
 class TerminalLinksTest {
     private fun cells(text: String)=text.mapIndexed {i,c->TerminalCell(i,0,c.toString(),-1,0,0,1)}
     private fun links(text: String)=TerminalLinks.row(cells(text),0,200)
+    private fun transcript(vararg lines: String,columns: Int=62): TerminalScreen {
+        val content=lines.flatMapIndexed {row,text->
+            cells(text.padEnd(columns)).map {it.copy(y=row,attributes=TerminalLinks.ROW_METADATA)}
+        }
+        return TerminalScreen(columns,lines.size,null,null,-1,0,content)
+    }
+    @Test fun unquotedFileNamesIncludeSpacesButStopAtTheExtensionAndLocation() {
+        val path="/tmp/rex-links-5DghkQ/Build Files/Color Bars.webp"
+        val line="• $path — tap to preview"
+        val link=links(line).single()
+        assertEquals(path,TerminalLinks.filePath(link.url))
+        assertEquals(path,line.substring(link.start,link.end))
+        assertTrue(link.contains(line.indexOf(" Bars")))
+        val file="/home/李/Build Output/Screen Shot (2).png"
+        assertEquals(TerminalLinks.FileReference(file,14,20),
+            TerminalLinks.fileReference(links("See $file#L14-L20.").single().url))
+        assertEquals(listOf("/tmp/a.txt",path,"/tmp/b.csv"),links("/tmp/a.txt and $path /tmp/b.csv")
+            .map {TerminalLinks.filePath(it.url)})
+        assertEquals(path,TerminalLinks.filePath(TerminalLinks.Index().update(wrapped(path,17)).flatten().first().url))
+    }
+    @Test fun codexIndentedWrapLinksOnlyTheVisiblePathOnBothRowsAndInvalidatesBothHalves() {
+        val prefix="/tmp/rex-links-5DghkQ/artifacts/android/preview/long-path/"
+        val suffix="scroll-and-tap/portrait.jpg"
+        val frame=transcript("• $prefix","  $suffix","Other text")
+        val index=TerminalLinks.Index()
+        val found=index.update(frame)
+        assertEquals(listOf(2 to 2+prefix.length,2 to 2+suffix.length),found.flatten().map {it.start to it.end})
+        for(link in found.flatten()) assertEquals(prefix+suffix,TerminalLinks.filePath(link.url))
+        assertFalse(found[1].single().contains(1))
+        val changed=transcript("• $prefix","  scroll-and-tap/other.jpg","Other text")
+        val updated=changed.copy(lines=listOf(frame.lines[0],changed.lines[1],frame.lines[2]))
+        assertEquals(prefix+"scroll-and-tap/other.jpg",TerminalLinks.filePath(index.update(updated)[0].single().url))
+        val blank=transcript("• $prefix","","Other text")
+        assertTrue(index.update(blank).flatten().isEmpty())
+        assertEquals(found,index.update(frame))
+        assertTrue(index.update(transcript("","  $suffix")).flatten().isEmpty())
+    }
+    @Test fun aRepeatedCodexDestinationPreservesTheLineNumberOnTheLabelAndContinuation() {
+        val root="/tmp/rex-links-5DghkQ/"
+        val path=root+"full.log"
+        val first="• $path ($root"
+        val last="  full.log:105001):105001 — 150,001 lines"
+        val rows=TerminalLinks.Index().update(transcript(first,last))
+        assertEquals(2,rows[0].size)
+        assertTrue(rows[1].any {it.contains(3)})
+        assertFalse(rows[0].any {it.contains(first.indexOf('('))})
+        for(link in rows.flatten()) assertEquals(TerminalLinks.FileReference(path,105001),TerminalLinks.fileReference(link.url))
+        assertEquals(listOf("/tmp/a.kt","/tmp/b.kt"),links("/tmp/a.kt (/tmp/b.kt:9)").map {TerminalLinks.filePath(it.url)})
+    }
+    @Test fun unrelatedRowsGapsAndHiddenTextDoNotGetJoinedIntoFileLinks() {
+        val prefix="/tmp/rex-links-5DghkQ/artifacts/android/preview/long-path/"
+        val index=TerminalLinks.Index()
+        for(line in listOf("  Read the output.","  • /tmp/new.jpg","  /tmp/new.jpg","unrelated.jpg","  See also example.org")) {
+            assertTrue(line,index.update(transcript("• $prefix",line))[0].isEmpty())
+        }
+        assertTrue(index.update(transcript("• /tmp/","  unrelated.jpg")).flatten().isEmpty())
+        assertTrue(links("run /tmp/build then see https://example.com").none {TerminalLinks.filePath(it.url)!=null})
+        assertEquals("https://www.example.com",links("/tmp/out see www.example.com").single().url)
+        assertTrue(links("/tmp/out -o file.png").isEmpty())
+        assertTrue(links("/tmp/build/ see results.txt").isEmpty())
+        val text=cells("/tmp/prefix image.png")
+        assertTrue(TerminalLinks.row(text.map {if(it.x==11) it.copy(attributes=16) else it},0,50).isEmpty())
+        assertTrue(TerminalLinks.row(text.filter {it.x!=11},0,50).isEmpty())
+    }
+    @Test fun aFileEarlierOnTheRowDoesNotLetAHardBreakExtendAWebAddress() {
+        val url="https://example.org/images/large/outputs/"
+        val frame=transcript("/tmp/a.txt $url","  next/file.png")
+        val rows=TerminalLinks.Index().update(frame)
+        assertEquals(listOf("file:///tmp/a.txt",url),rows.flatten().map {it.url})
+    }
+    @Test fun coloredWrappedFileNamesCanContainSpacesAndStopAtAnUnstyledCaption() {
+        val prefix="/tmp/rex-links-5DghkQ/artifacts/android/preview/long-path/"
+        val frame=transcript("• $prefix","  Color Bars.webp — shows colors")
+        val colored=frame.lines.map {row->row.map {cell->
+            if(cell.x>=2 && (cell.y==0 || cell.x<17)) cell.copy(foreground=123) else cell
+        }}
+        val rows=TerminalLinks.Index().update(frame.copy(lines=colored,cells=colored.flatten()))
+        assertEquals(2,rows.flatten().size)
+        assertEquals(prefix+"Color Bars.webp",TerminalLinks.filePath(rows[1].single().url))
+        assertEquals(17,rows[1].single().end)
+    }
     @Test fun webLinksKeepPathsQueriesFragmentsAndLocalAddresses() {
         val urls=listOf("https://github.com/a/b?q=x&y=2#readme","http://localhost:8080/path","http://100.64.0.1:3000/","http://[::1]:8080/","https://example.com/λ")
         assertEquals(urls,links(urls.joinToString(" ")).map {it.url})

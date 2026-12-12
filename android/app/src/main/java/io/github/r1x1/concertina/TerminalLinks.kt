@@ -6,7 +6,7 @@ internal data class TerminalLink(val row: Int,val start: Int,val end: Int,val ur
     fun contains(column: Int)=column>=start && column<end
 }
 
-/** Links retain physical cell hit ranges while genuine soft wraps share one URL. */
+/** Each visible piece of a wrapped link keeps its own physical hit range. */
 internal object TerminalLinks {
     const val WRAP=1 shl 27
     const val CONTINUATION=1 shl 28
@@ -17,9 +17,37 @@ internal object TerminalLinks {
         return current and (ROW_METADATA or WRAP)==(ROW_METADATA or WRAP) &&
             next and (ROW_METADATA or CONTINUATION)==(ROW_METADATA or CONTINUATION)
     }
-    private val candidate=Regex("""(?i)(["'`])(/[^\p{Cc}"'`]+?\.[\p{L}\p{N}]+)\1|(?<![\p{L}\p{N}_@/])(?:https?://|www\.|file://)[^\s\p{Cc}<>"`“”]+|(?<![\p{L}\p{N}_@/:~])/(?:[\p{L}\p{N}_.@+~-]+/)*[\p{L}\p{N}_.@+~-]+\.[\p{L}\p{N}]+(?::[0-9]+(?::[0-9]+)?|#L[0-9]+(?:-L?[0-9]+)?)?(?![\p{L}\p{N}_@+~/%-])""")
+    private const val SOURCE_LOCATION="""(?::[0-9]+(?::[0-9]+)?|#L[0-9]+(?:-L?[0-9]+)?)"""
+    private val candidate=Regex("""(?i)(["'`])(/[^\p{Cc}"'`]+?\.[\p{L}\p{N}]+$SOURCE_LOCATION?)\1|(?<![\p{L}\p{N}_@/])(?:https?://|www\.|file://)[^\s\p{Cc}<>"`“”]+|(?<![\p{L}\p{N}_@/:~])/(?=[\p{L}\p{N}_.@+~-])""")
+    private val fileEnding=Regex("""\.[\p{L}\p{N}]+$SOURCE_LOCATION?(?![\p{L}\p{N}_@+~/%-]|\.[\p{L}\p{N}_.])""")
     private val location=Regex("""(?::([0-9]+)(?::[0-9]+)?|#L([0-9]+)(?:-L?([0-9]+))?)$""")
     private val temporaryName=Regex("""^/(?:var/)?tmp/[^/]+\.[a-zA-Z0-9]{6,16}$""")
+
+    // Codex prints bare file names, including spaces. Stop at the first complete
+    // file suffix, before a caption, the next absolute path or a shell argument.
+    private fun barePath(text: CharSequence,start: Int): String? {
+        var component=start+1
+        var parentheses=0
+        for(i in component until minOf(text.length,start+4096)) {
+            val char=text[i]
+            when {
+                char=='.' && i>component && parentheses==0 -> {
+                    val ending=fileEnding.matchAt(text,i)
+                    if(ending!=null) return text.substring(start,ending.range.last+1)
+                }
+                char=='/' -> {
+                    if(i==component || text[i-1]==' ') break
+                    component=i+1
+                }
+                char==' ' -> if(i==component || text[i-1]==' ' || text.getOrNull(i+1)=='/' ||
+                    text.getOrNull(i+1)=='-' || text.startsWith("www.",i+1,ignoreCase=true)) break
+                char=='(' -> parentheses++
+                char==')' && parentheses>0 -> parentheses--
+                !char.isLetterOrDigit() && char !in "_.@+~-" && char.category!=CharCategory.NON_SPACING_MARK -> break
+            }
+        }
+        return null
+    }
     fun webUrl(value: String): String? {
         val normalized=if(value.startsWith("www.",true)) "https://$value" else value
         val uri=runCatching {URI(normalized)}.getOrNull() ?: return null
@@ -111,22 +139,35 @@ internal object TerminalLinks {
         val text=StringBuilder();val positions=ArrayList<Position>()
         source.forEachIndexed {offset,cells->
             val row=firstRow+offset
-            var column=0
+            // A terminal wrap keeps every character. For application-inserted
+            // breaks only, remove right padding and the continuation indent.
+            val indented=offset>0 && (source[offset-1].firstOrNull()?.attributes ?: 0) and WRAP==0
+            if(indented) {
+                while(text.lastOrNull()==' ') {
+                    text.setLength(text.length-1)
+                    positions.removeAt(positions.lastIndex)
+                }
+            }
+            var column=if(indented) cells.first {it.width>0 && it.text.isNotBlank()}.x else 0
             fun append(value: String,start: Int,end: Int) {
                 text.append(value);repeat(value.length) {positions.add(Position(row,start,end))}
             }
             for(cell in cells) {
                 if(cell.width<=0 || cell.x<column || cell.x>=columns) continue
-                while(column<cell.x) {append(" ",column,column+1);column++}
-                append(if(cell.attributes and 16!=0 || cell.hyperlink!=null) " " else cell.text.ifEmpty {" "},cell.x,(cell.x+cell.width).coerceAtMost(columns))
+                // A missing cell, concealed text or OSC 8 label is a boundary, never a filename space.
+                if(column<cell.x) append("\u0000",column,cell.x)
+                append(if(cell.attributes and 16!=0 || cell.hyperlink!=null) "\u0000" else cell.text.ifEmpty {" "},cell.x,(cell.x+cell.width).coerceAtMost(columns))
                 column=cell.x+cell.width
             }
         }
         val inferred=ArrayList<TerminalLink>()
+        var previousStart=0
+        var previousEnd=-1
         for(match in candidate.findAll(text)) {
             val quoted=match.groups[2]
             val start=quoted?.range?.first ?: match.range.first
-            var value=quoted?.value ?: match.value
+            if(start<previousEnd) continue
+            var value=if(match.value=="/") barePath(text,start) ?: continue else quoted?.value ?: match.value
             while(value.isNotEmpty()) {
                 val last=value.last();val pair=when(last) {')'->'(';']'->'[';'}'->'{';else->null}
                 if(last in ".,;!:'’" || (pair!=null && value.count {it==last}>value.count {it==pair})) value=value.dropLast(1) else break
@@ -138,11 +179,20 @@ internal object TerminalLinks {
             val first=positions[start];val last=positions[start+value.length-1]
             if(partialStart && first.row==firstRow && first.start==0) continue
             if(partialEnd && last.row==firstRow+source.lastIndex && last.end>=columns) continue
-            for(index in start until start+value.length) {
-                val at=positions[index];val previous=inferred.lastOrNull()
-                if(previous!=null && previous.row==at.row && previous.url==url && at.start<=previous.end)
-                    inferred[inferred.lastIndex]=previous.copy(end=maxOf(previous.end,at.end))
-                else inferred.add(TerminalLink(at.row,at.start,at.end,url))
+            // Codex can render "/path/file (/path/file:42)". Give the label
+            // the same location only when both inferred paths agree exactly.
+            if(previousEnd>=0 && start==previousEnd+2 && text[previousEnd]==' ' && text[start-1]=='(' &&
+                text.getOrNull(start+value.length)==')' && url.startsWith("file:") && "#L" in url &&
+                inferred.last().url==url.substringBefore('#')) {
+                for(i in previousStart until inferred.size) inferred[i]=inferred[i].copy(url=url)
+            }
+            previousStart=inferred.size
+            previousEnd=start+value.length
+            var index=start
+            while(index<previousEnd) {
+                val at=positions[index++]
+                while(index<previousEnd && positions[index].row==at.row) index++
+                inferred.add(TerminalLink(at.row,at.start,positions[index-1].end,url))
             }
         }
         return (explicit+inferred).sortedWith(compareBy({it.row},{it.start}))
@@ -154,6 +204,7 @@ internal object TerminalLinks {
     class Index {
         private var frame: TerminalScreen?=null
         private var rows=emptyList<List<TerminalLink>>()
+        private var groupEnds=IntArray(0)
 
         private fun sameLinkCells(old: List<TerminalCell>,next: List<TerminalCell>): Boolean {
             if(old===next) return true
@@ -173,6 +224,47 @@ internal object TerminalLinks {
                 screen.lines.getOrNull(end+1)?.firstOrNull {it.width>0 && it.x==0}?.text?.any {!it.isWhitespace()}==true)
         }
 
+        /** Codex also lays out paths itself, without a terminal wrap flag.
+         * Join a path split near the margin only to an indented path fragment.
+         * These boundaries apply to link detection only, never to text selection.
+         */
+        private fun fileContinues(screen: TerminalScreen,start: Int,row: Int): Boolean {
+            val next=screen.lines.getOrNull(row+1) ?: return false
+            val cells=screen.lines[row]
+            // Almost every row starts at column zero. Reject it before scanning
+            // any trailing blank cells in the previous row.
+            val first=next.firstOrNull {it.width>0 && it.text.isNotBlank()} ?: return false
+            if(first.x !in 1..12 || first.hyperlink!=null || first.attributes and (CONTINUATION or 16)!=0) return false
+            val head=first.text.first()
+            if(!head.isLetterOrDigit() && head !in "_.") return false
+            val last=cells.lastOrNull {it.width>0 && it.text.isNotBlank()} ?: return false
+            if(last.text!="/" && last.text!="-" && last.text!="_") return false
+            if(last.x+last.width<screen.columns*2/3 || first.foreground!=last.foreground ||
+                last.attributes and (WRAP or 16)!=0 || last.hyperlink!=null) return false
+            // Look for the path that actually reaches the margin. An unrelated
+            // file earlier on this line must not extend a URL across a hard break.
+            var absolute=start<row
+            for(i in cells.indices.reversed()) {
+                val cell=cells[i]
+                if(cell.x>=last.x || cell.width<=0) continue
+                if(cell.hyperlink!=null || cell.attributes and 16!=0 || cell.text==":") return false
+                if(cell.text=="/" && (i==0 || cells[i-1].text.isBlank() || cells[i-1].text in "(['\"`=")) {
+                    absolute=true
+                    break
+                }
+                if(cell.text.isBlank() && first.foreground==screen.foreground) return false
+            }
+            if(!absolute) return false
+            for(cell in next) {
+                if(cell.x<first.x || cell.width<=0) continue
+                if(cell.hyperlink!=null || cell.attributes and 16!=0 || cell.foreground!=first.foreground) return false
+                // Only cross word breaks when Codex styles the whole path as a unit.
+                if(cell.text.isBlank() && first.foreground==screen.foreground) return false
+                if(cell.text=="." || cell.text=="/") return true
+            }
+            return false
+        }
+
         fun update(next: TerminalScreen): List<List<TerminalLink>> {
             val previous=frame
             if(previous===next) return rows
@@ -182,14 +274,16 @@ internal object TerminalLinks {
                 return rows
             }
             val result=MutableList<List<TerminalLink>>(next.rows) {emptyList()}
+            val ends=IntArray(next.rows)
             var start=0
             while(start<next.rows) {
                 var end=start
-                while(wrapsIntoNextRow(next,end)) end++
+                while(wrapsIntoNextRow(next,end) || fileContinues(next,start,end)) end++
+                ends[start]=end+1
                 val clippedEnd=partialEnd(next,end)
                 // The adjacent rows matter when a previously wrapped or clipped link becomes complete.
                 if(previous!=null && previous.columns==next.columns && end<previous.rows &&
-                    !wrapsIntoNextRow(previous,start-1) && !wrapsIntoNextRow(previous,end) &&
+                    groupEnds[start]==end+1 &&
                     clippedEnd==partialEnd(previous,end) &&
                     (start..end).all {sameLinkCells(previous.lines[it],next.lines[it])}) {
                     for(row in start..end) result[row]=rows[row]
@@ -201,7 +295,7 @@ internal object TerminalLinks {
                 }
                 start=end+1
             }
-            frame=next;rows=result;return rows
+            frame=next;rows=result;groupEnds=ends;return rows
         }
     }
 }

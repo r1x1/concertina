@@ -104,4 +104,35 @@ class TerminalLinksInteractionTest {
         }
     }
 
+    @Test fun codexFilePathsOpenFromSpacesAndEitherSideOfAnIndentedWrap() {
+        instrumentation.runOnMainSync {
+            val spaced="/tmp/rex-links-5DghkQ/Build Files/Color Bars.webp"
+            val prefix="/tmp/rex-links-5DghkQ/artifacts/android/preview/long-path/"
+            val tail="scroll-and-tap/portrait.jpg"
+            val lines=listOf("• $spaced","• $prefix","  $tail")
+            val cells=lines.flatMapIndexed {row,text->text.padEnd(62).mapIndexed {col,char->
+                TerminalCell(col,row,char.toString(),-1,0,TerminalLinks.ROW_METADATA,1)
+            }}
+            val opened=mutableListOf<String?>()
+            val metrics=TerminalFonts(instrumentation.targetContext).configure(android.graphics.Paint(),10f)
+            val view=TerminalView(instrumentation.targetContext).apply {
+                setTerminalPaddingDp(0,0,0)
+                screen=TerminalScreen(62,lines.size,null,null,-1,0,cells)
+                onOpenLink={opened+=TerminalLinks.filePath(it)}
+                layout(0,0,kotlin.math.ceil(62*metrics.cellWidth).toInt(),kotlin.math.ceil(lines.size*metrics.cellHeight).toInt())
+            }
+            fun tap(row: Int,column: Int) {
+                val x=(column+.5f)*metrics.cellWidth
+                val y=(row+.5f)*metrics.cellHeight
+                event(view,MotionEvent.ACTION_DOWN,x,y,0)
+                event(view,MotionEvent.ACTION_UP,x,y,50)
+            }
+            tap(0,lines[0].indexOf(" Bars"))
+            tap(1,4)
+            tap(2,7)
+            tap(2,1)
+            assertEquals(listOf(spaced,prefix+tail,prefix+tail),opened)
+        }
+    }
+
 }
