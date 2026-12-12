@@ -16,7 +16,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal sealed interface FilePreview {
-    class Picture(val drawable: Drawable,val width: Int,val height: Int): FilePreview
+    class Picture(val drawable: Drawable,val width: Int,val height: Int,val detail: PictureDetail?=null): FilePreview,AutoCloseable {
+        override fun close() {detail?.close()}
+    }
     class Media(private val fd: ParcelFileDescriptor,val audio: Boolean): FilePreview,AutoCloseable {
         // The player can outlive the transfer briefly during dialog teardown.
         @Synchronized fun open(): ParcelFileDescriptor=fd.dup()
@@ -65,8 +67,10 @@ private fun decodePicture(file: File): FilePreview.Picture {
         val (w,h)=previewSize(width,height)
         if(w!=width || h!=height) decoder.setTargetSize(w,h)
     }
-    (drawable as? BitmapDrawable)?.bitmap?.prepareToDraw()
-    return FilePreview.Picture(drawable,width,height)
+    val bitmap=(drawable as? BitmapDrawable)?.bitmap
+    bitmap?.prepareToDraw()
+    val detail=if(bitmap!=null && bitmap.width<width) PictureDetail.open(file) else null
+    return FilePreview.Picture(drawable,width,height,detail)
 }
 
 internal enum class PreviewKind { PICTURE, PDF, VIDEO, AUDIO, ZIP, TEXT }

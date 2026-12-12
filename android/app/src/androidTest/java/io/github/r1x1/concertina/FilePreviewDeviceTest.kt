@@ -95,6 +95,24 @@ class FilePreviewDeviceTest {
         }
     }
 
+    @Test fun zoomReadsOriginalPixelsAfterUnlinkingATallScreenshot()=runBlocking {
+        TemporaryDownloads.stage(context.cacheDir) {file->
+            val bitmap=Bitmap.createBitmap(120,5000,Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.BLUE)
+            bitmap.setPixel(60,4000,Color.RED)
+            file.outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+            bitmap.recycle()
+            showTemporaryPreview(file,"long.png") {preview->
+                val picture=preview as FilePreview.Picture
+                assertFalse(file.exists())
+                val detail=requireNotNull(picture.detail)
+                val pixels=requireNotNull(detail.read(DetailRegion(0,3990,120,4010,1)))
+                assertEquals(Color.BLUE,pixels.getPixel(59,10))
+                assertEquals(Color.RED,pixels.getPixel(60,10))
+            }
+        }
+    }
+
     @Test fun playerSeeksAndReleasesAnUnlinkedWavFile() {
         // Audio focus requires a foreground activity on Android 15 and later.
         ActivityScenario.launch(ComponentActivity::class.java).use {runBlocking {playTemporaryAudio()}}

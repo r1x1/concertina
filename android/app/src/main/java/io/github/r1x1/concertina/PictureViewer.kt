@@ -63,7 +63,8 @@ import kotlin.math.roundToInt
             val layer=Modifier.fillMaxSize().zoomLayer(zoom).quarterTurns(turns)
             val drawable=picture.drawable
             if(drawable is BitmapDrawable) {
-                Image(remember(drawable) {drawable.bitmap.asImageBitmap()},file.name,layer)
+                Image(remember(drawable) {drawable.bitmap.asImageBitmap()},file.name,
+                    layer.then(pictureDetailLayer(picture,drawable.bitmap,zoom,turns)))
             } else {
                 AndroidView(factory={context->
                     ImageView(context).apply {
