@@ -1,0 +1,192 @@
+package io.github.r1x1.concertina
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
+
+@Composable internal fun TextDocument(file: ViewerFile,text: FilePreview.Text) {
+    val syntax=remember(file) {sourceSyntax(file.name)}
+    SourceReader(file,text,syntax)
+}
+
+@Composable internal fun SourceReader(file: ViewerFile,text: FilePreview.Text,syntax: SourceSyntax,preview: (()->Unit)?=null) {
+    val prose=syntax.mode==TextMode.PROSE && file.target.line==null
+    val index=text.index
+    val initial=file.target.line?.let(index::rowForLine)
+    val list=rememberLazyListState(initialFirstVisibleItemIndex=((initial ?: 0)-3).coerceAtLeast(0))
+    val horizontal=rememberScrollState()
+    val scope=rememberCoroutineScope()
+    val context=LocalContext.current
+    var focusLine by remember(text) {mutableIntStateOf(if(initial==null) 0 else index.line(initial))}
+    var jump by remember {mutableStateOf(false)}
+    var wrap by remember {mutableStateOf(syntax.mode!=TextMode.LOG)}
+    var numbers by remember {mutableStateOf(!prose)}
+    var fontSize by remember {mutableIntStateOf(if(prose) 17 else 14)}
+    var searching by remember {mutableStateOf(false)}
+    var query by remember {mutableStateOf("")}
+    var matches by remember(text) {mutableStateOf(TextMatches.Empty)}
+    var match by remember {mutableIntStateOf(0)}
+    val hit=matches.offsets.getOrNull(match)
+    fun closeSearch() {searching=false;query=""}
+    fun goTo(line: Int) {
+        val row=index.rowForLine(line) ?: return
+        focusLine=line
+        scope.launch {
+            horizontal.scrollTo(0)
+            list.scrollToItem(row,-list.layoutInfo.viewportSize.height/4)
+        }
+    }
+    LaunchedEffect(text,query) {
+        matches=TextMatches.Empty
+        match=0
+        if(query.isNotEmpty()) {
+            delay(110)
+            matches=withContext(Dispatchers.Default) {TextMatches.find(text.source,query)}
+        }
+    }
+    val size=if(text.truncated) "Partial preview" else text.encoding
+    val detail=if(file.target.line!=null && initial==null) "Line ${file.target.line} outside preview"
+        else "${syntax.name} · $size"
+    val type=if(prose) SettingsType.body.copy(fontSize=fontSize.sp,lineHeight=(fontSize*1.55f).sp)
+        else SettingsType.paneDetail.copy(fontSize=fontSize.sp,lineHeight=(fontSize*1.55f).sp,
+            fontFamily=MonoUi,textDirection=TextDirection.Ltr)
+    val style=type.copy(lineHeightStyle=LineHeightStyle(LineHeightStyle.Alignment.Center,LineHeightStyle.Trim.None))
+    Column(Modifier.fillMaxSize()) {
+        if(searching) {
+            val count=when {
+                query.isEmpty() -> ""
+                query!=matches.query -> "…"
+                matches.size==0 -> "No results"
+                else -> "${match+1} / ${matches.size}"+if(matches.more) "+" else ""
+            }
+            ViewerFind(query,{query=it},count,::closeSearch,canMove=matches.size>0,
+                step={match=matches.next(match,it)})
+        } else {
+            ViewerHeader(file,detail) {
+                if(preview!=null) ChromeButton(ChromeIcon.READ,"Show preview",onClick=preview)
+                if(text.source.isNotEmpty()) ChromeButton(ChromeIcon.SEARCH,"Find in file") {searching=true}
+            }
+        }
+        if(text.source.isEmpty()) {
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    ChromeSymbol(ChromeIcon.FILE,Modifier.size(34.dp),MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Empty file",style=SettingsType.paneTitle)
+                }
+            }
+            return@Column
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            SourceRows(text,syntax.mode,list,horizontal,style,wrap,numbers,focusLine,matches,hit)
+        }
+        if(!searching) {
+            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
+            Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                val line by remember(list,index) {derivedStateOf {
+                    val first=index.line(list.firstVisibleItemIndex.coerceAtMost(index.visibleRows-1))
+                    if(focusLine>0 && list.layoutInfo.visibleItemsInfo.any {
+                            it.index<index.visibleRows && index.line(it.index)==focusLine
+                        }) focusLine else first
+                }}
+                TextButton(onClick={jump=true},modifier=Modifier.weight(1f).semantics {contentDescription="Go to line"},
+                    contentPadding=PaddingValues(horizontal=4.dp)) {
+                    Text("Line $line / ${index.lineCount}",maxLines=1,overflow=TextOverflow.Ellipsis,style=SettingsType.section)
+                }
+                if(syntax.mode==TextMode.LOG) {
+                    ChromeButton(ChromeIcon.CHEVRONS_DOWN,"End of log") {goTo(index.lineCount)}
+                }
+                if(!text.truncated && text.source.length<=150_000) {
+                    ChromeButton(ChromeIcon.COPY,"Copy text") {context.copyPreviewText("Text",text.source)}
+                }
+                ChromeButton(ChromeIcon.WRAP,if(wrap) "Turn off line wrapping" else "Wrap long lines",
+                    modifier=Modifier.background(if(wrap) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                        RoundedCornerShape(12.dp))) {wrap=!wrap}
+                TextOptions(fontSize,{fontSize=it},numbers,{numbers=!numbers},{goTo(1)},{goTo(index.lineCount)})
+            }
+        }
+    }
+    if(jump) NumberPrompt("Go to line","Line",index.lineCount,{jump=false},::goTo)
+}
+
+@Composable private fun TextOptions(
+    size: Int,resize: (Int)->Unit,numbers: Boolean,toggleNumbers: ()->Unit,top: ()->Unit,bottom: ()->Unit,
+) {
+    var expanded by remember {mutableStateOf(false)}
+    Box {
+        TextButton(onClick={expanded=true},modifier=Modifier.width(52.dp).semantics {contentDescription="Reading options"},
+            contentPadding=PaddingValues(0.dp)) {Text("Aa",style=SettingsType.paneTitle)}
+        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
+            Row(Modifier.padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                ChromeButton(ChromeIcon.MINUS,"Smaller text",size>12) {resize(size-1)}
+                Text("Text size · $size",style=SettingsType.paneDetail,modifier=Modifier.widthIn(min=100.dp),textAlign=TextAlign.Center)
+                ChromeButton(ChromeIcon.ADD,"Larger text",size<26) {resize(size+1)}
+            }
+            DropdownMenuItem(text={Text("Line numbers")},trailingIcon={Checkbox(numbers,onCheckedChange=null)},
+                onClick=toggleNumbers)
+            HorizontalDivider()
+            DropdownMenuItem(text={Text("Go to start")},onClick={expanded=false;top()})
+            DropdownMenuItem(text={Text("Go to end")},onClick={expanded=false;bottom()})
+        }
+    }
+}
+
+@Composable internal fun ViewerFind(
+    query: String,change: (String)->Unit,count: String,close: ()->Unit,canMove: Boolean=false,
+    step: ((Int)->Unit)?=null,placeholder: String="Find in file",
+) {
+    val focus=remember {FocusRequester()}
+    val keyboard=LocalSoftwareKeyboardController.current
+    val colors=MaterialTheme.colorScheme
+    BackHandler(onBack=close)
+    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=6.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        ChromeButton(ChromeIcon.LEFT,"Close search",onClick=close)
+        BasicTextField(query,{change(it.take(256))},Modifier.weight(1f).focusRequester(focus)
+            .semantics {contentDescription=placeholder},singleLine=true,
+            textStyle=SettingsType.body.copy(color=colors.onSurface),cursorBrush=SolidColor(colors.primary),
+            keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
+            keyboardActions=KeyboardActions(onSearch={keyboard?.hide()}),decorationBox={field->
+                Box(Modifier.fillMaxWidth().heightIn(min=46.dp).clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerHigh).padding(horizontal=12.dp),
+                    contentAlignment=Alignment.CenterStart) {
+                    if(query.isEmpty()) Text(placeholder,style=SettingsType.row,color=colors.onSurfaceVariant,
+                        maxLines=1,overflow=TextOverflow.Ellipsis)
+                    field()
+                }
+            })
+        Text(count,Modifier.padding(horizontal=6.dp).widthIn(max=104.dp),style=SettingsType.section,
+            maxLines=1,overflow=TextOverflow.Ellipsis)
+        if(step!=null) {
+            ChromeButton(ChromeIcon.UP,"Previous result",canMove) {step(-1)}
+            ChromeButton(ChromeIcon.DOWN,"Next result",canMove) {step(1)}
+        }
+    }
+    HorizontalDivider(color=colors.outlineVariant.copy(alpha=.55f))
+    LaunchedEffect(Unit) {focus.requestFocus()}
+}

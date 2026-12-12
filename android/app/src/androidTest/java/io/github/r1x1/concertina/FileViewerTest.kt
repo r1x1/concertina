@@ -47,4 +47,24 @@ class FileViewerTest {
         }
         ui.runOnIdle {assertTrue(closed)}
     }
+
+    @Test fun linkedLineSearchWrapAndJumpUseOriginalLineNumbers() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/Viewer.kt",line=42)
+        val text=indexedText((1..100).joinToString("\n") {
+            if(it==1) "x".repeat(5000) else if(it==42 || it==99) "val target = $it" else "// Line $it"
+        })
+        ui.setContent {MaterialTheme {FileViewer(target,text,1f,7000L,7000L,{})}}
+        ui.onNodeWithText("val target = 42").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Find in file").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("target")
+        ui.waitUntil(10_000) {ui.onAllNodesWithText("1 / 2").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithContentDescription("Next result").performClick()
+        ui.onNodeWithText("val target = 99").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Close search").performClick()
+        ui.onNodeWithContentDescription("Turn off line wrapping").performClick()
+        ui.onNodeWithContentDescription("Go to line").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("8")
+        ui.onNodeWithText("Go").performClick()
+        ui.onNodeWithText("// Line 8").assertIsDisplayed()
+    }
 }

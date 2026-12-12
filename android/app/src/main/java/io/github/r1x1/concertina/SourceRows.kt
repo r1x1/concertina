@@ -1,0 +1,116 @@
+package io.github.r1x1.concertina
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import kotlin.math.roundToInt
+
+@Composable internal fun SourceRows(
+    text: FilePreview.Text,mode: TextMode,list: LazyListState,horizontal: ScrollState,style: TextStyle,
+    wrap: Boolean,numbers: Boolean,focusLine: Int,matches: TextMatches,hit: Int?,
+) {
+    val colors=MaterialTheme.colorScheme
+    val density=LocalDensity.current
+    val index=text.index
+    val ink=remember(colors) {SourceColors(colors)}
+    val measurer=rememberTextMeasurer()
+    val cell=remember(style,measurer) {measurer.measure("0000000000",style).size.width/10f}
+    val margin=if(numbers) 12.dp else 20.dp
+    val gutter=if(numbers) with(density) {(index.lineCount.toString().length*cell).toDp()+22.dp} else 0.dp
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewport=constraints.maxWidth
+        val contentWidth=if(wrap) maxWidth else with(density) {
+            maxOf(maxWidth,gutter+margin*2+(index.widest*cell).coerceAtMost(120_000f).toDp())
+        }
+        val rowWidth=with(density) {(maxWidth-gutter-margin*2).roundToPx().coerceAtLeast(1)}
+        LaunchedEffect(hit,matches,wrap,style,rowWidth) {
+            if(hit==null) return@LaunchedEffect
+            val row=index.rowAt(hit)
+            val layout=measurer.measure(text.rows[row],style,softWrap=wrap,
+                constraints=if(wrap) Constraints(maxWidth=rowWidth) else Constraints())
+            val bounds=layout.getBoundingBox(hit-index.offset(row))
+            list.scrollToItem(row,bounds.top.roundToInt()-list.layoutInfo.viewportSize.height/4)
+            if(!wrap) horizontal.scrollTo((bounds.left-viewport*.22f).roundToInt().coerceAtLeast(0))
+        }
+        val scroll=if(wrap) Modifier else Modifier.horizontalScroll(horizontal)
+        SelectionContainer {
+            Box(scroll) {
+                LazyColumn(Modifier.width(contentWidth).fillMaxHeight(),state=list,contentPadding=PaddingValues(vertical=16.dp)) {
+                    items(index.visibleRows) {row->
+                        val line=index.line(row)
+                        val start=index.offset(row)
+                        val value=remember(text,row) {text.rows[row]}
+                        val active=hit?.takeIf {it<start+value.length && it+matches.query.length>start}
+                        val selected=if(hit==null) line==focusLine else active!=null
+                        val background=if(selected) colors.secondaryContainer.copy(alpha=.58f) else Color.Transparent
+                        val styled=remember(value,start,mode,ink,matches,active) {
+                            ink.annotate(value,start,mode,matches,active)
+                        }
+                        Box(Modifier.fillMaxWidth().background(background)) {
+                            Text(styled,Modifier.padding(start=gutter+margin,end=margin),style=style,softWrap=wrap)
+                            if(numbers) DisableSelection {
+                                // The content scrolls in one piece. Counter-scroll the opaque gutter in placement.
+                                Row(Modifier.matchParentSize().offset {IntOffset(if(wrap) 0 else horizontal.value,0)}) {
+                                    Box(Modifier.width(gutter).fillMaxHeight().background(
+                                        if(selected) colors.secondaryContainer else colors.surfaceContainerLow)) {
+                                        if(index.first(row)) Text(line.toString(),
+                                            Modifier.fillMaxWidth().padding(end=10.dp),
+                                            style=style.copy(fontFamily=MonoUi,fontSize=style.fontSize*.86f),
+                                            textAlign=TextAlign.End,maxLines=1,
+                                            color=if(selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if(text.truncated) item {
+                        Text("End of partial preview",Modifier.padding(16.dp),style=SettingsType.detail,color=colors.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class SourceColors(private val colors: ColorScheme) {
+    private val light=colors.surface.luminance()>.5f
+    private fun color(ink: Ink): Color=when(ink) {
+        Ink.COMMENT -> colors.onSurfaceVariant.copy(alpha=.88f)
+        Ink.STRING -> if(light) Color(0xFF20663B) else Color(0xFFA6DAA1)
+        Ink.KEY -> if(light) Color(0xFF155A9D) else Color(0xFF8CC9FA)
+        Ink.KEYWORD -> if(light) Color(0xFF804298) else Color(0xFFDFACFF)
+        Ink.NUMBER,Ink.WARNING -> if(light) Color(0xFF8A460A) else Color(0xFFFFC386)
+        Ink.TYPE -> if(light) Color(0xFF006B66) else Color(0xFF85DCCE)
+        Ink.ERROR -> colors.error
+    }
+
+    fun annotate(row: String,start: Int,mode: TextMode,hits: TextMatches,active: Int?)=buildAnnotatedString {
+        append(row)
+        sourceTokens(row,mode) {ink,from,to->addStyle(SpanStyle(color=color(ink)),from,to)}
+        if(hits.size==0) return@buildAnnotatedString
+        fun mark(location: Int,selected: Boolean) {
+            val from=maxOf(0,location-start)
+            val to=minOf(row.length,location-start+hits.query.length)
+            if(from<to) addStyle(
+                if(selected) SpanStyle(color=colors.onPrimary,background=colors.primary)
+                else SpanStyle(color=colors.onTertiaryContainer,background=colors.tertiaryContainer),from,to)
+        }
+        val result=hits.offsets.binarySearch(start)
+        var i=if(result>=0) result else maxOf(0,-result-2)
+        val limit=minOf(hits.size,i+256)
+        while(i<limit && hits.offsets[i]<start+row.length) mark(hits.offsets[i++],false)
+        if(active!=null) mark(active,true)
+    }
+}

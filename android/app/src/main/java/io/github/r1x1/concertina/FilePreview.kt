@@ -9,8 +9,6 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.core.graphics.createBitmap
 import java.io.File
-import java.io.InputStream
-import java.nio.ByteBuffer
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -24,7 +22,14 @@ internal sealed interface FilePreview {
         @Synchronized fun open(): ParcelFileDescriptor=fd.dup()
         @Synchronized override fun close()=fd.close()
     }
-    class Text(val rows: List<String>,val truncated: Boolean): FilePreview
+    class Text(
+        val source: String,val index: TextIndex,val encoding: String,val truncated: Boolean,
+    ): FilePreview {
+        val rows=object: AbstractList<String>() {
+            override val size=index.size
+            override fun get(index: Int)=this@Text.index.row(source,index)
+        }
+    }
     class Pdf(private val renderer: PdfRenderer): FilePreview, AutoCloseable {
         val pages=renderer.pageCount
 
@@ -49,36 +54,6 @@ internal fun previewSize(width: Int,height: Int,scale: Double=1.0): Pair<Int,Int
     require(width>0 && height>0)
     val factor=min(scale,min(4096.0/maxOf(width,height),sqrt(6_000_000.0/width/height)))
     return (width*factor).roundToInt().coerceAtLeast(1) to (height*factor).roundToInt().coerceAtLeast(1)
-}
-
-internal const val PREVIEW_TEXT_BYTES=2*1024*1024
-private const val MAX_ROWS=50_000
-private const val MAX_LINE=4096
-
-internal fun previewText(input: InputStream,length: Long): FilePreview.Text {
-    val bytes=ByteArray(min(length,PREVIEW_TEXT_BYTES.toLong()).toInt())
-    java.io.DataInputStream(input).readFully(bytes)
-    val truncated=length>bytes.size
-    // A byte limit may cut through the last UTF-8 character.
-    val buffer=ByteBuffer.wrap(bytes)
-    val chars=java.nio.CharBuffer.allocate(bytes.size)
-    val decoded=Charsets.UTF_8.newDecoder().decode(buffer,chars,!truncated)
-    if(decoded.isError || bytes.contains(0)) error("No preview for this format. Long-press the link and choose Save as… to keep a copy.")
-    val text=chars.flip().toString().removePrefix("\uFEFF")
-    val rows=ArrayList<String>()
-    for(line in text.lineSequence()) {
-        // Bound layout work even for a single line of minified source.
-        if(line.isEmpty()) rows.add("")
-        var start=0
-        while(start<line.length && rows.size<MAX_ROWS) {
-            var end=min(start+MAX_LINE,line.length)
-            if(end<line.length && line[end-1].isHighSurrogate()) end--
-            rows.add(line.substring(start,end))
-            start=end
-        }
-        if(rows.size>=MAX_ROWS) return FilePreview.Text(rows,true)
-    }
-    return FilePreview.Text(rows,truncated)
 }
 
 private fun decodePicture(file: File): FilePreview.Picture {

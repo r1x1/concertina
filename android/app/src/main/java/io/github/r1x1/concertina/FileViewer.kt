@@ -5,10 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -64,10 +61,7 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
                                     }
                                 }
                                 is FilePreview.Pdf -> PdfViewer(file,preview)
-                                is FilePreview.Text -> {
-                                    ViewerHeader(file,if(preview.truncated) "Partial preview" else file.size)
-                                    TextPreview(preview,target.line)
-                                }
+                                is FilePreview.Text -> TextDocument(file,preview)
                                 else -> Unit
                             }
                         }
@@ -147,26 +141,5 @@ internal fun Context.copyPreviewText(label: String,value: String) {
     val copied=runCatching {getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label,value))}
     if(copied.isFailure || Build.VERSION.SDK_INT<33) {
         Toast.makeText(this,if(copied.isSuccess) "$label copied" else "Couldn’t copy to the clipboard.",Toast.LENGTH_SHORT).show()
-    }
-}
-
-@Composable private fun TextPreview(text: FilePreview.Text,line: Int?) {
-    if(text.rows.size==1 && text.rows.first().isEmpty()) {
-        Text("Empty file",style=SettingsType.body)
-        return
-    }
-    val position=line?.minus(1)?.takeIf {it in text.rows.indices}
-    val scroll=rememberLazyListState(initialFirstVisibleItemIndex=position ?: 0)
-    SelectionContainer {
-        LazyColumn(Modifier.fillMaxSize(),state=scroll,contentPadding=PaddingValues(16.dp)) {
-            items(text.rows.size) {index->
-                Text(text.rows[index],style=SettingsType.paneDetail.copy(fontFamily=MonoUi),
-                    color=if(index==position) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-            }
-            if(text.truncated) item {
-                Text("End of preview",Modifier.padding(vertical=16.dp),style=SettingsType.detail,
-                    color=MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
     }
 }
