@@ -6,6 +6,8 @@ import android.os.ParcelFileDescriptor
 import androidx.annotation.OptIn
 import androidx.compose.runtime.*
 import androidx.media3.common.*
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDescriptorDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -13,6 +15,7 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.util.Locale
+import kotlin.math.roundToLong
 
 internal fun playbackTime(ms: Long): String {
     val seconds=ms.coerceAtLeast(0L)/1000L
@@ -21,6 +24,21 @@ internal fun playbackTime(ms: Long): String {
 }
 
 internal fun seekPosition(position: Long,delta: Long,duration: Long)=(position+delta).coerceIn(0L,duration.coerceAtLeast(0L))
+
+// The timeline spans the entire file. A horizontal drag on a long movie is for fine adjustments.
+internal fun videoScrubPosition(start: Long,distance: Float,width: Int,duration: Long): Long {
+    val span=duration.coerceIn(0L,90_000L)
+    val delta=distance.toDouble()/width.coerceAtLeast(1)*span
+    return seekPosition(start,delta.roundToLong(),duration)
+}
+
+internal class MediaTrack(val group: TrackGroup,val index: Int,val label: String,val selected: Boolean)
+
+internal fun trackLabel(label: String?,language: String?,number: Int): String {
+    val name=language?.takeUnless {it.isBlank() || it=="und"}?.let {Locale.forLanguageTag(it).displayLanguage}
+    return listOfNotNull(label?.takeIf {it.isNotBlank()},name?.takeIf {it.isNotBlank()})
+        .distinct().joinToString(" · ").ifEmpty {"Track $number"}.take(120)
+}
 
 /** One player per visible preview. Only this file descriptor is a possible data source. */
 @OptIn(UnstableApi::class)
@@ -56,9 +74,45 @@ internal class PreviewPlayback private constructor(
         private set
     var dragging by mutableStateOf(false)
         private set
+    var scrubAt by mutableLongStateOf(0L)
+        private set
+    var captions by mutableStateOf<List<MediaTrack>>(emptyList())
+        private set
+    var audioTracks by mutableStateOf<List<MediaTrack>>(emptyList())
+        private set
+    var cues by mutableStateOf<List<Cue>>(emptyList())
+        private set
+    var artwork by mutableStateOf<ByteArray?>(null)
+        private set
     var change by mutableIntStateOf(0)
         private set
     private var closed=false
+
+    override fun onCues(cueGroup: CueGroup) {cues=cueGroup.cues}
+
+    override fun onTracksChanged(tracks: Tracks) {
+        fun choices(type: Int)=buildList {
+            for(group in tracks.groups) {
+                if(group.type!=type) continue
+                for(i in 0 until group.length) {
+                    if(!group.isTrackSupported(i)) continue
+                    val format=group.getTrackFormat(i)
+                    add(MediaTrack(group.mediaTrackGroup,i,trackLabel(format.label,format.language,size+1),group.isTrackSelected(i)))
+                }
+            }
+        }
+        captions=choices(C.TRACK_TYPE_TEXT)
+        audioTracks=choices(C.TRACK_TYPE_AUDIO)
+    }
+
+    fun chooseTrack(track: MediaTrack?) {
+        val type=track?.group?.type ?: C.TRACK_TYPE_TEXT
+        val options=player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(type).setTrackTypeDisabled(type,track==null)
+        if(track!=null) options.setOverrideForType(TrackSelectionOverride(track.group,track.index))
+        player.trackSelectionParameters=options.build()
+        if(type==C.TRACK_TYPE_TEXT) cues=emptyList()
+    }
 
     override fun onEvents(player: Player,events: Player.Events) {
         if(closed) return
@@ -73,6 +127,7 @@ internal class PreviewPlayback private constructor(
         videoSize=player.videoSize
         title=player.mediaMetadata.title?.toString().orEmpty()
         artist=player.mediaMetadata.artist?.toString().orEmpty()
+        artwork=player.mediaMetadata.artworkData
         val tracks=player.currentTracks
         val hasVideo=tracks.containsType(C.TRACK_TYPE_VIDEO)
         if(!tracks.isEmpty) audioOnly=!hasVideo && tracks.containsType(C.TRACK_TYPE_AUDIO)
@@ -108,7 +163,8 @@ internal class PreviewPlayback private constructor(
             dragging=true
             player.isScrubbingModeEnabled=true
         }
-        player.seekTo(ms.coerceIn(0L,duration))
+        scrubAt=ms.coerceIn(0L,duration)
+        player.seekTo(scrubAt)
     }
 
     fun finishScrub() {

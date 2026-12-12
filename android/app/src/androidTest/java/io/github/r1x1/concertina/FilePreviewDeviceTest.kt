@@ -134,6 +134,20 @@ class FilePreviewDeviceTest {
         ActivityScenario.launch(ComponentActivity::class.java).use {runBlocking {playTemporaryAudio()}}
     }
 
+    @Test fun audioArtworkIsDownsampledAndMalformedArtworkIsOptional() {
+        val original=Bitmap.createBitmap(2000,600,Bitmap.Config.ARGB_8888)
+        val data=java.io.ByteArrayOutputStream()
+        original.eraseColor(Color.GREEN)
+        original.compress(Bitmap.CompressFormat.PNG,100,data)
+        original.recycle()
+        val cover=requireNotNull(decodeArtwork(data.toByteArray()))
+        assertEquals(500,cover.width)
+        assertEquals(150,cover.height)
+        assertEquals(Color.GREEN,cover.getPixel(250,75))
+        cover.recycle()
+        assertNull(decodeArtwork(byteArrayOf(0x10,0x08)))
+    }
+
     private suspend fun playTemporaryAudio() {
         TemporaryDownloads.stage(context.cacheDir) {file->
             val pcm=ByteArray(32000)
@@ -156,6 +170,7 @@ class FilePreviewDeviceTest {
                         assertEquals(1000L,playback.player.currentPosition)
                         playback.scrub(500L)
                         assertTrue(playback.dragging)
+                        assertEquals(500L,playback.scrubAt)
                         playback.finishScrub()
                         assertEquals(500L,playback.player.currentPosition)
                         playback.toggle()

@@ -85,6 +85,7 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
     CHECK(R.drawable.lucide_check),
     PLAY(R.drawable.lucide_play),
     PAUSE(R.drawable.lucide_pause),
+    CAPTIONS(R.drawable.lucide_captions),
     VOLUME(R.drawable.lucide_volume_2),
     MUTED(R.drawable.lucide_volume_x),
     MUSIC(R.drawable.lucide_music_2),

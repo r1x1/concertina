@@ -28,5 +28,11 @@ class PreviewPlaybackTest {
         assertEquals(0L,seekPosition(1200,-10000,45000))
         assertEquals(45000L,seekPosition(42000,10000,45000))
         assertEquals(0L,seekPosition(0,10000,-1))
+        assertEquals(15_000L,videoScrubPosition(5_000L,200f,400,20_000L))
+        assertEquals(55_000L,videoScrubPosition(100_000L,-200f,400,3_600_000L))
+        assertEquals(0L,videoScrubPosition(2_000L,-300f,400,25_000L))
+        assertEquals(25_000L,videoScrubPosition(24_000L,300f,400,25_000L))
+        assertEquals("Track 2",trackLabel("","und",2))
+        assertEquals("Director commentary",trackLabel("Director commentary",null,1))
     }
 }

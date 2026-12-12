@@ -1,7 +1,9 @@
 package io.github.r1x1.concertina
 
 import android.view.TextureView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -12,9 +14,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -29,7 +33,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable internal fun MediaViewer(file: ViewerFile,media: FilePreview.Media) {
     var attempt by remember(media) {mutableIntStateOf(0)}
@@ -79,10 +85,10 @@ import kotlinx.coroutines.delay
     var visible by remember {mutableStateOf(true)}
     var rotated by remember {mutableStateOf(false)}
     var fill by remember {mutableStateOf(false)}
-    var speedMenu by remember {mutableStateOf(false)}
+    var menu by remember {mutableStateOf<PlaybackMenu?>(null)}
     var interaction by remember {mutableIntStateOf(0)}
     var skipped by remember {mutableIntStateOf(0)}
-    val show=audio || visible || playback.dragging || speedMenu
+    val show=audio || visible || playback.dragging || menu!=null
     val video=playback.videoSize
     val detail=when {
         audio -> "Audio"
@@ -101,8 +107,8 @@ import kotlinx.coroutines.delay
     LaunchedEffect(playback.playing) {
         if(!playback.playing) visible=true
     }
-    LaunchedEffect(show,playback.playing,playback.dragging,speedMenu,interaction) {
-        if(!audio && playback.playing && visible && !playback.dragging && !speedMenu) {
+    LaunchedEffect(show,playback.playing,playback.dragging,menu,interaction) {
+        if(!audio && playback.playing && visible && !playback.dragging && menu==null) {
             delay(accessibility?.calculateRecommendedTimeoutMillis(3200,containsIcons=true,containsControls=true) ?: 3200)
             visible=false
         }
@@ -127,6 +133,7 @@ import kotlinx.coroutines.delay
             val aspect=(video.width*video.pixelWidthHeightRatio/video.height).takeIf {it.isFinite() && it>0}
                 ?.coerceIn(.1f,10f) ?: (16f/9f)
             VideoSurface(playback,aspect,fill)
+            VideoCaptions(playback,show)
             Box(Modifier.fillMaxSize().pointerInput(playback) {
                 detectTapGestures(onTap={visible=!visible;interaction++},onDoubleTap={at->
                     when {
@@ -135,11 +142,24 @@ import kotlinx.coroutines.delay
                         else -> playback.toggle()
                     }
                 })
+            }.pointerInput(playback,playback.seekable) {
+                if(!playback.seekable) return@pointerInput
+                var start=0L
+                var distance=0f
+                detectHorizontalDragGestures(onDragStart={
+                    start=playback.player.currentPosition
+                    distance=0f
+                    skipped=0
+                    interaction++
+                },onDragEnd=playback::finishScrub,onDragCancel=playback::finishScrub) {_,dx->
+                    distance+=dx
+                    playback.scrub(videoScrubPosition(start,distance,size.width,playback.duration))
+                }
             })
         }
         MediaOverlay(show) {
             MediaHeading {ViewerHeader(file,detail,overlay=true,onDetails=playback::pause)}
-            Row(Modifier.align(Alignment.Center)
+            if(!playback.dragging || audio) Row(Modifier.align(Alignment.Center)
                 .padding(top=if(audio) 142.dp else 0.dp),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(24.dp)) {
                 SkipButton(false,playback.seekable) {skip(-10)}
@@ -174,17 +194,11 @@ import kotlinx.coroutines.delay
                         playback.player.volume=if(playback.muted) 1f else 0f
                         interaction++
                     }
-                    Box {
-                        TextButton(onClick={speedMenu=true},modifier=Modifier.semantics {contentDescription="Playback speed"}) {
-                            Text(speedText(playback.speed),color=Color.White)
-                        }
-                        DropdownMenu(expanded=speedMenu,onDismissRequest={speedMenu=false}) {
-                            for(speed in listOf(.5f,.75f,1f,1.25f,1.5f,2f)) {
-                                DropdownMenuItem(text={Text(speedText(speed))},trailingIcon={
-                                    if(speed==playback.speed) ChromeSymbol(ChromeIcon.CHECK)
-                                },onClick={playback.player.setPlaybackSpeed(speed);speedMenu=false})
-                            }
-                        }
+                    TextButton(onClick={menu=PlaybackMenu.SPEED},modifier=Modifier.semantics {contentDescription="Playback speed"}) {
+                        Text(speedText(playback.speed),color=Color.White)
+                    }
+                    if(playback.captions.isNotEmpty() || playback.audioTracks.size>1) {
+                        ChromeButton(ChromeIcon.CAPTIONS,"Audio and captions") {menu=PlaybackMenu.TRACKS}
                     }
                     Spacer(Modifier.weight(1f))
                     if(!audio) {
@@ -200,23 +214,34 @@ import kotlinx.coroutines.delay
                 }
             }
         }
-        if(skipped!=0) {
+        if(playback.dragging && !audio) {
+            ScrubTime(playback)
+        } else if(skipped!=0) {
             Surface(Modifier.align(Alignment.Center).offset(y=(-68).dp),shape=CircleShape,color=Color(0xCF101012)) {
                 Text((if(skipped>0) "+" else "")+"$skipped s",Modifier.padding(horizontal=16.dp,vertical=8.dp),
                     color=Color.White,style=SettingsType.paneTitle)
             }
         }
+        menu?.let {PlaybackOptions(it,playback) {menu=null}}
     }
 }
 
-private fun speedText(speed: Float)=speed.toString().removeSuffix(".0")+"×"
+@Composable private fun BoxScope.ScrubTime(playback: PreviewPlayback) {
+    val time=playback.scrubAt
+    Surface(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top=68.dp),
+        shape=CircleShape,color=Color(0xD9202124)) {
+        Text(playbackTime(time)+"."+((time%1000)/10).toString().padStart(2,'0'),
+            Modifier.padding(horizontal=16.dp,vertical=8.dp),style=SettingsType.paneTitle.copy(fontFamily=MonoUi))
+    }
+}
 
 @Composable private fun Timeline(playback: PreviewPlayback) {
-    var position by remember(playback) {mutableLongStateOf(0L)}
+    var clock by remember(playback) {mutableLongStateOf(0L)}
+    val position=if(playback.dragging) playback.scrubAt else clock
     LaunchedEffect(playback.playing,playback.dragging,playback.change) {
         if(!playback.dragging) {
             do {
-                position=playback.player.currentPosition.coerceIn(0L,playback.duration)
+                clock=playback.player.currentPosition.coerceIn(0L,playback.duration)
                 if(playback.playing) delay(200)
             } while(playback.playing)
         }
@@ -228,7 +253,7 @@ private fun speedText(speed: Float)=speed.toString().removeSuffix(".0")+"×"
         Text(if(playback.duration>0) playbackTime(playback.duration) else "–:––",style=style,color=Color.White)
     }
     Slider(value=position.toFloat(),valueRange=0f..playback.duration.coerceAtLeast(1L).toFloat(),
-        onValueChange={position=it.toLong();playback.scrub(position)},onValueChangeFinished=playback::finishScrub,
+        onValueChange={playback.scrub(it.toLong())},onValueChangeFinished=playback::finishScrub,
         enabled=playback.seekable,modifier=Modifier.semantics {contentDescription="Playback position"},
         colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=Color.White,inactiveTrackColor=Color.White.copy(.3f)))
 }
@@ -245,11 +270,22 @@ private fun speedText(speed: Float)=speed.toString().removeSuffix(".0")+"×"
 }
 
 @Composable private fun BoxScope.AudioTitle(file: ViewerFile,playback: PreviewPlayback) {
+    val bytes=playback.artwork
+    val cover by produceState<android.graphics.Bitmap?>(null,bytes) {
+        value=if(bytes==null) null else withContext(Dispatchers.IO) {decodeArtwork(bytes)}
+    }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF273443),Color(0xFF0E1319)))))
     Column(Modifier.align(Alignment.Center).padding(start=24.dp,end=24.dp,bottom=176.dp),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Surface(shape=CircleShape,color=Color.White.copy(.09f)) {
-            ChromeSymbol(ChromeIcon.MUSIC,Modifier.padding(32.dp).size(54.dp),Color.White)
+        val art=cover
+        if(art==null) {
+            Surface(shape=CircleShape,color=Color.White.copy(.09f)) {
+                ChromeSymbol(ChromeIcon.MUSIC,Modifier.padding(32.dp).size(54.dp),Color.White)
+            }
+        } else {
+            Surface(shape=MaterialTheme.shapes.large,color=Color.White.copy(.09f)) {
+                Image(remember(art) {art.asImageBitmap()},"Album artwork",Modifier.size(158.dp),contentScale=ContentScale.Crop)
+            }
         }
         Text(playback.title.ifBlank {file.name},style=SettingsType.title,textAlign=TextAlign.Center,
             maxLines=2,overflow=TextOverflow.Ellipsis)
