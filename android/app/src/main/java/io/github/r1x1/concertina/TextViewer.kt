@@ -10,6 +10,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,16 +55,21 @@ internal sealed interface StructuredDocument
         }
     }
     val data=document?.getOrNull()
-    when {
-        source || !web && !structured -> {
-            val showPreview: (()->Unit)?=if(web || data!=null) {{source=false}} else null
-            SourceReader(file,text,syntax,showPreview)
+    val positions=rememberSaveableStateHolder()
+    val canSwitch=web || data!=null
+    BackHandler(enabled=canSwitch && source && file.target.line==null) {source=false}
+    positions.SaveableStateProvider(source) {
+        when {
+            source || !web && !structured -> {
+                val showPreview: (()->Unit)?=if(canSwitch) {{source=false}} else null
+                SourceReader(file,text,syntax,showPreview)
+            }
+            web -> WebViewer(file,text,syntax) {source=true}
+            data is PreviewJson -> JsonViewer(file,data) {source=true}
+            data is PreviewTable -> TableViewer(file,data) {source=true}
+            document!=null -> SourceReader(file,text,syntax)
+            else -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
         }
-        web -> WebViewer(file,text,syntax) {source=true}
-        data is PreviewJson -> JsonViewer(file,data) {source=true}
-        data is PreviewTable -> TableViewer(file,data) {source=true}
-        document!=null -> SourceReader(file,text,syntax)
-        else -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
     }
 }
 
@@ -74,13 +81,13 @@ internal sealed interface StructuredDocument
     val horizontal=rememberScrollState()
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
-    var focusLine by remember(text) {mutableIntStateOf(if(initial==null) 0 else index.line(initial))}
+    var focusLine by rememberSaveable(text) {mutableIntStateOf(if(initial==null) 0 else index.line(initial))}
     var selection by remember(text) {mutableStateOf(file.target.endLine?.takeIf {initial!=null && it<=index.lineCount}
         ?.let {LineSelection(focusLine,it)})}
     var jump by remember {mutableStateOf(false)}
-    var wrap by remember {mutableStateOf(syntax.mode!=TextMode.LOG)}
-    var numbers by remember {mutableStateOf(!prose)}
-    var fontSize by remember {mutableIntStateOf(if(prose) 17 else 14)}
+    var wrap by rememberSaveable {mutableStateOf(syntax.mode!=TextMode.LOG)}
+    var numbers by rememberSaveable {mutableStateOf(!prose)}
+    var fontSize by rememberSaveable {mutableIntStateOf(if(prose) 17 else 14)}
     var searching by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var matches by remember(text) {mutableStateOf(TextMatches.Empty)}

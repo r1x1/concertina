@@ -203,8 +203,34 @@ class FileViewerTest {
         ui.waitUntil(10_000) {ui.onAllNodesWithText("[0]").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithText("[0]").performClick()
         ui.waitUntil(10_000) {ui.onAllNodesWithText("verified").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithContentDescription("View source").performClick()
+        ui.onNodeWithContentDescription("Show preview").performClick()
+        ui.waitUntil(10_000) {ui.onAllNodesWithText("verified").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithText("verified").performClick()
         ui.onNodeWithText("$.samples[0].verified").assertIsDisplayed()
+    }
+
+    @Test fun gridAndSourceKeepSeparatePositionsWhenSwitchingViews() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/plots.csv")
+        val text=indexedText("id,plot\n"+(1..200).joinToString("\n") {"$it,Grove $it"})
+        ui.setContent {MaterialTheme {FileViewer(target,text,1f,500L,500L,{})}}
+        ui.waitUntil(15_000) {ui.onAllNodesWithText("id").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("id").performClick()
+        ui.onNodeWithText("id").performClick()
+        ui.waitUntil(15_000) {ui.onAllNodesWithText("Grove 200").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(50)
+        ui.onNodeWithText("Grove 150").assertIsDisplayed()
+        ui.onNodeWithContentDescription("View source").performClick()
+        ui.onNodeWithContentDescription("Turn off line wrapping").performClick()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(100)
+        ui.onNodeWithText("100,Grove 100").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Show preview").performClick()
+        ui.waitUntil(15_000) {ui.onAllNodesWithText("id").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("id").assert(hasStateDescription("Descending"))
+        ui.onNodeWithText("Grove 150").assertIsDisplayed()
+        ui.onNodeWithContentDescription("View source").performClick()
+        ui.onNodeWithContentDescription("Wrap long lines").assertIsDisplayed()
+        ui.onNodeWithText("100,Grove 100").assertIsDisplayed()
     }
 
     @Test fun csvCanSortFilterAndOpenACompleteRow() {

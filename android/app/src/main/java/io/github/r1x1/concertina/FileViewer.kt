@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,7 +38,11 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
     Dialog(onDismissRequest=close,properties=DialogProperties(
         dismissOnClickOutside=false,usePlatformDefaultWidth=false,decorFitsSystemWindows=false,
     )) {
-        Box(Modifier.fillMaxSize().semantics {paneTitle=name},contentAlignment=Alignment.Center) {content()}
+        // Remember each view's position while switching modes, but never write
+        // preview state into the activity's saved instance bundle.
+        CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+            Box(Modifier.fillMaxSize().semantics {paneTitle=name},contentAlignment=Alignment.Center) {content()}
+        }
     }
 }
 

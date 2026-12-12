@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +25,8 @@ import kotlinx.coroutines.withContext
     val sheet=book.sheets[current]
     // Keep the tab strip's horizontal position across sheet changes.
     val tabs=rememberScrollState()
-    key(sheet) {
+    val positions=rememberSaveableStateHolder()
+    positions.SaveableStateProvider(current) {
         TableViewer(file,sheet.table,sheetBar={
             Row(Modifier.fillMaxWidth().horizontalScroll(tabs).padding(horizontal=12.dp),
                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -41,9 +44,9 @@ import kotlinx.coroutines.withContext
     file: ViewerFile,table: PreviewTable,sheetBar: (@Composable ()->Unit)?=null,source: (()->Unit)?,
 ) {
     val colors=MaterialTheme.colorScheme
-    var header by remember {mutableStateOf(table.hasHeader)}
-    var sort by remember {mutableIntStateOf(-1)}
-    var descending by remember {mutableStateOf(false)}
+    var header by rememberSaveable {mutableStateOf(table.hasHeader)}
+    var sort by rememberSaveable {mutableIntStateOf(-1)}
+    var descending by rememberSaveable {mutableStateOf(false)}
     var find by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var selected by remember {mutableIntStateOf(-1)}
@@ -60,7 +63,13 @@ import kotlinx.coroutines.withContext
     val visible=rows
     val count=visible?.size ?: 0
     // Only remeasure after the new row keys are installed, on the composition's UI thread.
-    LaunchedEffect(visible) {if(count>0) list.scrollToItem(0)}
+    var initialized by remember {mutableStateOf(false)}
+    LaunchedEffect(visible) {
+        if(visible!=null) {
+            if(initialized && count>0) list.scrollToItem(0)
+            initialized=true
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"$count rows",{query="";find=false},placeholder="Filter rows")
         else {

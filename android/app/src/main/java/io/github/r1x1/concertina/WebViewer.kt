@@ -7,6 +7,7 @@ import android.webkit.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -26,7 +27,9 @@ import kotlinx.coroutines.*
     val html=syntax.mode==TextMode.HTML
     val systemDark=MaterialTheme.colorScheme.surface.luminance()<.5f
     val svg=syntax.mode==TextMode.SVG
-    var dark by remember(systemDark) {mutableStateOf(systemDark)}
+    var dark by rememberSaveable(systemDark) {mutableStateOf(systemDark)}
+    var savedX by rememberSaveable {mutableIntStateOf(0)}
+    var savedY by rememberSaveable {mutableIntStateOf(0)}
     var scripts by remember {mutableStateOf(false)}
     var confirm by remember {mutableStateOf(false)}
     var find by remember {mutableStateOf(false)}
@@ -69,7 +72,12 @@ import kotlinx.coroutines.*
                 if(svg) ChromeButton(if(dark) ChromeIcon.SUN else ChromeIcon.MOON,
                     if(dark) "Light background" else "Dark background") {ready=false;dark=!dark}
                 else ChromeButton(ChromeIcon.SEARCH,"Find on page",ready) {find=true}
-                ChromeButton(ChromeIcon.CODE,"View source",onClick=source)
+                ChromeButton(ChromeIcon.CODE,"View source") {
+                    // Never retain WebView history, form contents or script permission.
+                    savedX=web?.scrollX ?: 0
+                    savedY=web?.scrollY ?: 0
+                    source()
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(),contentAlignment=Alignment.Center) {
@@ -86,7 +94,19 @@ import kotlinx.coroutines.*
                     AndroidView(factory={context->
                         try {
                             WebView(context).apply {
-                                configurePreviewPage(scripts,onReady={ready=true},onBlocked={blocked=true},
+                                configurePreviewPage(scripts,onReady={
+                                    ready=true
+                                    if(savedX!=0 || savedY!=0) {
+                                        postVisualStateCallback(0,object: WebView.VisualStateCallback() {
+                                            override fun onComplete(requestId: Long) {
+                                                if(web!==this@apply) return
+                                                scrollTo(savedX,savedY)
+                                                savedX=0
+                                                savedY=0
+                                            }
+                                        })
+                                    }
+                                },onBlocked={blocked=true},
                                     onFailure={failed=true})
                                 if(!html) setBackgroundColor(background)
                                 setFindListener {active,total,done->if(done) {matches=total;result=active}}

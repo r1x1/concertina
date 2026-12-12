@@ -11,6 +11,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -20,12 +22,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
+private val expansionSaver=Saver<Set<Int>,IntArray>(save={it.toIntArray()},restore={it.toSet()})
+
 @Composable internal fun JsonViewer(file: ViewerFile,json: PreviewJson,source: ()->Unit) {
     val fields=json.fields
     val colors=MaterialTheme.colorScheme
     val list=rememberLazyListState()
     val branches=remember(json) {fields.indices.filterTo(mutableSetOf()) {it>0 && fields[it].children>0}}
-    var expanded by remember(json) {mutableStateOf<Set<Int>>(branches.filterTo(mutableSetOf()) {fields[it].depth==1})}
+    var expanded by rememberSaveable(json,stateSaver=expansionSaver) {
+        mutableStateOf<Set<Int>>(branches.filterTo(mutableSetOf()) {fields[it].depth==1})
+    }
     var find by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var selected by remember {mutableIntStateOf(-1)}
@@ -35,7 +41,11 @@ import kotlinx.coroutines.*
         if(filter.isNotEmpty()) delay(100)
         value=withContext(Dispatchers.Default) {json.visible(opened,filter)}
     }.value
-    LaunchedEffect(query) {list.scrollToItem(0)}
+    var previousQuery by remember {mutableStateOf("")}
+    LaunchedEffect(query) {
+        if(previousQuery!=query) list.scrollToItem(0)
+        previousQuery=query
+    }
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"${rows.size} results",{find=false;query=""},placeholder="Find keys or values")
         else DataHeader(file,"JSON · ${fields.first().summary}","Find keys or values",{find=true},source)
