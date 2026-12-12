@@ -110,12 +110,13 @@ class TerminalSmoothScrollTest {
             assertEquals(20,cached.recordedRowCount)
             for((offset,layer) in listOf(51L to 2,50L to 0,51L to 1,52L to 2)) {
                 val before=cached.recordedRowCount
-                cached.scrollByPixels(100f)
+                // No recent wheel event. A delayed image frame should still reuse rows.
                 cached.screen=content(offset,layer)
                 val actual=draw(cached)
                 val expected=draw(view().apply {screen=cached.screen})
                 assertTrue("Incorrect layers after moving image",actual.sameAs(expected))
-                if(layer==2) assertTrue("Re-recorded unchanged text",cached.recordedRowCount-before<=4)
+                val count=cached.recordedRowCount-before
+                if(layer==2) assertTrue("Recorded $count rows at offset $offset",count<=4)
                 actual.recycle();expected.recycle()
             }
             pixels.recycle()

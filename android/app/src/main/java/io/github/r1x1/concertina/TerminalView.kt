@@ -550,8 +550,12 @@ class TerminalView(context: Context) : View(context) {
         if(previous==null || recorded.size!=visibleRows || visibleRows<4) return
         val distance=frame.scroll.offset-previous
         if(distance==0L) {
+            // A synchronized image update can arrive well after the wheel
+            // timeout. Matching by content is still safe for late frames.
             if(recordedApplicationLines!=null && previousApplicationLines!==frame.lines &&
-                android.os.SystemClock.uptimeMillis()<reuseApplicationRowsUntil) reuseApplicationRows(frame,visibleRows)
+                (frame.images.any {it.layer==2} || android.os.SystemClock.uptimeMillis()<reuseApplicationRowsUntil)) {
+                reuseApplicationRows(frame,visibleRows)
+            }
             return
         }
         if(kotlin.math.abs(distance)>=visibleRows-2) return
