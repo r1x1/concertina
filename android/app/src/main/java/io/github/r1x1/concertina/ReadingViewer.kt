@@ -42,7 +42,7 @@ private suspend fun OfficeReading.find(query: String)=buildList {
     val pager=rememberPagerState {book.pages.size}
     val firstPage=rememberLazyListState()
     val scope=rememberCoroutineScope()
-    var overview by remember {mutableStateOf(false)}
+    var overview by remember {mutableStateOf<Int?>(null)}
     val pictures=remember(archive) {archive.members.associateBy {it.path}}
     var selected by remember {mutableStateOf<ArchiveMember?>(null)}
     var search by remember {mutableStateOf(false)}
@@ -75,7 +75,7 @@ private suspend fun OfficeReading.find(query: String)=buildList {
             val kind=if(book.slides) "PowerPoint" else "Word"
             ViewerHeader(file,"$kind · Reading view") {
                 if(!book.slides && book.outline.size>1) {
-                    ChromeButton(ChromeIcon.GRID,"Table of contents") {overview=true}
+                    ChromeButton(ChromeIcon.GRID,"Table of contents") {overview=firstPage.firstVisibleItemIndex}
                 }
                 ChromeButton(ChromeIcon.SEARCH,"Find in document") {search=true}
                 var options by remember {mutableStateOf(false)}
@@ -146,12 +146,14 @@ private suspend fun OfficeReading.find(query: String)=buildList {
         }
         if(book.slides && book.pages.size>1) {
             HorizontalDivider()
-            PageNavigation(pager,"slide") {overview=true}
+            PageNavigation(pager,"slide") {overview=pager.currentPage}
         }
     }
-    if(overview) ReadingOutline(book,if(book.slides) pager.currentPage else firstPage.firstVisibleItemIndex,{overview=false}) {
-        overview=false
-        scope.launch {if(book.slides) pager.scrollToPage(it) else firstPage.scrollToItem(it)}
+    overview?.let {position->
+        ReadingOutline(book,position,{overview=null}) {
+            overview=null
+            scope.launch {if(book.slides) pager.scrollToPage(it) else firstPage.scrollToItem(it)}
+        }
     }
     selected?.let {member->ArchiveEntry(file,archive,member) {selected=null}}
 }
@@ -179,7 +181,7 @@ private suspend fun OfficeReading.find(query: String)=buildList {
 }
 
 @Composable private fun ReadingParagraph(
-    block: ReadingBlock.Paragraph,layout: Modifier,size: Int,filter: String,first: Boolean,
+    block: ReadingBlock.Paragraph,modifier: Modifier,size: Int,filter: String,first: Boolean,
 ) {
     val colors=MaterialTheme.colorScheme
     val heading=block.style==ReadingStyle.TITLE || block.style==ReadingStyle.HEADING
@@ -192,7 +194,7 @@ private suspend fun OfficeReading.find(query: String)=buildList {
     val font=scale*size
     val top=if(heading && !first) 16.dp else 0.dp
     val bullet=block.style==ReadingStyle.BULLET
-    Row(layout.padding(top=top,bottom=if(bullet) 6.dp else 12.dp)) {
+    Row(modifier.padding(top=top,bottom=if(bullet) 6.dp else 12.dp)) {
         if(bullet) Text("•",Modifier.width(22.dp),fontSize=font.sp,lineHeight=(font*1.52f).sp,color=colors.primary)
         SelectionContainer {
             Text(mark(block.content,filter),
@@ -220,12 +222,12 @@ private suspend fun OfficeReading.find(query: String)=buildList {
     }
 }
 
-@Composable private fun ReadingPicture(layout: Modifier,archive: PreviewArchive,member: ArchiveMember,open: ()->Unit) {
+@Composable private fun ReadingPicture(modifier: Modifier,archive: PreviewArchive,member: ArchiveMember,open: ()->Unit) {
     val result by produceState<Result<Bitmap?>?>(null,member) {
         value=withContext(Dispatchers.IO) {runCatching {decodeThumbnail(archive.thumbnailData(member))}}
     }
     val picture=result?.getOrNull()
-    Box(layout.padding(bottom=12.dp).clickable(onClick=open),contentAlignment=Alignment.Center) {
+    Box(modifier.padding(bottom=12.dp).clickable(onClick=open),contentAlignment=Alignment.Center) {
         when {
             result==null -> CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp))
             picture==null -> Text(member.name,Modifier.padding(12.dp),color=MaterialTheme.colorScheme.primary)

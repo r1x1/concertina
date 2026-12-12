@@ -23,13 +23,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlin.math.roundToInt
 
@@ -48,9 +49,9 @@ import kotlin.math.roundToInt
 
 @Composable internal fun TerminalPictureViewer(image: TerminalImage,close: ()->Unit) {
     val bitmap=image.bitmap ?: return
-    val resources=LocalContext.current.resources
-    val picture=remember(bitmap) {
-        FilePreview.Picture(BitmapDrawable(resources,bitmap),bitmap.width,bitmap.height)
+    val resources=LocalResources.current
+    val picture=remember(bitmap,resources) {
+        FilePreview.Picture(bitmap.toDrawable(resources),bitmap.width,bitmap.height)
     }
     val title="Codex image"
     PreviewDialog(title,close) {
