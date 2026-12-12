@@ -67,4 +67,18 @@ class FileViewerTest {
         ui.onNodeWithText("Go").performClick()
         ui.onNodeWithText("// Line 8").assertIsDisplayed()
     }
+
+    @Test fun leavingAnInteractivePageResetsScriptsAndSourceStillWorks() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/index.html")
+        val text=indexedText("<p>Hello</p>")
+        ui.setContent {MaterialTheme {FileViewer(target,text,1f,12L,12L,{})}}
+        val scripts=ui.onNodeWithContentDescription("Run JavaScript")
+        scripts.assertIsOff().performClick()
+        ui.onNodeWithText("Run scripts").performClick()
+        scripts.assertIsOn()
+        ui.onNodeWithContentDescription("View source").performClick()
+        ui.onNodeWithText("<p>Hello</p>").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Show preview").performClick()
+        scripts.assertIsOff()
+    }
 }

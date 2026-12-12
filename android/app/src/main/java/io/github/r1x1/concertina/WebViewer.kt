@@ -1,0 +1,186 @@
+package io.github.r1x1.concertina
+
+import android.annotation.SuppressLint
+import android.view.View
+import android.webkit.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import java.io.ByteArrayInputStream
+import kotlinx.coroutines.*
+
+@Composable internal fun WebViewer(
+    file: ViewerFile,text: FilePreview.Text,syntax: SourceSyntax,source: ()->Unit,
+) {
+    val html=syntax.mode==TextMode.HTML
+    val dark=MaterialTheme.colorScheme.surface.luminance()<.5f
+    var scripts by remember {mutableStateOf(false)}
+    var confirm by remember {mutableStateOf(false)}
+    var find by remember {mutableStateOf(false)}
+    var query by remember {mutableStateOf("")}
+    var matches by remember {mutableIntStateOf(0)}
+    var result by remember {mutableIntStateOf(0)}
+    var web by remember {mutableStateOf<WebView?>(null)}
+    var ready by remember {mutableStateOf(false)}
+    var blocked by remember {mutableStateOf(false)}
+    var failed by remember {mutableStateOf(false)}
+    var reload by remember {mutableIntStateOf(0)}
+    val payload by key(text,dark,scripts,reload) {
+        produceState<String?>(null) {
+            try {
+                value=withContext(Dispatchers.Default) {webDocument(text.source,syntax.mode,dark,scripts).webPayload()}
+            } catch(canceled: CancellationException) {throw canceled}
+            catch(error: Exception) {failed=true}
+        }
+    }
+    LaunchedEffect(web,ready,query) {
+        matches=0
+        if(ready) {
+            if(query.isBlank()) web?.clearMatches()
+            else {
+                delay(120)
+                web?.findAllAsync(query)
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        if(find) {
+            val count=when {
+                query.isBlank() -> ""
+                matches==0 -> "No results"
+                else -> "${result+1} / $matches"
+            }
+            ViewerFind(query,{query=it},count,{query="";find=false},matches>0,{web?.findNext(it>0)},"Find on page")
+        } else {
+            ViewerHeader(file,if(html) "HTML · Offline" else syntax.name) {
+                if(syntax.mode!=TextMode.SVG) ChromeButton(ChromeIcon.SEARCH,"Find on page",ready) {find=true}
+                ChromeButton(ChromeIcon.CODE,"View source",onClick=source)
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(),contentAlignment=Alignment.Center) {
+            val data=payload
+            when {
+                failed -> Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text("Couldn’t display this page.",style=SettingsType.body)
+                    FilledTonalButton(onClick={failed=false;ready=false;reload++}) {Text("Try again")}
+                    TextButton(onClick=source) {Text("View source")}
+                }
+                data==null -> CircularProgressIndicator()
+                else -> key(text,dark,scripts,reload) {
+                    val background=MaterialTheme.colorScheme.surface.toArgb()
+                    AndroidView(factory={context->
+                        try {
+                            WebView(context).apply {
+                                configurePreviewPage(scripts,onReady={ready=true},onBlocked={blocked=true},
+                                    onFailure={failed=true})
+                                if(!html) setBackgroundColor(background)
+                                setFindListener {active,total,done->if(done) {matches=total;result=active}}
+                                web=this
+                                loadData(data,"text/html","base64")
+                            }
+                        } catch(error: RuntimeException) {
+                            failed=true
+                            View(context)
+                        }
+                    },modifier=Modifier.fillMaxSize(),onRelease={view->
+                        if(view is WebView) {
+                            if(web===view) web=null
+                            view.stopLoading()
+                            view.setFindListener(null)
+                            view.destroy()
+                        }
+                    })
+                    if(!ready) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+                    LifecycleResumeEffect(web) {
+                        val current=web
+                        current?.onResume()
+                        onPauseOrDispose {if(web===current) current?.onPause()}
+                    }
+                }
+            }
+        }
+        if(blocked) {
+            Row(Modifier.fillMaxWidth().padding(start=16.dp,end=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text("Outside links are disabled in this offline preview.",Modifier.weight(1f),style=SettingsType.detail)
+                ChromeButton(ChromeIcon.CLOSE,"Dismiss message") {blocked=false}
+            }
+        }
+        if(html && !find && !failed) {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                ChromeButton(ChromeIcon.REFRESH,"Reload page") {ready=false;blocked=false;reload++}
+                Spacer(Modifier.weight(1f))
+                Text("JavaScript",style=SettingsType.paneDetail)
+                Spacer(Modifier.width(12.dp))
+                Switch(scripts,onCheckedChange={enable->
+                    if(enable) confirm=true else {ready=false;scripts=false}
+                },modifier=Modifier.semantics {contentDescription="Run JavaScript"})
+            }
+        }
+    }
+    if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Run scripts for this preview?")},
+        text={Text("Only run code from a file you trust. The page will reload. Scripts turn off when you leave the preview.")},
+        confirmButton={TextButton(onClick={confirm=false;ready=false;scripts=true}) {Text("Run scripts")}},
+        dismissButton={TextButton(onClick={confirm=false}) {Text("Cancel")}})
+}
+
+/** No app bridge, remote resources, file/content URIs, persistent DOM storage or external intents.
+ * loadData gives the document an opaque origin. Embedded scripts require a separate user action. */
+@SuppressLint("SetJavaScriptEnabled")
+@Suppress("DEPRECATION")
+internal fun WebView.configurePreviewPage(
+    scripts: Boolean,onReady: ()->Unit,onBlocked: ()->Unit,onFailure: ()->Unit,
+) {
+    isSaveEnabled=false
+    importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+    settings.apply {
+        allowContentAccess=false
+        allowFileAccess=false
+        allowFileAccessFromFileURLs=false
+        allowUniversalAccessFromFileURLs=false
+        blockNetworkLoads=true
+        domStorageEnabled=false
+        cacheMode=WebSettings.LOAD_NO_CACHE
+        javaScriptCanOpenWindowsAutomatically=false
+        javaScriptEnabled=scripts
+        mediaPlaybackRequiresUserGesture=true
+        setGeolocationEnabled(false)
+        setSupportMultipleWindows(true)
+        setSupportZoom(true)
+        builtInZoomControls=true
+        displayZoomControls=false
+        useWideViewPort=true
+        loadWithOverviewMode=true
+    }
+    setDownloadListener {_,_,_,_,_->onBlocked()}
+    webViewClient=object: WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView,request: WebResourceRequest): WebResourceResponse? {
+            return when(request.url.scheme) {
+                "data","blob" -> null
+                else -> WebResourceResponse("text/plain","utf-8",ByteArrayInputStream(ByteArray(0)))
+            }
+        }
+        override fun shouldOverrideUrlLoading(view: WebView,request: WebResourceRequest): Boolean {
+            val uri=request.url
+            if(uri.fragment!=null && uri.scheme=="data" &&
+                uri.toString().substringBefore('#')==view.url?.substringBefore('#')) return false
+            onBlocked()
+            return true
+        }
+        override fun onPageFinished(view: WebView,url: String) {onReady()}
+        override fun onRenderProcessGone(view: WebView,detail: RenderProcessGoneDetail): Boolean {
+            onFailure()
+            return true
+        }
+    }
+}

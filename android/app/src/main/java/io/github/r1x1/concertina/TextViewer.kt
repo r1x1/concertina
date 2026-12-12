@@ -32,7 +32,14 @@ import kotlinx.coroutines.*
 
 @Composable internal fun TextDocument(file: ViewerFile,text: FilePreview.Text) {
     val syntax=remember(file) {sourceSyntax(file.name)}
-    SourceReader(file,text,syntax)
+    val rendered=!text.truncated && text.source.isNotEmpty() && when(syntax.mode) {
+        TextMode.HTML,TextMode.SVG -> true
+        TextMode.MARKDOWN -> text.source.length<=750_000
+        else -> false
+    }
+    var source by remember(text) {mutableStateOf(file.target.line!=null)}
+    if(rendered && !source) WebViewer(file,text,syntax) {source=true}
+    else SourceReader(file,text,syntax,if(rendered) {{source=false}} else null)
 }
 
 @Composable internal fun SourceReader(file: ViewerFile,text: FilePreview.Text,syntax: SourceSyntax,preview: (()->Unit)?=null) {
