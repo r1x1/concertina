@@ -139,6 +139,19 @@ class FileViewerTest {
                 ui.onNode(hasSetTextAction()).performTextInput("2")
                 ui.onNodeWithText("Go").performClick()
                 ui.onNodeWithText("2 / 3").assertIsDisplayed()
+                if(android.os.Build.VERSION.SDK_INT>=35) {
+                    val first=(preview as FilePreview.Pdf).find(0,"Page",10).single()
+                    assertEquals(0,first.page)
+                    assertTrue(first.bounds.first().centerX() in .08f..0.5f)
+                    assertTrue(first.bounds.first().centerY() in .18f..0.3f)
+                    ui.onNodeWithContentDescription("Find in PDF").performClick()
+                    ui.onNode(hasSetTextAction()).performTextInput("Page")
+                    ui.waitUntil(20_000) {ui.onAllNodesWithText("1 / 3").fetchSemanticsNodes().size==2}
+                    ui.onNodeWithContentDescription("Next result").performClick()
+                    ui.onAllNodesWithText("2 / 3").assertCountEquals(2)
+                    ui.onNodeWithContentDescription("Close search").performClick()
+                    ui.onNodeWithText("2 / 3").assertIsDisplayed()
+                } else ui.onNodeWithContentDescription("Find in PDF").assertDoesNotExist()
             }
         }
     }

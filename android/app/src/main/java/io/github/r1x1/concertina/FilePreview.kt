@@ -5,10 +5,12 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
 import java.io.File
 import kotlin.math.min
@@ -16,6 +18,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+internal class PdfMatch(val page: Int,val bounds: List<RectF>)
 
 internal sealed interface FilePreview {
     class Picture(val drawable: Drawable,val width: Int,val height: Int,val detail: PictureDetail?=null): FilePreview,AutoCloseable {
@@ -72,6 +76,19 @@ internal sealed interface FilePreview {
                 tile
             }
         } catch(_: Exception) {null}
+
+        @RequiresApi(35)
+        @Synchronized fun find(index: Int,query: String,limit: Int): List<PdfMatch> =
+            renderer.openPage(index).use {page->
+                val width=page.width.toFloat()
+                val height=page.height.toFloat()
+                page.searchText(query).asSequence().take(limit).mapNotNull {match->
+                    val rects=match.bounds.take(256).filterNot {it.isEmpty}.map {
+                        RectF(it.left/width,it.top/height,it.right/width,it.bottom/height)
+                    }
+                    if(rects.isEmpty()) null else PdfMatch(index,rects)
+                }.toList()
+            }
 
         @Synchronized override fun close()=renderer.close()
     }

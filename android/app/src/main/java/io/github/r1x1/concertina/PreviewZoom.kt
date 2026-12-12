@@ -98,11 +98,22 @@ internal class PreviewZoom(
     fun toggle(at: Offset=center)=zoomTo(if(zoomed) 1f else doubleTapScale,at)
 
     fun zoomTo(value: Float,at: Offset=center) {
-        stop()
         val next=value.coerceIn(1f,limit)
         val start=Offset(x,y)
+        animateTo(next,start+(at-center-start)*(1-next/scale))
+    }
+
+    // Bring a result into view without resetting the reader's chosen text size.
+    fun reveal(fractionX: Float,fractionY: Float) {
+        if(!zoomed) return
+        val end=Offset((.5f-fractionX)*fittedWidth*scale,(.5f-fractionY)*fittedHeight*scale)
+        if(abs(end.x-x)>width*.36f || abs(end.y-y)>height*.36f) animateTo(scale,end)
+    }
+
+    private fun animateTo(next: Float,end: Offset) {
+        stop()
+        val start=Offset(x,y)
         val startScale=scale
-        val end=start+(at-center-start)*(1-next/startScale)
         val toX=end.x.coerceIn(-horizontal(next),horizontal(next))
         val toY=end.y.coerceIn(-vertical(next),vertical(next))
         motion=scope.launch {

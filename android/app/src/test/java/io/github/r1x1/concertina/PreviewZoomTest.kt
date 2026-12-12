@@ -68,6 +68,18 @@ class PreviewZoomTest {
         assertEquals(0f,zoom.y,.001f)
     }
 
+    @Test fun revealingAResultPansOnlyWhenNeededAndKeepsTheZoom()=runBlocking(Frames()) {
+        val zoom=PreviewZoom(this,exponentialDecay(),400,800,1600,3200)
+        zoom.transform(Offset(200f,400f),Offset.Zero,3f)
+        zoom.reveal(.51f,.52f)
+        assertTrue(coroutineContext.job.children.none())
+        zoom.reveal(.85f,.1f)
+        coroutineContext.job.children.toList().joinAll()
+        assertEquals(3f,zoom.scale,.001f)
+        assertEquals(-400f,zoom.x,.001f)
+        assertEquals(800f,zoom.y,.001f)
+    }
+
     @Test fun releaseUsesDirectionAndDistanceAndReboundsOnACanceledDrag()=runBlocking(Frames()) {
         val zoom=PreviewZoom(this,exponentialDecay(),400,800,1000,2000)
         var closed=false

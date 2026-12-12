@@ -1,6 +1,8 @@
 package io.github.r1x1.concertina
 
 import android.graphics.Bitmap
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,9 +21,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -34,13 +41,26 @@ import kotlinx.coroutines.*
     val pager=rememberPagerState {pdf.pages}
     var reading by remember {mutableStateOf(false)}
     var overview by remember {mutableStateOf(false)}
+    var finding by remember {mutableStateOf(false)}
+    var match by remember {mutableStateOf<PdfMatch?>(null)}
+    val keyboard=LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxSize()) {
-        if(!reading) ViewerHeader(file,"PDF · ${pdf.pages} ${if(pdf.pages==1) "page" else "pages"}") {
-            if(pdf.pages>1) ChromeButton(ChromeIcon.GRID,"Browse pages") {overview=true}
+        if(finding && Build.VERSION.SDK_INT>=35) {
+            PdfSearch(pdf,close={finding=false;match=null}) {
+                match=it
+                if(it!=null && it.page!=pager.currentPage) pager.requestScrollToPage(it.page)
+            }
+        } else if(!reading) {
+            ViewerHeader(file,"PDF · ${pdf.pages} ${if(pdf.pages==1) "page" else "pages"}") {
+                if(Build.VERSION.SDK_INT>=35) ChromeButton(ChromeIcon.SEARCH,"Find in PDF") {finding=true}
+                if(pdf.pages>1) ChromeButton(ChromeIcon.GRID,"Browse pages") {overview=true}
+            }
         }
         HorizontalPager(pager,Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.surfaceContainerHighest),
             pageSpacing=12.dp) {index->
-            PdfPage(pdf,index,pager.settledPage==index) {reading=!reading}
+            PdfPage(pdf,index,pager.settledPage==index,match?.takeIf {it.page==index}) {
+                if(finding) keyboard?.hide() else reading=!reading
+            }
         }
         if(!reading && pdf.pages>1) PageNavigation(pager,"page")
     }
@@ -48,6 +68,50 @@ import kotlinx.coroutines.*
         overview=false
         pager.requestScrollToPage(it)
     }
+}
+
+@RequiresApi(35)
+@Composable private fun PdfSearch(pdf: FilePreview.Pdf,close: ()->Unit,highlight: (PdfMatch?)->Unit) {
+    var query by remember {mutableStateOf("")}
+    val term=query.trim()
+    val hits=remember(term) {mutableStateListOf<PdfMatch>()}
+    var position by remember(term) {mutableIntStateOf(0)}
+    var searching by remember(term) {mutableStateOf(term.isNotEmpty())}
+    var partial by remember(term) {mutableStateOf(false)}
+    val active=hits.getOrNull(position)
+    LaunchedEffect(active) {highlight(active)}
+    LaunchedEffect(term) {
+        if(term.isEmpty()) return@LaunchedEffect
+        delay(200)
+        // Publish the first results while the remaining pages are still being searched.
+        withContext(Dispatchers.IO) {
+            var remaining=1000
+            for(page in 0 until pdf.pages) {
+                ensureActive()
+                val pageHits=try {pdf.find(page,term,remaining)} catch(_: Exception) {
+                    withContext(Dispatchers.Main.immediate) {partial=true}
+                    continue
+                }
+                if(pageHits.isEmpty()) continue
+                remaining-=pageHits.size
+                withContext(Dispatchers.Main.immediate) {
+                    hits.addAll(pageHits)
+                    if(remaining==0) partial=true
+                }
+                if(remaining==0) break
+            }
+        }
+        searching=false
+    }
+    val count=when {
+        term.isEmpty() -> ""
+        hits.isNotEmpty() -> "${position+1} / ${hits.size}"+if(searching || partial) "+" else ""
+        searching -> "Searching…"
+        partial -> "Incomplete"
+        else -> "No results"
+    }
+    ViewerFind(query,{query=it},count,close,hits.isNotEmpty(),
+        {position=(position+it+hits.size)%hits.size},"Find in PDF")
 }
 
 @Composable private fun PdfOverview(pdf: FilePreview.Pdf,current: Int,close: ()->Unit,choose: (Int)->Unit) {
@@ -109,7 +173,7 @@ import kotlinx.coroutines.*
     }
 }
 
-@Composable private fun PdfPage(pdf: FilePreview.Pdf,index: Int,current: Boolean,toggle: ()->Unit) {
+@Composable private fun PdfPage(pdf: FilePreview.Pdf,index: Int,current: Boolean,match: PdfMatch?,toggle: ()->Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(),contentAlignment=Alignment.Center) {
         val width=constraints.maxWidth
         val page by produceState<Result<Bitmap>?>(null,pdf,index,width) {
@@ -129,8 +193,24 @@ import kotlinx.coroutines.*
                 val zoom=rememberPreviewZoom(pageWidth,pageHeight)
                 val onTap by rememberUpdatedState(toggle)
                 LaunchedEffect(current) {if(!current && zoom.zoomed) zoom.zoomTo(1f)}
+                LaunchedEffect(match,zoom) {
+                    match?.bounds?.firstOrNull()?.let {zoom.reveal(it.centerX(),it.centerY())}
+                }
                 Image(remember(bitmap) {bitmap.asImageBitmap()},"Page ${index+1}",
                     Modifier.fillMaxSize().previewGestures(zoom) {onTap()}.zoomLayer(zoom)
+                        .drawWithContent {
+                            drawContent()
+                            if(match!=null) {
+                                val fit=minOf(size.width/pageWidth,size.height/pageHeight)
+                                val w=fit*pageWidth
+                                val h=fit*pageHeight
+                                val origin=Offset((size.width-w)/2,(size.height-h)/2)
+                                for(rect in match.bounds) {
+                                    drawRect(Color(0x77FFBA11),origin+Offset(w*rect.left,h*rect.top),
+                                        Size(w*rect.width(),h*rect.height()))
+                                }
+                            }
+                        }
                         .detailLayer(bitmap,pageWidth,pageHeight,bitmap.width,zoom) {region->
                             pdf.detail(index,pageWidth,pageHeight,region)
                         })
