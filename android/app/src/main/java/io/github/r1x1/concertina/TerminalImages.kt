@@ -37,15 +37,19 @@ private fun argbPixels(rgba: ByteArray,start: Int,count: Int): IntArray = IntArr
 
 internal class TerminalImages {
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val target=RectF()
+    private val source=Rect()
     fun draw(canvas: Canvas,screen: TerminalScreen,layer: Int,left: Float,top: Float,right: Float,bottom: Float,cw: Float,ch: Float) {
+        if(screen.images.none {it.layer==layer}) return
         val sx=cw/screen.imageCellWidth.coerceAtLeast(1);val sy=ch/screen.imageCellHeight.coerceAtLeast(1)
         val save=canvas.save();canvas.clipRect(left,top,right,bottom)
         for(p in screen.images) {
             if(p.layer!=layer) continue
             val x=left+p.col*cw+p.offsetX*sx;val y=top+p.row*ch+p.offsetY*sy
-            val target=RectF(x,y,x+p.width*sx,y+p.height*sy)
-            if(!RectF.intersects(target,RectF(left,top,right,bottom))) continue
-            canvas.drawBitmap(checkNotNull(p.image.bitmap),Rect(p.sourceX,p.sourceY,p.sourceX+p.sourceWidth,p.sourceY+p.sourceHeight),target,paint)
+            target.set(x,y,x+p.width*sx,y+p.height*sy)
+            if(!target.intersects(left,top,right,bottom)) continue
+            source.set(p.sourceX,p.sourceY,p.sourceX+p.sourceWidth,p.sourceY+p.sourceHeight)
+            canvas.drawBitmap(checkNotNull(p.image.bitmap),source,target,paint)
         }
         canvas.restoreToCount(save)
     }

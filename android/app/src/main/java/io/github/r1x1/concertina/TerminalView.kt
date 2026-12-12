@@ -400,34 +400,39 @@ class TerminalView(context: Context) : View(context) {
         } else null
         val slide=slideFor(frame)
         if(slide!=0f) {canvas.save();canvas.clipRect(0f,insetTop,width.toFloat(),height-insetBottom);canvas.translate(0f,-slide)}
-        if(frame.images.isEmpty()) {
-        if(slide<0f) frame.above.forEachIndexed {i,row->drawLooseRow(canvas,row,visibleColumns,insetTop-(frame.above.size-i)*cellHeight)}
-        if(slide>0f) frame.below.forEachIndexed {i,row->drawLooseRow(canvas,row,visibleColumns,insetTop+(visibleRows+i)*cellHeight)}
-        for(y in 0 until visibleRows) {
-            val cells=frame.lines[y]
-            val cursor=paddingCursor.takeIf {y==anchorRow}
-            var row=recorded[y]
-            val links=rowLinks[y]
-            if(row==null || !row.recording.valid || !sameCells(row.cells,cells) || row.links!=links || row.paddingCursorColumn!=cursor?.x) {
-                val origin=if(y==0) 0f else insetTop+y*cellHeight
-                val top=if(y==0) insetTop else 0f
-                val bottom=if(y==visibleRows-1) height-origin else top+cellHeight
-                val recording=row?.recording ?: TerminalRowRecording.create(canvas.isHardwareAccelerated)
-                recording.record(width,bottom.toInt().coerceAtLeast(1)) { target ->
-                    drawRow(target,cells,visibleColumns,top,bottom,paddingCursor=cursor)
-                    target.save();target.clipRect(insetHorizontal,top,width-insetHorizontal,top+cellHeight)
-                    backgroundPaint.color=palette.accent;backgroundPaint.strokeWidth=resources.displayMetrics.density.coerceAtLeast(1f)
-                    for(link in links) target.drawLine(insetHorizontal+link.start*cellWidth,top+baseline+2,
-                        insetHorizontal+link.end*cellWidth,top+baseline+2,backgroundPaint)
-                    target.restore()
-                }
-                row=RecordedRow(cells,recording,links,cursor?.x);recorded[y]=row;recordedRowCount++
-            }
-            canvas.save();canvas.translate(0f,if(y==0) 0f else insetTop+y*cellHeight)
-            row.recording.draw(canvas);canvas.restore()
+        fun images(layer: Int) {
+            if(frame.images.isNotEmpty()) terminalImages.draw(canvas,frame,layer,insetHorizontal,insetTop,
+                width-insetHorizontal,height-insetBottom,cellWidth,cellHeight)
         }
+        images(0)
+        // Only images between cell backgrounds and glyphs require splitting the row pass.
+        if(frame.images.none {it.layer==1}) {
+            if(slide<0f) frame.above.forEachIndexed {i,row->drawLooseRow(canvas,row,visibleColumns,insetTop-(frame.above.size-i)*cellHeight)}
+            if(slide>0f) frame.below.forEachIndexed {i,row->drawLooseRow(canvas,row,visibleColumns,insetTop+(visibleRows+i)*cellHeight)}
+            for(y in 0 until visibleRows) {
+                val cells=frame.lines[y]
+                val cursor=paddingCursor.takeIf {y==anchorRow}
+                var row=recorded[y]
+                val links=rowLinks[y]
+                if(row==null || !row.recording.valid || !sameCells(row.cells,cells) || row.links!=links || row.paddingCursorColumn!=cursor?.x) {
+                    val origin=if(y==0) 0f else insetTop+y*cellHeight
+                    val top=if(y==0) insetTop else 0f
+                    val bottom=if(y==visibleRows-1) height-origin else top+cellHeight
+                    val recording=row?.recording ?: TerminalRowRecording.create(canvas.isHardwareAccelerated)
+                    recording.record(width,bottom.toInt().coerceAtLeast(1)) { target ->
+                        drawRow(target,cells,visibleColumns,top,bottom,paddingCursor=cursor)
+                        target.save();target.clipRect(insetHorizontal,top,width-insetHorizontal,top+cellHeight)
+                        backgroundPaint.color=palette.accent;backgroundPaint.strokeWidth=resources.displayMetrics.density.coerceAtLeast(1f)
+                        for(link in links) target.drawLine(insetHorizontal+link.start*cellWidth,top+baseline+2,
+                            insetHorizontal+link.end*cellWidth,top+baseline+2,backgroundPaint)
+                        target.restore()
+                    }
+                    row=RecordedRow(cells,recording,links,cursor?.x);recorded[y]=row;recordedRowCount++
+                }
+                canvas.save();canvas.translate(0f,if(y==0) 0f else insetTop+y*cellHeight)
+                row.recording.draw(canvas);canvas.restore()
+            }
         } else {
-            fun images(layer: Int)=terminalImages.draw(canvas,frame,layer,insetHorizontal,insetTop,width-insetHorizontal,height-insetBottom,cellWidth,cellHeight)
             fun rows(pass: Int) {
                 for(y in 0 until visibleRows) {
                     val origin=if(y==0) 0f else insetTop+y*cellHeight
@@ -444,8 +449,9 @@ class TerminalView(context: Context) : View(context) {
                     canvas.restoreToCount(save)
                 }
             }
-            images(0);rows(1);images(1);rows(2);images(2)
+            rows(1);images(1);rows(2)
         }
+        images(2)
         if(slide!=0f) canvas.restore()
         canvas.save()
         canvas.clipRect(insetHorizontal,insetTop,width-insetHorizontal,height-insetBottom)
@@ -513,7 +519,7 @@ class TerminalView(context: Context) : View(context) {
         val previous=recordedOffset
         val previousApplicationLines=recordedApplicationLines
         recordedOffset=frame.scroll.offset
-        recordedApplicationLines=frame.lines.takeIf {frame.applicationScroll && frame.scroll.below==0L && frame.images.isEmpty()}
+        recordedApplicationLines=frame.lines.takeIf {frame.applicationScroll && frame.scroll.below==0L}
         if(previous==null || recorded.size!=visibleRows || visibleRows<4) return
         val distance=frame.scroll.offset-previous
         if(distance==0L) {

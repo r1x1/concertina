@@ -98,6 +98,30 @@ class TerminalSmoothScrollTest {
             }
         }
     }
+    @Test fun movingForegroundImageReusesTextAndMatchesFreshLayeredRendering() {
+        instrumentation.runOnMainSync {
+            val pixels=Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888).apply {eraseColor(0xff008800.toInt())}
+            val image=TerminalImage(7,1,2,2,pixels)
+            fun content(offset: Long,layer: Int)=frame(offset).copy(
+                inputFlags=3,scroll=TerminalScroll(20,0,20),
+                images=listOf(TerminalImagePlacement(image,layer,0,2,(58-offset).toInt(),0,0,160,80,0,0,2,2)))
+            val cached=view().apply {screen=content(50,2)}
+            draw(cached).recycle()
+            assertEquals(20,cached.recordedRowCount)
+            for((offset,layer) in listOf(51L to 2,50L to 0,51L to 1,52L to 2)) {
+                val before=cached.recordedRowCount
+                cached.scrollByPixels(100f)
+                cached.screen=content(offset,layer)
+                val actual=draw(cached)
+                val expected=draw(view().apply {screen=cached.screen})
+                assertTrue("Incorrect layers after moving image",actual.sameAs(expected))
+                if(layer==2) assertTrue("Re-recorded unchanged text",cached.recordedRowCount-before<=4)
+                actual.recycle();expected.recycle()
+            }
+            pixels.recycle()
+        }
+    }
+
     @Test fun tappingDuringMovementOnlyStopsItThenLinksUseTheSettledGrid() {
         instrumentation.runOnMainSync {
             val view=view();var opened="";view.onOpenLink={opened=it}
