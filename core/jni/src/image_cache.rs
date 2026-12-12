@@ -12,6 +12,20 @@ pub(super) struct ImageCache {
     pub visible: Vec<Placement>,
 }
 
+// The bundled compiler runtime's memcmp on Android checks one byte per
+// iteration. Compare four RGBA pixels at once without assuming alignment.
+fn same_pixels(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let (a, tail_a) = left.as_chunks::<16>();
+    let (b, tail_b) = right.as_chunks::<16>();
+    a.iter()
+        .zip(b)
+        .all(|(x, y)| u128::from_ne_bytes(*x) == u128::from_ne_bytes(*y))
+        && tail_a == tail_b
+}
+
 impl ImageCache {
     // A placement can use an older bitmap only when every RGBA byte agrees.
     // A reused ID by itself says nothing about the pixels, even on a scroll.
@@ -22,13 +36,17 @@ impl ImageCache {
         if let Some(index) = self.recent.iter().position(|old| old.id == image.id) {
             let old = self.recent.remove(index).unwrap();
             if old.width == image.width && old.height >= image.height {
-                let offset = if Arc::ptr_eq(&old, image) || old.rgba.starts_with(&image.rgba) {
-                    Some(0)
-                } else if old.height > image.height && old.rgba.ends_with(&image.rgba) {
-                    Some(old.height - image.height)
-                } else {
-                    None
-                };
+                let len = image.rgba.len();
+                let offset =
+                    if Arc::ptr_eq(&old, image) || same_pixels(&old.rgba[..len], &image.rgba) {
+                        Some(0)
+                    } else if old.height > image.height
+                        && same_pixels(&old.rgba[old.rgba.len() - len..], &image.rgba)
+                    {
+                        Some(old.height - image.height)
+                    } else {
+                        None
+                    };
                 if let Some(y) = offset {
                     self.recent.push_front(old.clone());
                     return (old, y);
@@ -78,6 +96,21 @@ mod tests {
             height: rows.len() as u32,
             rgba: rows.iter().flat_map(|&r| [r; 8]).collect(),
         })
+    }
+
+    #[test]
+    fn compares_unaligned_pixels_and_partial_chunks() {
+        let pixels = [1; 48];
+        for n in (4..=44).step_by(4) {
+            let crop = &pixels[4..4 + n];
+            let mut copy = crop.to_vec();
+            assert!(same_pixels(crop, &copy));
+            for i in 0..n {
+                copy[i] = 2;
+                assert!(!same_pixels(crop, &copy));
+                copy[i] = 1;
+            }
+        }
     }
 
     #[test]
