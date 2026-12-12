@@ -1,0 +1,74 @@
+package io.github.r1x1.concertina
+
+import java.io.File
+import java.util.zip.ZipFile
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+internal data class ArchiveMember(val path: String,val size: Long) {
+    val name=path.substringAfterLast('/')
+    val folder=path.substringBeforeLast('/',"")
+}
+
+/** Keep the central directory and the open descriptor, never a directory of extracted paths.
+ * Member names are labels only. A tap copies at most one entry into a random private file. */
+internal class PreviewArchive private constructor(
+    private val zip: ZipFile,val members: List<ArchiveMember>,val partial: Boolean,
+): FilePreview,AutoCloseable {
+    override fun close()=zip.close()
+
+    suspend fun preview(cache: File,member: ArchiveMember,show: suspend (FilePreview)->Unit) {
+        val entry=checkNotNull(zip.getEntry(member.path)) {"This entry is no longer available."}
+        check(entry.size in 0L..MAX_MEMBER_BYTES) {"This entry exceeds the 32 MB preview limit."}
+        TemporaryDownloads.stage(cache) {staged->
+            zip.getInputStream(entry).use {input->
+                staged.outputStream().use {out->
+                    val buffer=ByteArray(32*1024)
+                    var written=0L
+                    while(true) {
+                        currentCoroutineContext().ensureActive()
+                        val length=input.read(buffer)
+                        if(length<0) break
+                        written+=length
+                        check(written<=entry.size && written<=MAX_MEMBER_BYTES) {"Invalid archive entry."}
+                        out.write(buffer,0,length)
+                    }
+                    check(written==entry.size) {"Incomplete archive entry."}
+                }
+            }
+            showTemporaryPreview(staged,member.name,insideArchive=true,show)
+        }
+    }
+
+    companion object {
+        private const val MAX_MEMBER_BYTES=32L*1024L*1024L
+        private const val MAX_ENTRIES=5000
+
+        fun open(file: File): PreviewArchive {
+            val zip=ZipFile(file)
+            try {
+                val members=ArrayList<ArchiveMember>()
+                val entries=zip.entries()
+                val seen=HashSet<String>()
+                var partial=false
+                while(entries.hasMoreElements()) {
+                    if(members.size>=MAX_ENTRIES) {partial=true;break}
+                    val entry=entries.nextElement()
+                    if(entry.isDirectory) continue
+                    val name=entry.name
+                    if(name.isBlank() || name.length>1024 || name.startsWith('/') || name.any(Char::isISOControl) ||
+                        name.split('/','\\').any {it==".."} || !seen.add(name)) {
+                        partial=true
+                        continue
+                    }
+                    members.add(ArchiveMember(name,entry.size))
+                }
+                members.sortBy {it.path}
+                return PreviewArchive(zip,members,partial)
+            } catch(error: Throwable) {
+                zip.close()
+                throw error
+            }
+        }
+    }
+}

@@ -61,6 +61,7 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
                                     }
                                 }
                                 is FilePreview.Pdf -> PdfViewer(file,preview)
+                                is PreviewArchive -> ArchiveViewer(file,preview)
                                 is FilePreview.Text -> TextDocument(file,preview)
                                 else -> Unit
                             }

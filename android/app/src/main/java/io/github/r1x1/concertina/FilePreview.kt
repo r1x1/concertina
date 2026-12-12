@@ -69,7 +69,7 @@ private fun decodePicture(file: File): FilePreview.Picture {
     return FilePreview.Picture(drawable,width,height)
 }
 
-internal enum class PreviewKind { PICTURE, PDF, VIDEO, AUDIO, TEXT }
+internal enum class PreviewKind { PICTURE, PDF, VIDEO, AUDIO, ZIP, TEXT }
 
 internal fun previewKind(header: ByteArray,name: String): PreviewKind {
     val magic=String(header,Charsets.ISO_8859_1)
@@ -78,6 +78,7 @@ internal fun previewKind(header: ByteArray,name: String): PreviewKind {
     val brand=if(magic.startsWith("ftyp",4)) magic.drop(8).take(4) else null
     return when {
         magic.startsWith("%PDF-") -> PreviewKind.PDF
+        magic.startsWith("PK\u0003\u0004") || magic.startsWith("PK\u0005\u0006") -> PreviewKind.ZIP
         imageExtension(header)!=null || magic.startsWith("BM") && magic.startsWith("\u0000".repeat(4),6) ||
             brand in setOf("heic","heix","hevc","hevx","mif1","msf1","avif","avis") -> PreviewKind.PICTURE
         brand in setOf("M4A ","M4B ","M4P ") || magic.startsWith("ID3") || magic.startsWith("fLaC") ||
@@ -91,7 +92,9 @@ internal fun previewKind(header: ByteArray,name: String): PreviewKind {
 
 /** Decode off the main thread and unlink before display. The PDF and media players
  * seek through open descriptors. Neither needs a cache entry or a public URI. */
-internal suspend fun showTemporaryPreview(file: File,name: String=file.name,show: suspend (FilePreview)->Unit) {
+internal suspend fun showTemporaryPreview(
+    file: File,name: String=file.name,insideArchive: Boolean=false,show: suspend (FilePreview)->Unit,
+) {
     val header=ByteArray(32)
     file.inputStream().use {it.read(header)}
     val preview=when(val kind=previewKind(header,name)) {
@@ -100,6 +103,10 @@ internal suspend fun showTemporaryPreview(file: File,name: String=file.name,show
             try {FilePreview.Pdf(PdfRenderer(fd))} catch(error: Exception) {fd.close();throw error}
         }
         PreviewKind.PICTURE -> decodePicture(file)
+        PreviewKind.ZIP -> {
+            check(!insideArchive) {"Nested archives aren’t supported."}
+            PreviewArchive.open(file)
+        }
         PreviewKind.AUDIO,PreviewKind.VIDEO -> FilePreview.Media(
             ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY),kind==PreviewKind.AUDIO)
         PreviewKind.TEXT -> file.inputStream().use {previewText(it,file.length())}
