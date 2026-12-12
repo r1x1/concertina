@@ -20,6 +20,8 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
 - Tap **+** in the terminal header or choose **New pane** from a pane’s menu. New panes open to the right by default. Choose **Below** in **Settings → Display → New pane direction** to change their placement.
 - Use a tab or pane’s menu to rename, reorder or close it. Floating panes can be minimized or docked from their menus. Supported servers offer Undo after closing a pane or tab.
 - Opening a live pane requests control and the phone’s grid size. The terminal menu offers Take control and Release control.
+- Tap a highlighted absolute path or file link to preview an image, PDF, or UTF-8 text file. Pinch or double-tap to zoom. Back closes the preview. The app removes the temporary file before displaying the content. Long-press the link and choose **Save as…** to keep a copy.
+- For a Windows server running WSL, set **WSL distribution for file links** in the server editor if your distribution differs from the default, Debian. Paths under `/mnt/c/` use the corresponding Windows drive.
 - The terminal streams snapshot plus incremental VT, with real Ghostty
   scrollback, copy selection, OSC 8/printed links, Nerd Fonts and mouse-aware
   full-screen scrolling. Shared PTY dimensions affect other attached clients.

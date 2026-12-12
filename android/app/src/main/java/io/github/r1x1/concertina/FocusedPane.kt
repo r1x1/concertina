@@ -91,6 +91,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     swipeThumbnail: (String, String) -> TerminalScreen? = { _, _ -> null },
     pickerSelection: SwipePickerSelection? = null,
     swipeIndicatorTop: Dp = 0.dp,
+    onSaveFile: (String)->Unit = {},
 ) {
     val layout by client.displayLayout.collectAsState()
     val palette = LocalTerminalPalette.current
@@ -298,6 +299,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                             view.onPaste = onPaste
                             view.onNotice = onNotice
                             view.onOpenLink = onLink
+                            view.onSaveFile = onSaveFile
                             view.onInput = { input ->
                                 if (acceptInput && client.keyTarget() == target) {
                                     view.dismissImeSnapshot()

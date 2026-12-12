@@ -82,11 +82,19 @@ internal object TerminalLinks {
     }
     private fun detect(source: List<List<TerminalCell>>,firstRow: Int,columns: Int,partialStart: Boolean,partialEnd: Boolean): List<TerminalLink> {
         val explicit=ArrayList<TerminalLink>()
+        var lastAddress: String?=null
+        var resolved: String?=null
         source.forEachIndexed {offset,cells->
             val row=firstRow+offset
             for(cell in cells) {
                 if(cell.width<=0 || cell.x<0 || cell.x>=columns || cell.attributes and 16!=0) continue
-                val uri=cell.hyperlink?.let(::openableUrl) ?: continue
+                val address=cell.hyperlink ?: continue
+                // OSC 8 repeats the destination on every cell of the label.
+                if(address!=lastAddress) {
+                    lastAddress=address
+                    resolved=openableUrl(address)
+                }
+                val uri=resolved ?: continue
                 val previous=explicit.lastOrNull()
                 if(previous!=null && previous.row==row && previous.end==cell.x && previous.url==uri)
                     explicit[explicit.lastIndex]=previous.copy(end=(cell.x+cell.width).coerceAtMost(columns))

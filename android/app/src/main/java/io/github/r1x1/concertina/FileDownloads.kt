@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -46,7 +47,14 @@ internal data class CompletedDownload(
     val bytesTotal: Long,
 )
 
-internal class FileDownloads(private val context: Context,private val scope: CoroutineScope) {
+internal class FileDownloads(private val context: Context,private val scope: CoroutineScope,
+    private val receive: suspend (FileDownloadTarget, File, (Long, Long)->Unit)->Unit = ::receiveDownload,
+) {
+    init {scope.launch(Dispatchers.IO) {TemporaryDownloads.prepare(context.cacheDir)}}
+    var viewing by mutableStateOf<FileDownloadTarget?>(null)
+        private set
+    var preview by mutableStateOf<FilePreview?>(null)
+        private set
     var prompt by mutableStateOf<FileDownloadTarget?>(null)
     var pendingSave: FileDownloadTarget?=null
     var notice by mutableStateOf("")
@@ -107,24 +115,57 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
         if(canceled) notice="The download was canceled because the server changed or was removed."
     }
 
-    fun start(target: FileDownloadTarget,destination: Uri) {
+    fun open(target: FileDownloadTarget) {
+        if(active!=null || pendingSave!=null || prompt!=null) {
+            notice="Finish the current file download before starting another."
+            return
+        }
+        transfer(target,null)
+    }
+
+    fun start(target: FileDownloadTarget,destination: Uri) = transfer(target,destination)
+
+    private fun transfer(target: FileDownloadTarget,destination: Uri?) {
         if(active!=null) return
-        val mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(target.name.substringAfterLast('.',"").lowercase()) ?: "application/octet-stream"
         active=target
+        viewing=target.takeIf {destination==null}
         completed=null
-        fraction=null
-        bytesReceived=0L
-        bytesTotal=0L
+        notice=""
         job=scope.launch {
             try {
-                val savedBytes=withContext(Dispatchers.IO) {saveFile(target,destination)}
-                notice="Saved ${target.name}"
-                completed=CompletedDownload(target,destination,mime,savedBytes)
+                val savedBytes=withContext(Dispatchers.IO) {
+                    TemporaryDownloads.stage(context.cacheDir) {file->
+                        receive(target,file) {received,total->
+                            bytesReceived=received.coerceAtLeast(0L)
+                            bytesTotal=total.coerceAtLeast(0L)
+                            if(total>0) fraction=(received.toDouble()/total).toFloat().coerceIn(0f,1f)
+                        }
+                        currentCoroutineContext().ensureActive()
+                        val size=file.length()
+                        if(destination==null) {
+                            showTemporaryPreview(file) {content->
+                                withContext(Dispatchers.Main.immediate) {
+                                    preview=content
+                                    // Keep PDF ownership in the transfer coroutine until dismissal.
+                                    awaitCancellation()
+                                }
+                            }
+                        } else saveFile(file,destination)
+                        size
+                    }
+                }
+                if(destination!=null) {
+                    val mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(target.name.substringAfterLast('.',"").lowercase())
+                    notice="Saved ${target.name}"
+                    completed=CompletedDownload(target,destination,mime ?: "application/octet-stream",savedBytes)
+                }
             } catch(canceled: CancellationException) {
                 throw canceled
             } catch(error: Exception) {
-                notice=error.localizedMessage?.takeIf {it.isNotBlank()} ?: "Could not save the file."
+                notice=downloadError(target,error)
             } finally {
+                viewing=null
+                preview=null
                 active=null
                 fraction=null
                 bytesReceived=0L
@@ -134,56 +175,49 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
         }
     }
 
-    private suspend fun saveFile(target: FileDownloadTarget,destination: Uri): Long {
-        val staged=File.createTempFile("rex-download-",".part",context.cacheDir)
-        try {
-            val request=JSONObject().put("endpoint",target.server.endpoint)
-                .put("session",target.session).put("block",target.block)
-                .put("max_bytes",(staged.usableSpace - 64L * 1024 * 1024).coerceAtLeast(0))
-                .put("source",target.source).put("path",staged.absolutePath).put("ref","download:${UUID.randomUUID()}")
-            val handle=NativeBridge.downloadCreate(request.toString())
-            check(handle!=0L) {"Could not start the Rex download."}
-            try {
-                var revision=0L
-                while(true) {
-                    val status=awaitTransfer(handle,revision,NativeBridge::downloadDestroy)
-                    revision=status.optLong("revision")
-                    when(status.getString("phase")) {
-                        "done" -> break
-                        "unsupported" -> error("Update this Rex server to download files.")
-                        "failed","uncertain","canceled" -> error(status.optString("error").ifBlank {"Rex could not download this file."})
-                        "receiving" -> {
-                            val total=status.optLong("total")
-                            val received=status.optLong("sent")
-                            bytesReceived=received.coerceAtLeast(0L)
-                            bytesTotal=total.coerceAtLeast(0L)
-                            if(total>0) fraction=(received.toDouble()/total).toFloat().coerceIn(0f,1f)
-                        }
-                    }
-                }
-            } finally {NativeBridge.downloadDestroy(handle)}
-
-            currentCoroutineContext().ensureActive()
-            val stagedBytes=staged.length().coerceAtLeast(0L)
-            // Once the selected document is opened, finish replacing it even if
-            // cancellation arrives; stopping mid-copy can corrupt an existing file.
-            withContext(NonCancellable) {
-                val output=context.contentResolver.openOutputStream(destination,"wt")
-                    ?: error("Android couldn't open the selected destination.")
-                output.use {file->
-                    staged.inputStream().use {input->
-                        val buffer=ByteArray(DEFAULT_BUFFER_SIZE)
-                        while(true) {
-                            val count=input.read(buffer)
-                            if(count<0) break
-                            file.write(buffer,0,count)
-                        }
-                    }
-                }
-            }
-            return stagedBytes
-        } finally {staged.delete()}
+    // Once the selected document is opened, finish replacing it even if
+    // cancellation arrives. Stopping mid-copy can corrupt an existing file.
+    private suspend fun saveFile(file: File,destination: Uri) = withContext(NonCancellable) {
+        val output=context.contentResolver.openOutputStream(destination,"wt")
+            ?: error("Android couldn't open the selected destination.")
+        output.use {out->file.inputStream().use {it.copyTo(out)}}
     }
+}
+
+internal fun downloadError(target: FileDownloadTarget,error: Exception): String {
+    val message=error.message.orEmpty()
+    return when {
+        "is a directory" in message || "not a regular file" in message -> "${target.name} isn’t a regular file."
+        "code=not_found" in message || "does not exist" in message ->
+            "Couldn’t find ${target.name} on ${target.server.label}." +
+                if(target.wsl) " Check the path and WSL distribution (${target.server.wslDistribution})." else ""
+        "staging limit" in message -> "There isn’t enough temporary space for this file, or it exceeds 256 MB."
+        "code=" in message -> "Rex couldn’t read ${target.name}. Check the file and its permissions."
+        error is IllegalStateException && message.isNotBlank() -> message
+        else -> "Couldn’t open ${target.name} on ${target.server.label}. Try the link again."
+    }
+}
+
+private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,progress: (Long,Long)->Unit) {
+    val request=JSONObject().put("endpoint",target.server.endpoint)
+        .put("session",target.session).put("block",target.block)
+        .put("max_bytes",(staged.usableSpace - 64L * 1024 * 1024).coerceAtLeast(0))
+        .put("source",target.source).put("path",staged.absolutePath).put("ref","download:${UUID.randomUUID()}")
+    val handle=NativeBridge.downloadCreate(request.toString())
+    check(handle!=0L) {"Could not start the Rex download."}
+    try {
+        var revision=0L
+        while(true) {
+            val status=awaitTransfer(handle,revision,NativeBridge::downloadDestroy)
+            revision=status.optLong("revision")
+            when(status.getString("phase")) {
+                "done" -> break
+                "unsupported" -> error("Update this Rex server to download files.")
+                "failed","uncertain","canceled" -> error(status.optString("error").ifBlank {"Rex could not download this file."})
+                "receiving" -> progress(status.optLong("sent"),status.optLong("total"))
+            }
+        }
+    } finally {NativeBridge.downloadDestroy(handle)}
 }
 
 @Composable internal fun FileDownloadDialogs(downloads: FileDownloads,beforePicker: (()->Unit)->Unit) {
@@ -197,6 +231,11 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
     val completed=downloads.completed
     val prompt=downloads.prompt
     val scheme=MaterialTheme.colorScheme
+    val viewing=downloads.viewing
+    if(viewing!=null) {
+        FileViewer(viewing,downloads.preview,downloads.fraction,downloads.bytesReceived,downloads.bytesTotal,downloads::cancel)
+        return
+    }
     if (active != null) FloatingNotice(active, timeout = null) {
         val fullWidth=LocalNoticeFillsWidth.current
         val width=if(fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max=320.dp)

@@ -378,14 +378,20 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             )
         }
     }
-    fun openLink(url: String) {
-        val path=TerminalLinks.filePath(url)
+    fun openLink(url: String,save: Boolean=false) {
+        val file=TerminalLinks.fileReference(url)
         val local=LoopbackLink.parse(url)
         val active=ready && showingPane && selected==state.selectedBlock && session.isNotBlank()
         val server=model.activeServer
         when {
-            path!=null && active -> model.downloads.offer(FileDownloadTarget(server,session,selected,path,state.usesWsl(server,selected)))
-            path!=null -> model.downloads.notice="Reconnect to download this file."
+            file!=null && active -> {
+                val target=FileDownloadTarget(server,session,selected,file.path,state.usesWsl(server,selected),file.line)
+                if(save) model.downloads.offer(target)
+                else withUploadNetwork {
+                    if(model.servers.any {it.id==server.id && it.endpoint==server.endpoint}) model.downloads.open(target)
+                }
+            }
+            file!=null -> model.downloads.notice="Reconnect to open this file."
             local==null -> PortForwards.openBrowser(context,url)
             active -> withUploadNetwork({if(model.servers.any {it.id==server.id && it.endpoint==server.endpoint}) PortForwards.openLink(server,session,local)})
             else -> model.images.notice="Reconnect to forward this link."
@@ -504,7 +510,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             FocusedPane(
                                 client, state, selected, model.fontSize, controlled, showingPane, model.enterSubmits,
-                                imageCommit, ::pasteClipboard, ::openLink, { terminalView = it },
+                                imageCommit, ::pasteClipboard, {openLink(it)}, { terminalView = it },
+                                onSaveFile = {openLink(it,save=true)},
                                 onSwipe = { step ->
                                     if (canNavigatePanes) {
                                         resolveSwipeNeighbor(swipeTabs, selected, step)?.let { focusPaneTarget(it.pane.id) }
