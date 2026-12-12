@@ -81,4 +81,37 @@ class FileViewerTest {
         ui.onNodeWithContentDescription("Show preview").performClick()
         scripts.assertIsOff()
     }
+
+    @Test fun jsonUsesOriginalNumbersPathsAndExpandableChildren() {
+        val source="""{"samples":[{"test.name":12345678901234567890,"verified":true}]}"""
+        val json=requireNotNull(parseJson(source))
+        assertEquals("$.samples[0][\"test.name\"]",json.path(3))
+        assertEquals("12345678901234567890",json.fields[3].value)
+        assertEquals(listOf(1),json.visible(emptySet(),""))
+        assertEquals(listOf(1,2,3,4),json.visible(setOf(1,2),""))
+        assertEquals(listOf(4),json.visible(emptySet(),"true"))
+        assertNull(parseJson("[1,2"))
+        val target=FileDownloadTarget(server,"session","pane","/tmp/results.json")
+        val text=indexedText(source)
+        ui.setContent {MaterialTheme {FileViewer(target,text,1f,70L,70L,{})}}
+        ui.waitUntil(10_000) {ui.onAllNodesWithText("[0]").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("[0]").performClick()
+        ui.waitUntil(10_000) {ui.onAllNodesWithText("verified").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("verified").performClick()
+        ui.onNodeWithText("$.samples[0].verified").assertIsDisplayed()
+    }
+
+    @Test fun csvCanSortFilterAndOpenACompleteRow() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/samples.csv")
+        val text=indexedText("id,city\n10,Chicago\n2,Austin")
+        ui.setContent {MaterialTheme {FileViewer(target,text,1f,30L,30L,{})}}
+        ui.waitUntil(10_000) {ui.onAllNodesWithText("Chicago").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("id").performClick()
+        ui.onNodeWithContentDescription("Filter rows").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("aus")
+        ui.waitUntil(10_000) {ui.onAllNodesWithText("Chicago").fetchSemanticsNodes().isEmpty()}
+        ui.onNodeWithText("Austin").performClick()
+        ui.onNodeWithContentDescription("Copy city").assertIsDisplayed()
+        ui.onNodeWithText("Done").performClick()
+    }
 }

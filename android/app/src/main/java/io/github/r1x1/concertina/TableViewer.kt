@@ -1,0 +1,123 @@
+package io.github.r1x1.concertina
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+@Composable internal fun TableViewer(file: ViewerFile,table: PreviewTable,source: ()->Unit) {
+    val colors=MaterialTheme.colorScheme
+    var header by remember {mutableStateOf(table.hasHeader)}
+    var sort by remember {mutableIntStateOf(-1)}
+    var descending by remember {mutableStateOf(false)}
+    var find by remember {mutableStateOf(false)}
+    var query by remember {mutableStateOf("")}
+    var selected by remember {mutableIntStateOf(-1)}
+    val list=rememberLazyListState()
+    val rows by produceState<List<Int>?>(null,table,header,query,sort,descending) {
+        if(query.isNotEmpty()) delay(100)
+        value=withContext(Dispatchers.Default) {table.order(header,query,sort,descending)}
+        list.scrollToItem(0)
+    }
+    val visible=rows
+    val count=visible?.size ?: 0
+    Column(Modifier.fillMaxSize()) {
+        if(find) ViewerFind(query,{query=it},"$count rows",{query="";find=false},placeholder="Filter rows")
+        else DataHeader(file,"$count rows · ${table.columns} columns","Filter rows",{find=true},source)
+        when {
+            visible==null -> Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
+            else -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val widths=remember(table,maxWidth) {
+                    val extra=(maxWidth-table.widths.sum().dp).coerceAtLeast(0.dp)/table.columns
+                    table.widths.map {it.dp+extra}
+                }
+                // Header and rows share one horizontal scroll state, only the body scrolls vertically.
+                Column(Modifier.horizontalScroll(rememberScrollState())) {
+                    Row(Modifier.background(colors.surfaceContainerHigh)) {
+                        for(col in widths.indices) {
+                            val name=table.columnName(col,header)
+                            Row(Modifier.width(widths[col]).heightIn(min=48.dp).clickable {
+                                when {
+                                    sort!=col -> {sort=col;descending=false}
+                                    !descending -> descending=true
+                                    else -> {sort=-1;descending=false}
+                                }
+                            }.padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Text(name,Modifier.weight(1f),style=SettingsType.section,maxLines=1,
+                                    overflow=TextOverflow.Ellipsis,color=if(sort==col) colors.primary else colors.onSurface)
+                                if(sort==col) ChromeSymbol(if(descending) ChromeIcon.DOWN else ChromeIcon.UP,
+                                    Modifier.size(16.dp).semantics {contentDescription=if(descending) "Descending" else "Ascending"},colors.primary)
+                            }
+                        }
+                    }
+                    if(count==0) Text("No matching rows",Modifier.padding(20.dp),style=SettingsType.body)
+                    else LazyColumn(Modifier.width(widths.reduce {a,b->a+b}).fillMaxHeight(),state=list) {
+                        items(count,key={visible[it]}) {i->
+                            val row=visible[i]
+                            Row(Modifier.background(if(i%2==0) colors.surface else colors.surfaceContainerLow)
+                                .fillMaxWidth().heightIn(min=46.dp).clickable {selected=row},verticalAlignment=Alignment.CenterVertically) {
+                                for(col in widths.indices) {
+                                    val value=table.records[row].getOrNull(col).orEmpty()
+                                    Text(value.take(100),Modifier.width(widths[col]).padding(horizontal=10.dp),
+                                        maxLines=1,style=SettingsType.paneDetail.copy(fontFamily=MonoUi),overflow=TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().clickable {header=!header}.padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+            Checkbox(header,onCheckedChange={header=it})
+            Text("First row is a header",style=SettingsType.detail)
+            Spacer(Modifier.weight(1f))
+            if(sort>=0) TextButton(onClick={sort=-1;descending=false}) {Text("Reset sort")}
+        }
+    }
+    if(selected>=0) TableRowDetails(table,selected,header) {selected=-1}
+}
+
+@Composable internal fun DataHeader(file: ViewerFile,detail: String,search: String,find: ()->Unit,source: ()->Unit) {
+    ViewerHeader(file,detail) {
+        ChromeButton(ChromeIcon.SEARCH,search,onClick=find)
+        ChromeButton(ChromeIcon.CODE,"View source",onClick=source)
+    }
+}
+
+@Composable private fun TableRowDetails(table: PreviewTable,row: Int,header: Boolean,close: ()->Unit) {
+    val context=LocalContext.current
+    val values=table.records[row]
+    AlertDialog(onDismissRequest=close,title={Text("Row ${row+1}",style=SettingsType.title)},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+            for(column in 0 until table.columns) {
+                val name=table.columnName(column,header)
+                val value=values.getOrNull(column).orEmpty()
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    SelectionContainer(Modifier.weight(1f)) {
+                        Column {
+                            Text(name.take(512),style=SettingsType.section,color=MaterialTheme.colorScheme.primary)
+                            Text(value.ifEmpty {"—"},style=SettingsType.body)
+                        }
+                    }
+                    ChromeButton(ChromeIcon.COPY,"Copy ${name.take(100)}",value.isNotEmpty()) {
+                        context.copyPreviewText("Cell",value)
+                    }
+                }
+            }
+        }
+    },confirmButton={TextButton(onClick=close) {Text("Done")}})
+}

@@ -30,16 +30,40 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 
+internal sealed interface StructuredDocument
+
 @Composable internal fun TextDocument(file: ViewerFile,text: FilePreview.Text) {
     val syntax=remember(file) {sourceSyntax(file.name)}
-    val rendered=!text.truncated && text.source.isNotEmpty() && when(syntax.mode) {
+    val complete=!text.truncated && text.source.isNotEmpty()
+    val web=complete && when(syntax.mode) {
         TextMode.HTML,TextMode.SVG -> true
         TextMode.MARKDOWN -> text.source.length<=750_000
         else -> false
     }
+    val structured=complete && syntax.mode in setOf(TextMode.JSON,TextMode.CSV,TextMode.TSV)
     var source by remember(text) {mutableStateOf(file.target.line!=null)}
-    if(rendered && !source) WebViewer(file,text,syntax) {source=true}
-    else SourceReader(file,text,syntax,if(rendered) {{source=false}} else null)
+    val document by produceState<Result<StructuredDocument?>?>(null,text,syntax) {
+        if(structured) value=withContext(Dispatchers.Default) {
+            Result.success(when(syntax.mode) {
+                TextMode.CSV -> parseTable(text.source,',')
+                TextMode.TSV -> parseTable(text.source,'\t')
+                TextMode.JSON -> parseJson(text.source)
+                else -> null
+            })
+        }
+    }
+    val data=document?.getOrNull()
+    when {
+        source || !web && !structured -> {
+            val showPreview: (()->Unit)?=if(web || data!=null) {{source=false}} else null
+            SourceReader(file,text,syntax,showPreview)
+        }
+        web -> WebViewer(file,text,syntax) {source=true}
+        data is PreviewJson -> JsonViewer(file,data) {source=true}
+        data is PreviewTable -> TableViewer(file,data) {source=true}
+        document!=null -> SourceReader(file,text,syntax)
+        else -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
+    }
 }
 
 @Composable internal fun SourceReader(file: ViewerFile,text: FilePreview.Text,syntax: SourceSyntax,preview: (()->Unit)?=null) {
