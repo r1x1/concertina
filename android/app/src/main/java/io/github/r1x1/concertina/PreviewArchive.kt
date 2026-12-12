@@ -13,7 +13,7 @@ internal data class ArchiveMember(val path: String,val size: Long) {
 /** Keep the central directory and the open descriptor, never a directory of extracted paths.
  * Member names are labels only. A tap copies at most one entry into a random private file. */
 internal class PreviewArchive private constructor(
-    private val zip: ZipFile,val members: List<ArchiveMember>,val partial: Boolean,
+    private val zip: ZipFile,val members: List<ArchiveMember>,val partial: Boolean,val office: OfficeDocument?,
 ): FilePreview,AutoCloseable {
     override fun close()=zip.close()
 
@@ -44,7 +44,7 @@ internal class PreviewArchive private constructor(
         private const val MAX_MEMBER_BYTES=32L*1024L*1024L
         private const val MAX_ENTRIES=5000
 
-        fun open(file: File): PreviewArchive {
+        fun open(file: File,name: String=file.name): PreviewArchive {
             val zip=ZipFile(file)
             try {
                 val members=ArrayList<ArchiveMember>()
@@ -64,7 +64,13 @@ internal class PreviewArchive private constructor(
                     members.add(ArchiveMember(name,entry.size))
                 }
                 members.sortBy {it.path}
-                return PreviewArchive(zip,members,partial)
+                val office=try {
+                    when(name.substringAfterLast('.').lowercase()) {
+                        "xlsx","xlsm" -> OfficePackage(zip).workbook()
+                        else -> null
+                    }
+                } catch(_: Exception) {null} // Retain the package browser for large or malformed documents.
+                return PreviewArchive(zip,members,partial,office)
             } catch(error: Throwable) {
                 zip.close()
                 throw error

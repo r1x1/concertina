@@ -3,9 +3,9 @@ package io.github.r1x1.concertina
 import java.math.BigDecimal
 
 /** The source remains available when a delimited file is too large or irregular for a grid. */
-internal class PreviewTable(val records: List<List<String>>,val columns: Int): StructuredDocument {
+internal class PreviewTable(val records: List<List<String>>,val columns: Int,val sheet: Boolean=false): StructuredDocument {
     val widths=List(columns) {column->
-        val length=records.take(100).maxOf {it.getOrNull(column)?.length ?: 0}
+        val length=records.take(100).maxOfOrNull {it.getOrNull(column)?.length ?: 0} ?: 0
         (length*8+48).coerceIn(88,260)
     }
     val hasHeader=records.size>1 && records.first().size==columns &&
@@ -13,7 +13,7 @@ internal class PreviewTable(val records: List<List<String>>,val columns: Int): S
 
     fun columnName(index: Int,header: Boolean): String {
         if(header) records.first().getOrNull(index)?.takeIf(String::isNotBlank)?.let {return it}
-        return "Column ${index+1}"
+        return if(sheet) excelColumn(index) else "Column ${index+1}"
     }
 
     fun order(header: Boolean,query: String,sort: Int,descending: Boolean): List<Int> {

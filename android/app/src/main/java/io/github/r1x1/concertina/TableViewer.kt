@@ -18,7 +18,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-@Composable internal fun TableViewer(file: ViewerFile,table: PreviewTable,source: ()->Unit) {
+@Composable internal fun WorkbookViewer(file: ViewerFile,book: Workbook) {
+    var current by remember(book) {mutableIntStateOf(0)}
+    val sheet=book.sheets[current]
+    // Keep the tab strip's horizontal position across sheet changes.
+    val tabs=rememberScrollState()
+    key(sheet) {
+        TableViewer(file,sheet.table,sheetBar={
+            Row(Modifier.fillMaxWidth().horizontalScroll(tabs).padding(horizontal=12.dp),
+                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                for((number,item) in book.sheets.withIndex()) {
+                    FilterChip(number==current,onClick={current=number},label={
+                        Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=240.dp))
+                    })
+                }
+            }
+        },source=null)
+    }
+}
+
+@Composable internal fun TableViewer(
+    file: ViewerFile,table: PreviewTable,sheetBar: (@Composable ()->Unit)?=null,source: (()->Unit)?,
+) {
     val colors=MaterialTheme.colorScheme
     var header by remember {mutableStateOf(table.hasHeader)}
     var sort by remember {mutableIntStateOf(-1)}
@@ -42,7 +63,15 @@ import kotlinx.coroutines.withContext
     LaunchedEffect(visible) {if(count>0) list.scrollToItem(0)}
     Column(Modifier.fillMaxSize()) {
         if(find) ViewerFind(query,{query=it},"$count rows",{query="";find=false},placeholder="Filter rows")
-        else DataHeader(file,"$count rows · ${table.columns} columns","Filter rows",{find=true},source)
+        else {
+            val kind=if(table.sheet) "Excel · " else ""
+            DataHeader(file,"$kind$count rows · ${table.columns} columns","Filter rows",{find=true},source)
+        }
+        sheetBar?.invoke()
+        if(table.records.isEmpty()) {
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {Text("Empty sheet",style=SettingsType.body)}
+            return@Column
+        }
         when {
             visible==null -> Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
             else -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -98,10 +127,10 @@ import kotlinx.coroutines.withContext
     if(selected>=0) TableRowDetails(table,selected,header) {selected=-1}
 }
 
-@Composable internal fun DataHeader(file: ViewerFile,detail: String,search: String,find: ()->Unit,source: ()->Unit) {
+@Composable internal fun DataHeader(file: ViewerFile,detail: String,search: String,find: ()->Unit,source: (()->Unit)?) {
     ViewerHeader(file,detail) {
         ChromeButton(ChromeIcon.SEARCH,search,onClick=find)
-        ChromeButton(ChromeIcon.CODE,"View source",onClick=source)
+        if(source!=null) ChromeButton(ChromeIcon.CODE,"View source",onClick=source)
     }
 }
 

@@ -109,7 +109,7 @@ internal suspend fun showTemporaryPreview(
         PreviewKind.PICTURE -> decodePicture(file)
         PreviewKind.ZIP -> {
             check(!insideArchive) {"Nested archives aren’t supported."}
-            PreviewArchive.open(file)
+            PreviewArchive.open(file,name)
         }
         PreviewKind.AUDIO,PreviewKind.VIDEO -> FilePreview.Media(
             ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY),kind==PreviewKind.AUDIO)

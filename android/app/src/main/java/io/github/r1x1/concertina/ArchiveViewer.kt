@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
 @Composable internal fun ArchiveViewer(file: ViewerFile,archive: PreviewArchive) {
+    if(archive.office is Workbook) return WorkbookViewer(file,archive.office)
     var find by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var selected by remember {mutableStateOf<ArchiveMember?>(null)}
