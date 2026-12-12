@@ -2,11 +2,13 @@ package io.github.r1x1.concertina
 
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.pdf.PdfDocument
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -111,6 +113,34 @@ class FileViewerTest {
         ui.onNode(hasSetTextAction()).performTextInput("8")
         ui.onNodeWithText("Go").performClick()
         ui.onNodeWithText("// Line 8").assertIsDisplayed()
+    }
+
+    @Test fun pdfOverviewAndNumberEntryCanBothNavigateTheUnlinkedFile()=runBlocking {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/book.pdf")
+        val cache=InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        TemporaryDownloads.stage(cache) {file->
+            val pdf=PdfDocument()
+            try {
+                for(i in 1..3) {
+                    val page=pdf.startPage(PdfDocument.PageInfo.Builder(100,150,i).create())
+                    page.canvas.drawText("Page $i",8f,40f,android.graphics.Paint())
+                    pdf.finishPage(page)
+                }
+                file.outputStream().use(pdf::writeTo)
+            } finally {pdf.close()}
+            val bytes=file.length()
+            showTemporaryPreview(file) {preview->
+                assertFalse(file.exists())
+                ui.setContent {MaterialTheme {FileViewer(target,preview,1f,bytes,bytes,{})}}
+                ui.onNodeWithContentDescription("Browse pages").performClick()
+                ui.onNodeWithText("Page 3").performScrollTo().performClick()
+                ui.onNodeWithText("3 / 3").assertIsDisplayed()
+                ui.onNodeWithContentDescription("Go to page").performClick()
+                ui.onNode(hasSetTextAction()).performTextInput("2")
+                ui.onNodeWithText("Go").performClick()
+                ui.onNodeWithText("2 / 3").assertIsDisplayed()
+            }
+        }
     }
 
     @Test fun linkedRangesCanExtendToOffscreenLinesAndClearWithoutClosing() {

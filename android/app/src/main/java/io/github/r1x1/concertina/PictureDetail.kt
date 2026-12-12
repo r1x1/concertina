@@ -98,14 +98,23 @@ internal class PictureDetail private constructor(private val fd: ParcelFileDescr
     picture: FilePreview.Picture,bitmap: Bitmap,zoom: PreviewZoom,turns: Int,
 ): Modifier {
     val detail=picture.detail ?: return this
-    var crop by remember(detail,zoom,turns) {mutableStateOf<Pair<DetailRegion,Bitmap>?>(null)}
-    LaunchedEffect(detail,zoom,turns) {
+    return detailLayer(detail,picture.width,picture.height,bitmap.width,zoom,turns,detail::read)
+}
+
+/** A high-resolution patch stays attached to the page while it moves. Only the last
+ * resting viewport starts a read. Keep showing the base layer if a decoder declines. */
+@Composable internal fun Modifier.detailLayer(
+    key: Any,width: Int,height: Int,decodedWidth: Int,zoom: PreviewZoom,turns: Int=0,
+    read: (DetailRegion)->Bitmap?,
+): Modifier {
+    var crop by remember(key,zoom,turns) {mutableStateOf<Pair<DetailRegion,Bitmap>?>(null)}
+    LaunchedEffect(key,zoom,turns) {
         snapshotFlow {
-            detailRegion(picture.width,picture.height,bitmap.width,zoom.width,zoom.height,zoom.scale,zoom.x,zoom.y,turns)
+            detailRegion(width,height,decodedWidth,zoom.width,zoom.height,zoom.scale,zoom.x,zoom.y,turns)
         }.collectLatest {region->
             if(region==null) crop=null else {
                 delay(140)
-                val sharper=withContext(Dispatchers.IO) {detail.read(region)}
+                val sharper=withContext(Dispatchers.IO) {read(region)}
                 if(sharper!=null) crop=region to sharper
             }
         }
@@ -114,9 +123,9 @@ internal class PictureDetail private constructor(private val fd: ParcelFileDescr
         val tile=crop
         val paint=Paint(Paint.FILTER_BITMAP_FLAG)
         val dest=tile?.first?.let {region->
-            val fit=min(size.width/picture.width,size.height/picture.height)
-            val left=(size.width-fit*picture.width)*.5f
-            val top=(size.height-fit*picture.height)*.5f
+            val fit=min(size.width/width,size.height/height)
+            val left=(size.width-fit*width)*.5f
+            val top=(size.height-fit*height)*.5f
             RectF(left+fit*region.left,top+fit*region.top,left+fit*region.right,top+fit*region.bottom)
         }
         onDrawWithContent {

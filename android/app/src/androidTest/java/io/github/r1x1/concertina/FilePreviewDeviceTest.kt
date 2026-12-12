@@ -97,6 +97,7 @@ class FilePreviewDeviceTest {
                 for(i in 1..2) {
                     val page=pdf.startPage(PdfDocument.PageInfo.Builder(100,150,i).create())
                     page.canvas.drawColor(if(i==1) Color.RED else Color.BLUE)
+                    page.canvas.drawRect(64f,120f,65f,121f,android.graphics.Paint().apply {color=Color.GREEN})
                     pdf.finishPage(page)
                 }
                 file.outputStream().use(pdf::writeTo)
@@ -107,6 +108,12 @@ class FilePreviewDeviceTest {
                 assertEquals(2,pdf.pages)
                 assertEquals(Color.RED,pdf.render(0).getPixel(40,40))
                 assertEquals(Color.BLUE,pdf.render(1).getPixel(40,40))
+                assertEquals(384,pdf.render(1,thumbnail=true).height)
+                val tile=requireNotNull(pdf.detail(0,2000,3000,DetailRegion(1200,2300,1400,2500,2)))
+                assertEquals(100,tile.width)
+                assertEquals(Color.RED,tile.getPixel(35,55))
+                assertEquals(Color.GREEN,tile.getPixel(45,55))
+                assertEquals(Color.RED,tile.getPixel(55,55))
             }
         }
     }

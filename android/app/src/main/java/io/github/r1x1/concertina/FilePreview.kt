@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.pdf.PdfRenderer
@@ -38,8 +39,12 @@ internal sealed interface FilePreview {
 
         // PdfRenderer allows a single open page. Closing on the IO dispatcher
         // also waits for an in-flight render when the viewer is dismissed.
-        @Synchronized fun render(index: Int,viewport: Int=0): Bitmap = renderer.openPage(index).use {page->
-            val scale=if(viewport>0) viewport*2.0/page.width else 3.0
+        @Synchronized fun render(index: Int,viewport: Int=0,thumbnail: Boolean=false): Bitmap = renderer.openPage(index).use {page->
+            val scale=when {
+                thumbnail -> 384.0/maxOf(page.width,page.height)
+                viewport>0 -> viewport*2.0/page.width
+                else -> 3.0
+            }
             val (width,height)=previewSize(page.width,page.height,scale)
             createBitmap(width,height).apply {
                 eraseColor(Color.WHITE)
@@ -47,6 +52,26 @@ internal sealed interface FilePreview {
                 prepareToDraw()
             }
         }
+
+        // The virtual page is never allocated. Map its visible rectangle directly
+        // from PDF points into a bounded bitmap, so vector text stays sharp on zoom.
+        @Synchronized fun detail(index: Int,width: Int,height: Int,region: DetailRegion): Bitmap? = try {
+            renderer.openPage(index).use {page->
+                val w=region.right-region.left
+                val h=region.bottom-region.top
+                val tile=createBitmap((w+region.sample-1)/region.sample,(h+region.sample-1)/region.sample)
+                val sx=tile.width.toFloat()/w
+                val sy=tile.height.toFloat()/h
+                val transform=Matrix().apply {
+                    setScale(width*sx/page.width,height*sy/page.height)
+                    postTranslate(-region.left*sx,-region.top*sy)
+                }
+                tile.eraseColor(Color.WHITE)
+                page.render(tile,null,transform,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                tile.prepareToDraw()
+                tile
+            }
+        } catch(_: Exception) {null}
 
         @Synchronized override fun close()=renderer.close()
     }

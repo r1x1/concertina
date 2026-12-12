@@ -3,7 +3,11 @@ package io.github.r1x1.concertina
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -13,11 +17,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -27,14 +33,56 @@ import kotlinx.coroutines.*
 @Composable internal fun PdfViewer(file: ViewerFile,pdf: FilePreview.Pdf) {
     val pager=rememberPagerState {pdf.pages}
     var reading by remember {mutableStateOf(false)}
+    var overview by remember {mutableStateOf(false)}
     Column(Modifier.fillMaxSize()) {
-        if(!reading) ViewerHeader(file,"PDF · ${pdf.pages} ${if(pdf.pages==1) "page" else "pages"}")
+        if(!reading) ViewerHeader(file,"PDF · ${pdf.pages} ${if(pdf.pages==1) "page" else "pages"}") {
+            if(pdf.pages>1) ChromeButton(ChromeIcon.GRID,"Browse pages") {overview=true}
+        }
         HorizontalPager(pager,Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.surfaceContainerHighest),
             pageSpacing=12.dp) {index->
             PdfPage(pdf,index,pager.settledPage==index) {reading=!reading}
         }
         if(!reading && pdf.pages>1) PageNavigation(pager,"page")
     }
+    if(overview) PdfOverview(pdf,pager.currentPage,{overview=false}) {
+        overview=false
+        pager.requestScrollToPage(it)
+    }
+}
+
+@Composable private fun PdfOverview(pdf: FilePreview.Pdf,current: Int,close: ()->Unit,choose: (Int)->Unit) {
+    val grid=rememberLazyGridState(initialFirstVisibleItemIndex=(current-2).coerceAtLeast(0))
+    val colors=MaterialTheme.colorScheme
+    // PdfRenderer only opens one page at a time. Drop scrolled-away thumbnails
+    // from the queue before starting more work on its descriptor.
+    val queue=remember(pdf) {Dispatchers.IO.limitedParallelism(1)}
+    AlertDialog(onDismissRequest=close,title={Text("Pages",style=SettingsType.title)},
+        text={
+            LazyVerticalGrid(columns=GridCells.Adaptive(100.dp),state=grid,modifier=Modifier.fillMaxWidth(),
+                verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                items(pdf.pages) {index->
+                    val image by produceState<Bitmap?>(null,pdf,index) {
+                        value=withContext(queue) {
+                            try {pdf.render(index,thumbnail=true)} catch(_: Exception) {null}
+                        }
+                    }
+                    val active=current==index
+                    Column(Modifier.clip(MaterialTheme.shapes.medium)
+                        .background(if(active) colors.secondaryContainer else colors.surfaceContainerHigh)
+                        .clickable {choose(index)}.semantics {selected=active}.padding(8.dp),
+                        horizontalAlignment=Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(.78f),contentAlignment=Alignment.Center) {
+                            val bitmap=image
+                            if(bitmap==null) ChromeSymbol(ChromeIcon.FILE,color=colors.onSurfaceVariant)
+                            else Image(remember(bitmap) {bitmap.asImageBitmap()},null,Modifier.fillMaxSize())
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("Page ${index+1}",style=SettingsType.section,
+                            color=if(active) colors.onSecondaryContainer else colors.onSurface)
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick=close) {Text("Close")}})
 }
 
 @Composable internal fun PageNavigation(pager: PagerState,unit: String,overview: (()->Unit)?=null) {
@@ -74,11 +122,18 @@ import kotlinx.coroutines.*
             page==null -> CircularProgressIndicator()
             bitmap==null -> Text("Couldn’t display page ${index+1}.",style=SettingsType.body)
             else -> {
-                val zoom=rememberPreviewZoom(bitmap.width,bitmap.height)
+                // Virtual coordinates give the vector renderer room to zoom past
+                // the resolution of the inexpensive first pass.
+                val pageWidth=bitmap.width*8
+                val pageHeight=bitmap.height*8
+                val zoom=rememberPreviewZoom(pageWidth,pageHeight)
                 val onTap by rememberUpdatedState(toggle)
                 LaunchedEffect(current) {if(!current && zoom.zoomed) zoom.zoomTo(1f)}
                 Image(remember(bitmap) {bitmap.asImageBitmap()},"Page ${index+1}",
-                    Modifier.fillMaxSize().previewGestures(zoom) {onTap()}.zoomLayer(zoom))
+                    Modifier.fillMaxSize().previewGestures(zoom) {onTap()}.zoomLayer(zoom)
+                        .detailLayer(bitmap,pageWidth,pageHeight,bitmap.width,zoom) {region->
+                            pdf.detail(index,pageWidth,pageHeight,region)
+                        })
             }
         }
     }
