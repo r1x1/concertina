@@ -21,6 +21,7 @@ fun ProjectFiles() {
 
 @PreviewTest
 @Preview(name = "selection", widthDp = 344, heightDp = 380)
+@Preview(name = "selection-large", widthDp = 320, heightDp = 460, fontScale = 1.6f, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 fun SelectedFiles() {
     val folder = RemoteListing("C:\\Projects\\Desktop", listOf(
