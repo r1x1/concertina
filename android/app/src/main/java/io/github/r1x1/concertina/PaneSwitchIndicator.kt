@@ -53,6 +53,7 @@ private data class SwitchFrame(val target: SwipeNeighbor, val phase: PaneSwitchP
                 translationX = shown.direction * 48.dp.toPx() * (1f - alpha)
             }
         }) {
-        PaneSwitchPill(shown.target, shown.phase, shown.direction, lastDirection, shown.armed)
+        PaneSwitchPill(shown.target, shown.phase, direction = if (shown.direction == 0) lastDirection else shown.direction,
+            armed = shown.armed)
     }
 }

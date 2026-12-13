@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -49,12 +50,18 @@ class PaneSwitchIndicatorTest {
         indicator.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
             "Session 128 of 240, Release monitoring, Tab 4 of 18, Services, Pane 9 of 24, Pane 9"))
         val bounds = indicator.getUnclippedBoundsInRoot()
-        assertEquals(272f, (bounds.right - bounds.left).value, .5f)
-        listOf("128/240", "Services").forEach { ui.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed() }
-        listOf("4/18", "9/24").forEach { ui.onNodeWithText(it, useUnmergedTree = true).assertDoesNotExist() }
+        assertEquals(296f, (bounds.right - bounds.left).value, .5f)
+        for (label in listOf("Session", "Release monitoring", "Tab", "Services", "Pane", "Pane 9", "128/240", "4/18", "9/24")) {
+            val node = ui.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            if ('/' in label) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertTrue("$label must fit", !layouts.single().hasVisualOverflow)
+            }
+        }
     }
 
-    @Test fun directionChangesAndLongNamesKeepTheHeaderAndHierarchyInPlace() {
+    @Test fun directionChangesAndLongNamesKeepTheHierarchyInPlace() {
         val panes = listOf("Shell", "Build and deploy the release candidate").map {
             SwipePane(it, it, ProgramIdentity.Terminal)
         }
@@ -65,7 +72,7 @@ class PaneSwitchIndicatorTest {
         ui.setContent {
             ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
                 PaneSwitchPill(SwipeNeighbor(panes[index], tab, index, false, session),
-                    PaneSwitchPhase.DRAGGING, direction, morphDirection = direction)
+                    PaneSwitchPhase.DRAGGING, direction)
             }
         }
         fun textNode(label: String) = ui.onNodeWithText(label, useUnmergedTree = true)
@@ -77,7 +84,7 @@ class PaneSwitchIndicatorTest {
         ui.mainClock.autoAdvance = false
         ui.runOnIdle { index = 1; direction = 1 }
         ui.mainClock.advanceTimeBy(32)
-        for (static in listOf("Session", "Tab", "Pane", "1/4", "2/3")) {
+        for (static in listOf("Session", "Development", "Tab", "Tools", "Pane", "1/4", "2/3")) {
             ui.onAllNodesWithText(static, useUnmergedTree = true).assertCountEquals(1)
         }
         textNode("Shell").assertExists()
@@ -85,7 +92,7 @@ class PaneSwitchIndicatorTest {
         ui.mainClock.advanceTimeBy(FeedbackMillis.toLong() + 48)
         val title = textNode(panes[1].title)
         assertEquals(titleStart, title.getUnclippedBoundsInRoot().left)
-        ui.onNodeWithContentDescription("Switch to pane ${panes[1].title}").assertWidthIsEqualTo(176.dp)
+        ui.onNodeWithContentDescription("Switch to pane ${panes[1].title}").assertWidthIsEqualTo(286.dp)
         val layouts = mutableListOf<TextLayoutResult>()
         title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue(layouts.single().isLineEllipsized(0))
@@ -99,7 +106,33 @@ class PaneSwitchIndicatorTest {
         }
         ui.onNodeWithContentDescription("Switched to tab Monitoring").assertIsDisplayed().assert(
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Tab 2 of 3, Monitoring"))
-        ui.onNodeWithText("Pane", useUnmergedTree = true).assertDoesNotExist()
+        for (label in listOf("Tab", "Monitoring", "2/3")) {
+            ui.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+        }
+        for (label in listOf("Pane", "Build log", "1/1")) {
+            ui.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test fun enteringSplitTabShowsItsRememberedPaneAndHighlightsTheTab() {
+        val panes = listOf("API", "Android", "Worker").map { SwipePane(it, it, ProgramIdentity.Terminal) }
+        val tab = SwipeTab("tests", "Tests", 3, 5, panes)
+        val session = SwipeSession("studio", "Studio", 1, 4)
+        ui.setContent {
+            PaneSwitchPill(SwipeNeighbor(panes[1], tab, 1, crossesTab = true, session), PaneSwitchPhase.ARRIVED)
+        }
+        ui.onNodeWithContentDescription("Switched to tab Tests").assertIsDisplayed()
+        val positions = listOf("Studio", "Tests", "Android").map { name ->
+            val node = ui.onNodeWithText(name, useUnmergedTree = true).assertIsDisplayed()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(name == "Tests", layouts.single().layoutInput.style.fontWeight == FontWeight.Bold)
+            node.getUnclippedBoundsInRoot()
+        }
+        assertTrue(positions.zipWithNext().all { (a, b) -> a.bottom < b.top && a.left == b.left })
+        for (count in listOf("2/4", "4/5", "2/3")) {
+            ui.onNodeWithText(count, useUnmergedTree = true).assertIsDisplayed()
+        }
     }
 
     @Test fun paneReceiptOmitsSingleItemParentLevels() {

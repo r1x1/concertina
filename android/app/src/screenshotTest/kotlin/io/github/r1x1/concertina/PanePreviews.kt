@@ -1,5 +1,6 @@
 package io.github.r1x1.concertina
 
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -91,18 +92,25 @@ fun ExpandedPaneOverview() {
 
 @PreviewTest
 @Preview(name = "switches", widthDp = 320)
-@Preview(name = "switches-large", widthDp = 320, fontScale = 1.6f)
+@Preview(name = "switches-dark", widthDp = 360, uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "switches-large", widthDp = 320, fontScale = 2f)
 @Composable
 fun TerminalSwitchIndicators() {
-    val pane = SwipePane("logs", "Logs", ProgramIdentity.resolve(listOf("zsh")))
-    val tab = SwipeTab("deploy", "Deployment logs", 1, 4, listOf(pane))
-    val session = SwipeSession("ops", "Infrastructure", 1, 3)
-    val target = SwipeNeighbor(pane, tab, 0, crossesTab = true, session = session)
+    val session = SwipeSession("studio", "Studio", 1, 4)
+    val logs = SwipePane("logs", "Logs", ProgramIdentity.Terminal)
+    val build = SwipeTab("build", "Build logs", 2, 5, listOf(logs))
+    val panes = listOf("API", "Android", "Worker").map { SwipePane(it, it, ProgramIdentity.Terminal) }
+    val tests = SwipeTab("tests", "Tests", 3, 5, panes)
+    val split = SwipeNeighbor(panes[1], tests, 1, crossesTab = true, session = session)
+    val deploy = SwipeTab("deploy", "Deploy", 0, 3, listOf(logs))
     PreviewTheme {
-        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            PaneSwitchPill(target, PaneSwitchPhase.ARRIVED)
-            PaneSwitchPill(target.copy(crossesSession = true), PaneSwitchPhase.DRAGGING, direction = 1)
+            PaneSwitchPill(SwipeNeighbor(logs, build, 0, true, session), PaneSwitchPhase.ARRIVED)
+            PaneSwitchPill(split, PaneSwitchPhase.DRAGGING, direction = 1)
+            PaneSwitchPill(split.copy(crossesTab = false), PaneSwitchPhase.ARRIVED)
+            PaneSwitchPill(SwipeNeighbor(logs, deploy, 0, true, SwipeSession("infra", "Infra", 2, 4),
+                crossesSession = true), PaneSwitchPhase.PENDING)
         }
     }
 }
