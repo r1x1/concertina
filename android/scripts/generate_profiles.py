@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate offline terminal profiles on an explicitly selected test device."""
+"""Generate startup and baseline profiles on a dedicated Android emulator."""
 import argparse
 import os
 from pathlib import Path

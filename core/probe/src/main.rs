@@ -16,11 +16,13 @@ use tokio::io::AsyncReadExt;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Independent direct Rex protocol probe; no Rex CLI runtime dependency"
+    about = "Inspect Rex sessions and test terminal streams directly"
 )]
 struct Cli {
+    /// Rex server URL or local unix:///path/to/socket.
     #[arg(short = 'S', long, env = "REX_SERVER", global = true)]
     server: Option<String>,
+    /// Connection and request timeout in seconds.
     #[arg(long, default_value_t = 10, global = true)]
     timeout: u64,
     /// Create a private JSONL trace of frame directions. Message bodies are omitted.
@@ -31,41 +33,45 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Inspect welcome, versions, identity, exact schemas, and block creators.
+    /// Show server information, API schemas and block creators.
     Discover,
-    /// Verify the direct connection and authenticated identity.
+    /// Show the negotiated revision, server version and identity.
     Connect,
+    /// List sessions and their IDs.
     Sessions,
-    /// Inspect windows, layers, layouts, and blocks.
+    /// List the session’s windows, layouts and block IDs.
     Inspect {
         session: String,
     },
-    /// Format screen and scrollback; this is not incremental output.
+    /// Print the current screen and scrollback once.
     Snapshot {
         session: String,
         block: String,
         #[arg(long, default_value = "text", value_parser = ["text", "vt", "html"])]
         format: String,
+        /// Write the unescaped snapshot to a new file.
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Watch data stream metadata; optionally capture exact binary bytes.
+    /// Report stream metadata and events without sending input.
     Watch {
         session: String,
         block: String,
+        /// Stop watching after this many seconds.
         #[arg(long, default_value_t = 10)]
         seconds: u64,
+        /// Save the raw snapshot and subsequent terminal output to a new file.
         #[arg(long)]
         output: Option<PathBuf>,
         /// Simulate one data-connection loss after the first received chunk.
         #[arg(long)]
         resume: bool,
     },
-    /// Forward UTF-8 stdin as terminal input; capture the Ghostty stream to a file.
+    /// Send UTF-8 input and capture the raw stream. Press Ctrl+] to detach.
     Attach {
         session: String,
         block: String,
-        /// File, or '-' for piped raw stdout. Generic terminals cannot render the snapshot.
+        /// New capture file, or '-' to pipe binary data to stdout.
         #[arg(long)]
         output: PathBuf,
     },
@@ -78,6 +84,7 @@ enum Command {
         #[arg(long)]
         stdin: bool,
     },
+    /// Request a new terminal size in columns and rows.
     Resize {
         session: String,
         block: String,
@@ -85,7 +92,7 @@ enum Command {
         columns: u16,
         #[arg(value_parser = clap::value_parser!(u16).range(1..))]
         rows: u16,
-        /// Explicitly claim ownership; otherwise a different owner may defer the resize.
+        /// Claim the pane before resizing it.
         #[arg(long)]
         take: bool,
     },
@@ -97,7 +104,7 @@ enum Command {
         #[arg(long)]
         session: Option<String>,
     },
-    /// Create an isolated session, test input/resize/stream/resume, then destroy only it.
+    /// Test input, resizing and stream recovery in a disposable session.
     SelfTest,
 }
 

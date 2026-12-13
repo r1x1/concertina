@@ -36,14 +36,14 @@ pub struct Endpoint {
 
 impl Endpoint {
     pub fn new(server: &str, timeout: Duration) -> Result<Self> {
-        let url = Url::parse(server).context("use an explicit unix://, https://, http://, wss://, or ws:// URL (host labels are CLI-only)")?;
+        let url = Url::parse(server).context("use a full Rex URL such as https://rex.example.com")?;
         ensure!(
             matches!(url.scheme(), "unix" | "https" | "http" | "wss" | "ws"),
             "unsupported server scheme"
         );
         ensure!(
             url.username().is_empty() && url.password().is_none(),
-            "login-server account selection is not implemented; URL credentials are not accepted"
+            "omit credentials from the server URL"
         );
         ensure!(
             url.query().is_none() && url.fragment().is_none(),
@@ -51,7 +51,7 @@ impl Endpoint {
         );
         if matches!(url.scheme(), "http" | "ws") {
             ensure!(matches!(url.host_str(), Some("127.0.0.1" | "[::1]")),
-                "Cleartext Rex connections require a numeric loopback address. Use HTTPS, WSS, or SSH for remote hosts.");
+                "Use HTTPS or WSS for remote hosts. HTTP and WS require 127.0.0.1 or [::1].");
         }
         if url.scheme() == "unix" {
             ensure!(

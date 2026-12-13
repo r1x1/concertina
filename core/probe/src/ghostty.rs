@@ -89,7 +89,7 @@ impl Frame {
             .trim_end()
             .to_owned()
     }
-    /// ANSI output is only a diagnostic renderer; Android will draw these cells itself.
+    /// Render the visible cells as ANSI sequences clipped to the local terminal.
     pub fn ansi(&self, local_cols: u16, local_rows: u16) -> Vec<u8> {
         use std::fmt::Write;
         let mut s = String::from("\x1b[?25l\x1b[0m\x1b[2J\x1b[H");

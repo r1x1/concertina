@@ -14,8 +14,9 @@ use std::{
 };
 
 #[derive(Parser)]
-#[command(about = "Native Ghostty terminal-replica proof for Rex")]
+#[command(about = "View live Rex panes or decode captured streams with Ghostty")]
 struct Cli {
+    /// Rex server URL or local unix:///path/to/socket. Optional for decode.
     #[arg(short = 'S', long, env = "REX_SERVER")]
     server: Option<String>,
     #[command(subcommand)]
@@ -23,20 +24,22 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Decode a captured terminal stream. Nonce comes from watch's data summary.
+    /// Print the final screen from a captured terminal stream.
     Decode {
         file: PathBuf,
+        /// Use data.nonce from concertina-probe watch for this capture.
         #[arg(long)]
         nonce: u64,
     },
-    /// Render the remote terminal, forward UTF-8 keyboard input; Ctrl-] detaches.
+    /// Display a live pane and forward keystrokes. Press Ctrl+] to detach.
     View {
         session: String,
         block: String,
+        /// Claim the pane and match its size to your terminal. Input is forwarded either way.
         #[arg(long)]
         take: bool,
     },
-    /// Test Ghostty against a disposable terminal, then destroy only that session.
+    /// Test Ghostty rendering in a disposable Rex session.
     SelfTest {
         /// Save only the disposable terminal's raw stream for offline replay.
         #[arg(long)]
