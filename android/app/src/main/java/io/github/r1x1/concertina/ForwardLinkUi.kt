@@ -58,58 +58,49 @@ import androidx.compose.ui.unit.dp
             accent = accent,
             icon = {
                 when {
-                    failed -> ChromeSymbol(ChromeIcon.UNPLUG, Modifier.size(16.dp), accent)
-                    ready || choosingPort -> ChromeSymbol(ChromeIcon.FORWARD, Modifier.size(16.dp), accent)
-                    else -> OperationSpinner(size = 16.dp, color = accent, indeterminateSemantics = true)
+                    failed -> ChromeSymbol(ChromeIcon.UNPLUG, Modifier.size(18.dp), accent)
+                    ready || choosingPort -> ChromeSymbol(ChromeIcon.FORWARD, Modifier.size(18.dp), accent)
+                    else -> OperationSpinner(size = 18.dp, color = accent, indeterminateSemantics = true)
                 }
             },
             modifier = modifier.semantics { contentDescription = "Port forwarding" },
             actions = {
-                if (ready) {
-                    FilledTonalButton(
-                        enabled = current,
-                        onClick = { PortForwards.openBrowser(context, message.url) },
-                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open forwarded link" },
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    ) { Text("Open") }
-                    TextButton(
-                        enabled = current,
-                        onClick = {
-                            context.getSystemService(ClipboardManager::class.java)
-                                .setPrimaryClip(ClipData.newPlainText("Forwarded link", message.url))
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Copy forwarded link" },
-                    ) { Text("Copy") }
+                NoticeAction("Dismiss", enabled = current, description = "Dismiss forwarding notice") {
+                    PortForwards.dismissLinkNotice()
                 }
-                TextButton(
-                    enabled = current,
-                    onClick = { PortForwards.dismissLinkNotice() },
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Dismiss forwarding notice" },
-                ) { Text("Dismiss") }
+                if (ready) {
+                    NoticeAction("Copy", enabled = current, description = "Copy forwarded link") {
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Forwarded link", message.url))
+                    }
+                    NoticeAction("Open", primary = true, enabled = current, description = "Open forwarded link") {
+                        PortForwards.openBrowser(context, message.url)
+                    }
+                }
             },
         ) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(label, style = SettingsType.paneTitle, color = if (failed) colors.error else colors.onSurface)
+                Text(label, style = NoticeType.title, color = if (failed) colors.error else colors.onSurface)
                 if (serverName.isNotBlank()) {
-                    Text(serverName, style = SettingsType.detail, color = colors.onSurfaceVariant,
+                    Text(serverName, style = NoticeType.detail, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (endpoint.isNotBlank()) {
-                Text(endpoint, style = SettingsType.detail.copy(fontFamily = MonoUi), color = colors.onSurfaceVariant)
+                Text(endpoint, style = NoticeType.mono, color = colors.onSurfaceVariant)
             }
             if (remappedPort != null) {
                 Text(
                     "Phone :${remappedPort.boundPort} → :${remappedPort.port}",
-                    style = SettingsType.detail.copy(fontFamily = MonoUi),
+                    style = NoticeType.mono,
                     color = readyAccent,
                 )
             }
             if (failed) {
-                Text(message.error, style = SettingsType.detail, color = colors.onSurfaceVariant)
+                Text(message.error, style = NoticeType.detail, color = colors.onSurfaceVariant)
             }
         }
     }

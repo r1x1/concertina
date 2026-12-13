@@ -85,12 +85,12 @@ class ForwardNoticeUiTest {
                 }
             }
             ui.onNodeWithText(forward.target).assertIsDisplayed()
-            val actions=listOf("Open forwarded link","Copy forwarded link","Dismiss forwarding notice")
+            val actions=listOf("Dismiss forwarding notice","Copy forwarded link","Open forwarded link")
                 .map { ui.onNodeWithContentDescription(it).assertIsDisplayed().assertHasClickAction() }
             val bounds=actions.map { it.getUnclippedBoundsInRoot() }
             assertTrue(bounds.all { it.bottom-it.top >= 47.5.dp })
             assertTrue(bounds.zipWithNext().all { (left,right) -> left.right<=right.left })
-            actions[0].performClick()
+            actions.last().performClick()
             ui.runOnIdle {
                 assertEquals(url, launches.single().dataString)
                 originalClip=clipboard.primaryClip
@@ -102,7 +102,7 @@ class ForwardNoticeUiTest {
             val instrumentation=InstrumentationRegistry.getInstrumentation()
             Thread.sleep(300)
             File(instrumentation.targetContext.cacheDir,"forward-notice.png").outputStream().use {instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG,100,it)}
-            actions[2].performClick()
+            actions.first().performClick()
             ui.runOnIdle {
                 assertNull(PortForwards.linkNotice)
                 assertTrue(PortForwards.items.single { it.id==forward.id }.running)

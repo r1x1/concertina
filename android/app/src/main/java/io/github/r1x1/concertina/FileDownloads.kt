@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -298,9 +297,10 @@ private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,prog
             progress = downloads.fraction,
             accent = scheme.primary,
             modifier = Modifier.semantics { paneTitle = "File download" },
-            cancel = { TextButton(onClick = downloads::cancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") } },
+            direction = ChromeIcon.DOWN,
+            actions = { NoticeAction("Cancel", onClick = downloads::cancel) },
         ) {
-            if (detail.isNotBlank()) Text(detail, style = SettingsType.detail, color = scheme.onSurfaceVariant,
+            if (detail.isNotBlank()) Text(detail, style = NoticeType.detail, color = scheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -316,22 +316,15 @@ private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,prog
         ).filter { it.isNotBlank() }.joinToString(" · ")
         NoticeLayout(
             accent = accent,
-            icon = { ChromeSymbol(ChromeIcon.CHECK, Modifier.size(16.dp), accent) },
+            icon = { ChromeSymbol(ChromeIcon.CHECK, Modifier.size(20.dp), accent) },
             actions = {
-                TextButton(
-                    onClick = { downloads.shareCompleted(completed) },
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Share downloaded file" },
-                ) { Text("Share") }
-                FilledTonalButton(
-                    onClick = { downloads.openCompleted(completed) },
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open downloaded file" },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                ) { Text("Open") }
+                NoticeAction("Share", description = "Share downloaded file") { downloads.shareCompleted(completed) }
+                NoticeAction("Open", primary = true, description = "Open downloaded file") { downloads.openCompleted(completed) }
             },
         ) {
-            Text("Saved ${completed.target.name}", style = SettingsType.paneTitle, color = scheme.onSurface,
+            Text("Saved ${completed.target.name}", style = NoticeType.title, color = scheme.onSurface,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotBlank()) Text(detail, style = SettingsType.detail, color = scheme.onSurfaceVariant,
+            if (detail.isNotBlank()) Text(detail, style = NoticeType.detail, color = scheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

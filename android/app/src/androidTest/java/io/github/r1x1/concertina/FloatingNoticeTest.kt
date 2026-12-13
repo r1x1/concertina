@@ -181,7 +181,7 @@ class FloatingNoticeTest {
         assertTrue(card.getUnclippedBoundsInRoot().top >= beforeTap.top)
         header.performTouchInput { click() }
         val floatingCard = card.getUnclippedBoundsInRoot()
-        assertTrue(floatingCard.right - floatingCard.left < inlineCard.right - inlineCard.left)
+        assertEquals(minOf(360.dp, inlineCard.right - inlineCard.left).value, (floatingCard.right - floatingCard.left).value, 1f)
         ui.onNodeWithText("Retry").performClick()
         ui.runOnIdle { assertEquals(3, actions) }
     }

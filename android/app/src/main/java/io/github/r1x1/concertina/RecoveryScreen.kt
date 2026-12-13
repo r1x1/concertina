@@ -257,18 +257,22 @@ private class RecoveryColors(val dark: Boolean) {
 }
 
 @Composable internal fun UnconfirmedInputNotice(onDismiss: () -> Unit) {
-    val colors = recoveryColors()
-    Surface(Modifier.fillMaxWidth().padding(13.dp), shape=RoundedCornerShape(15.dp),
-        color=colors.surface,contentColor=colors.text,shadowElevation=6.dp,
-        border=androidx.compose.foundation.BorderStroke(1.dp,colors.line)) {
-        Row(Modifier.padding(start=14.dp,end=6.dp,top=12.dp,bottom=12.dp),verticalAlignment=Alignment.CenterVertically,
-            horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-            Icon(painterResource(R.drawable.lucide_circle_question_mark),null,Modifier.size(19.dp),Color(LocalTerminalPalette.current.ansi[3]))
-            Column(Modifier.weight(1f).semantics { liveRegion=LiveRegionMode.Polite }) {
-                Text("Last input unconfirmed",fontFamily=PaneSans,fontWeight=FontWeight.SemiBold,fontSize=15.sp,lineHeight=20.sp)
-                Text("Check the terminal before sending it again.",fontFamily=PaneSans,fontSize=15.sp,lineHeight=20.sp)
+    val accent = noticeToneColor(NoticeTone.WARNING)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        NoticeSurface(Modifier.widthIn(max = 360.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+            NoticeLayout(
+                accent = accent,
+                icon = { Icon(painterResource(R.drawable.lucide_circle_question_mark), null, Modifier.size(19.dp), accent) },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Last input unconfirmed", style = NoticeType.title)
+                        Text("Check the terminal before sending it again.", style = NoticeType.detail,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ChromeButton(ChromeIcon.CLOSE, "Dismiss", onClick = onDismiss)
+                }
             }
-            ChromeButton(ChromeIcon.CLOSE,"Dismiss",onClick=onDismiss)
         }
     }
 }

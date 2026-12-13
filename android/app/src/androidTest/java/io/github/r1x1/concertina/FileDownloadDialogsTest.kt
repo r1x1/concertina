@@ -38,28 +38,28 @@ import org.junit.Test
 class FileDownloadDialogsTest {
     @get:Rule val ui=createComposeRule()
 
-    @Test fun savedFileKeepsConsistentInsetsAndWrapsActionsAtLargeText() {
+    @Test fun savedFileKeepsActionsInlineUntilWidthOrTextScaleRequiresWrapping() {
         val scope = CoroutineScope(Dispatchers.Main)
         val downloads = FileDownloads(InstrumentationRegistry.getInstrumentation().targetContext, scope)
         val target = FileDownloadTarget(ServerProfile.create("Desktop", "http://127.0.0.1"), "s", "b", "/portrait.jpg")
-        val inline = mutableStateOf(false)
+        val width = mutableStateOf(360.dp)
         try {
             downloads.completed = CompletedDownload(target, Uri.EMPTY, "image/jpeg", 87 * 1024L)
             ui.setContent {
-                val large = inline.value
+                val large = width.value == 180.dp
                 CompositionLocalProvider(
                     LocalDensity provides Density(LocalDensity.current.density, if (large) 2f else 1f),
                     LocalNoticeFillsWidth provides large,
                 ) {
                     MaterialTheme {
-                        Box(Modifier.width(if (large) 180.dp else 320.dp)) {
+                        Box(Modifier.width(width.value)) {
                             FileDownloadDialogs(downloads) {}
                         }
                     }
                 }
             }
-            for (large in listOf(false, true)) {
-                ui.runOnIdle { inline.value = large }
+            for (available in listOf(360.dp, 280.dp, 180.dp)) {
+                ui.runOnIdle { width.value = available }
                 val card = ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).getUnclippedBoundsInRoot()
                 val title = ui.onNodeWithText("Saved portrait.jpg").assertIsDisplayed().getUnclippedBoundsInRoot()
                 val detail = ui.onNodeWithText("87 KB · Desktop").assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -67,14 +67,18 @@ class FileDownloadDialogsTest {
                     .assertIsDisplayed().assertHasClickAction().getUnclippedBoundsInRoot()
                 val share = action("Share")
                 val open = action("Open")
-                assertEquals(10f, (title.top - card.top).value, .6f)
-                assertEquals(54f, (title.left - card.left).value, 1.5f)
+                assertEquals(58f, (title.left - card.left).value, 1.5f)
                 assertEquals(title.left, detail.left)
-                assertEquals(8f, (share.top - detail.bottom).value, .6f)
+                if (available == 360.dp) {
+                    assertTrue(share.left >= title.right && share.top <= title.top && share.bottom >= detail.bottom)
+                    assertTrue(card.bottom - card.top <= 70.dp)
+                } else {
+                    assertEquals(8f, (share.top - detail.bottom).value, .6f)
+                }
                 assertEquals(14f, (card.right - open.right).value, .6f)
                 assertEquals(10f, (card.bottom - open.bottom).value, .6f)
                 assertTrue(share.bottom - share.top >= 47.5.dp && open.bottom - open.top >= 47.5.dp)
-                if (large) assertTrue(open.top >= share.bottom) else assertTrue(open.left >= share.right)
+                if (available == 180.dp) assertTrue(open.top >= share.bottom) else assertTrue(open.left >= share.right)
             }
         } finally { scope.cancel() }
     }

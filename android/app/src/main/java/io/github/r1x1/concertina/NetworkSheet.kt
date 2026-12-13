@@ -260,47 +260,37 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
             val url = remember(message) { Regex("https?://[^\\s<>]+").find(message) }
             val styledMessage = remember(message) { buildAnnotatedString {
                 append(message)
-                if (url != null) addStyle(SpanStyle(fontFamily = MonoUi), url.range.first, url.range.last + 1)
+                if (url != null) addStyle(SpanStyle(fontFamily = PaneMono), url.range.first, url.range.last + 1)
             } }
             val accent = noticeToneColor(NoticeTone.WARNING)
             NoticeLayout(
                 accent = accent,
-                icon = { ChromeSymbol(ChromeIcon.KEY, Modifier.size(16.dp), accent) },
+                icon = { ChromeSymbol(ChromeIcon.KEY, Modifier.size(18.dp), accent) },
                 actions = {
-                    TextButton(
-                        onClick = ::dismiss,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("Dismiss") }
-                    TextButton(
-                        onClick = {
-                            val copied = url?.value ?: message
-                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                .setPrimaryClip(ClipData.newPlainText("SSH sign-in", copied))
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text(if (url != null) "Copy URL" else "Copy message") }
-                    if (url != null) FilledTonalButton(
-                        onClick = {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.value.toUri())) }
-                                .onSuccess { dismiss() }.onFailure { openError = true }
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    ) { Text("Sign in") }
+                    NoticeAction("Dismiss", onClick = ::dismiss)
+                    NoticeAction(if (url != null) "Copy URL" else "Copy message") {
+                        val copied = url?.value ?: message
+                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                            .setPrimaryClip(ClipData.newPlainText("SSH sign-in", copied))
+                    }
+                    if (url != null) NoticeAction("Sign in", primary = true) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.value.toUri())) }
+                            .onSuccess { dismiss() }.onFailure { openError = true }
+                    }
                 },
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("SSH sign-in required", style = SettingsType.paneTitle)
-                        Text(banner.key, style = SettingsType.detail.copy(fontFamily = MonoUi),
+                        Text("SSH sign-in required", style = NoticeType.title)
+                        Text(banner.key, style = NoticeType.mono,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     ChromeButton(ChromeIcon.CLOSE, "Dismiss SSH sign-in", onClick = ::dismiss)
                 }
                 Column(Modifier.padding(top = 4.dp).heightIn(max = 120.dp).verticalScroll(rememberScrollState())) {
-                    Text(styledMessage, style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(styledMessage, style = NoticeType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (openError) Text("No browser available", style = SettingsType.detail, color = MaterialTheme.colorScheme.error)
+                if (openError) Text("No browser available", style = NoticeType.detail, color = MaterialTheme.colorScheme.error)
             }
         }
     }

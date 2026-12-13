@@ -1,11 +1,6 @@
 package io.github.r1x1.concertina
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 @Composable internal fun CloseNotice(
@@ -19,12 +14,7 @@ import kotlinx.coroutines.delay
     FloatingNotice(close.serial, timeout = 9_000, showCountdown = undo != null) {
         val action: (@Composable () -> Unit)? = undo?.let {
             {
-                FilledTonalButton(
-                    enabled = ready,
-                    onClick = { onUndo(it.serial) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                ) { Text("Undo") }
+                NoticeAction("Undo", primary = true, enabled = ready) { onUndo(it.serial) }
             }
         }
         NoticeLine(
@@ -56,11 +46,7 @@ import kotlinx.coroutines.delay
             icon = ChromeIcon.RESIZE,
             detail = detail,
         ) {
-            FilledTonalButton(
-                onClick = onTake,
-                modifier = Modifier.heightIn(min = 48.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            ) { Text("Take over") }
+            NoticeAction("Take over", primary = true, onClick = onTake)
         }
     }
 }

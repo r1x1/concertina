@@ -11,9 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -69,28 +67,15 @@ internal fun formatTransferProgress(transferred: Long, total: Long): String {
         ImagePhase.SUCCESS -> if (multipleFiles) "${status.totalFiles} files uploaded" else "File uploaded"
         ImagePhase.FAILED -> "Upload failed"
     }
-    val cancel: (@Composable () -> Unit)? = if (success || failed) null else {
-        {
-            TextButton(
-                onClick = onCancel,
-                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Cancel file upload" },
-            ) { Text("Cancel") }
-        }
-    }
-    val failureActions: (@Composable () -> Unit)? = if (!failed) null else {
-        {
+    val actions: (@Composable () -> Unit)? = when {
+        success -> null
+        failed -> ({
             val remaining = status.fileNumber < status.totalFiles
             val dismissLabel = if (remaining) "Cancel remaining uploads" else "Dismiss"
-            TextButton(
-                onClick = onCancel,
-                modifier = Modifier.heightIn(min = 48.dp).semantics {
-                    contentDescription = if (remaining) dismissLabel else "Dismiss upload error"
-                },
-            ) { Text(dismissLabel) }
-            if (retryable) {
-                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
-            }
-        }
+            NoticeAction(dismissLabel, description = if (remaining) dismissLabel else "Dismiss upload error", onClick = onCancel)
+            if (retryable) NoticeAction("Retry", primary = true, onClick = onRetry)
+        })
+        else -> ({ NoticeAction("Cancel", description = "Cancel file upload", onClick = onCancel) })
     }
     TransferNotice(
         title = title,
@@ -99,8 +84,9 @@ internal fun formatTransferProgress(transferred: Long, total: Long): String {
         accent = ringColor,
         modifier = modifier.semantics { paneTitle = "File upload" }
             .animateContentSize(tween(if (failed) FeedbackMillis else 0), alignment = Alignment.BottomEnd),
-        cancel = cancel,
-        failureActions = failureActions,
+        direction = ChromeIcon.UP,
+        actions = actions,
+        failed = failed,
         success = success,
         titleColor = titleColor,
     ) {
@@ -110,15 +96,15 @@ internal fun formatTransferProgress(transferred: Long, total: Long): String {
             else -> formatTransferBytes(status.bytesTotal)
         }
         val destination = listOf(status.target.label, sizeDetail).filter { it.isNotBlank() }.joinToString(" · ")
-        Text(destination, style = SettingsType.detail, color = scheme.onSurfaceVariant)
+        Text(destination, style = NoticeType.detail, color = scheme.onSurfaceVariant)
         if (multipleFiles && !success && status.phase != ImagePhase.UPLOADING) {
-            Text("File ${status.fileNumber} of ${status.totalFiles}", style = SettingsType.detail,
+            Text("File ${status.fileNumber} of ${status.totalFiles}", style = NoticeType.detail,
                 color = scheme.onSurfaceVariant)
         }
         if (failed && status.error.isNotBlank()) {
             Text(
                 status.error, Modifier.padding(top = 4.dp),
-                style = SettingsType.detail, color = scheme.onSurfaceVariant,
+                style = NoticeType.detail, color = scheme.onSurfaceVariant,
             )
         }
     }
@@ -130,63 +116,60 @@ internal fun formatTransferProgress(transferred: Long, total: Long): String {
     progress: Float?,
     accent: Color,
     modifier: Modifier = Modifier,
-    cancel: (@Composable () -> Unit)? = null,
-    failureActions: (@Composable () -> Unit)? = null,
+    direction: ChromeIcon,
+    actions: (@Composable () -> Unit)?,
+    failed: Boolean = false,
     success: Boolean = false,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     details: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(modifier) {
-        val measurer = rememberTextMeasurer()
-        val wrapCancel = cancel != null && with(LocalDensity.current) {
-            val titleWidth = measurer.measure(title, SettingsType.paneTitle, softWrap = false).size.width
-            val percentWidth = if (progress != null) measurer.measure("100%", SettingsType.section).size.width + 8.dp.roundToPx() else 0
-            val cancelWidth = maxOf(58.dp.roundToPx(),
-                measurer.measure("Cancel", MaterialTheme.typography.labelLarge).size.width + 24.dp.roundToPx())
-            NoticeInlineInsets.roundToPx() + titleWidth + percentWidth + cancelWidth > constraints.maxWidth
-        }
-        NoticeLayout(
-            accent = accent,
-            icon = {
-                if (failureActions != null) ChromeSymbol(ChromeIcon.FILE, Modifier.size(16.dp), accent)
-                else TransferProgressRing(progress ?: if (success) 1f else 0f,
-                    indeterminate = progress == null && !success, color = accent, success = success)
-            },
-            inlineAction = if (wrapCancel) null else cancel,
-            actions = if (wrapCancel) cancel else failureActions,
+    NoticeLayout(
+        modifier = modifier,
+        accent = accent,
+        icon = {
+            if (failed) {
+                ChromeSymbol(ChromeIcon.FILE, Modifier.size(18.dp), accent)
+            } else {
+                TransferProgressRing(progress ?: if (success) 1f else 0f, indeterminate = progress == null && !success,
+                    color = accent, success = success, modifier = Modifier.size(34.dp))
+                if (!success) ChromeSymbol(direction, Modifier.size(18.dp), accent)
+            }
+        },
+        actions = actions,
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                AnimatedContent(
-                    title, transitionSpec = { transferTextTransition() },
-                    label = "Transfer label",
-                ) { label ->
-                    Text(label, style = SettingsType.paneTitle, color = titleColor)
-                }
-                if (progress != null) TransferPercentage((progress.coerceIn(0f, 1f) * 100).roundToInt())
+            AnimatedContent(
+                title, transitionSpec = { transferTextTransition() },
+                label = "Transfer label",
+            ) { label ->
+                Text(label, style = NoticeType.title, color = titleColor)
             }
-            if (fileName.isNotBlank()) {
-                Text(fileName, style = SettingsType.detail.copy(fontFamily = MonoUi),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            details()
+            if (progress != null) TransferPercentage((progress.coerceIn(0f, 1f) * 100).roundToInt())
         }
+        if (fileName.isNotBlank()) {
+            Text(fileName, style = NoticeType.mono,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        details()
     }
 }
 
 private fun transferTextTransition() =
     fadeIn(tween(FeedbackMillis)) togetherWith fadeOut(tween(DismissMillis))
 
-@Composable internal fun TransferProgressRing(progress: Float, indeterminate: Boolean, color: Color, success: Boolean) {
+@Composable internal fun TransferProgressRing(progress: Float, indeterminate: Boolean, color: Color, success: Boolean,
+    modifier: Modifier = Modifier.size(14.dp),
+) {
     val sweep by animateFloatAsState(progress.coerceIn(0f, 1f) * 360f, tween(240), label = "Transfer ring progress")
     val ringWidth by animateFloatAsState(if (success) 1.1f else 2f, tween(180), label = "Transfer ring weight")
     val check by animateFloatAsState(if (success) 1f else 0f, tween(180), label = "Transfer check")
     val rotation = if (indeterminate) rememberInfiniteTransition(label = "Transfer activity").animateFloat(
         0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "Transfer ring rotation",
     ) else rememberUpdatedState(0f)
-    Canvas(Modifier.size(14.dp).semantics {
+    Canvas(modifier.semantics {
         progressBarRangeInfo = if (indeterminate) ProgressBarRangeInfo.Indeterminate else ProgressBarRangeInfo(progress.coerceIn(0f, 1f), 0f..1f)
     }) {
         val stroke = ringWidth.dp.toPx(); val inset = stroke / 2
@@ -207,5 +190,5 @@ private fun transferTextTransition() =
     // A figure space has the width of a tabular numeral, including at larger font scales.
     val digits = percent.toString().padStart(3, '\u2007')
     Text("$digits%", Modifier.clearAndSetSemantics { contentDescription = "$percent%" },
-        style = SettingsType.section.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+        style = NoticeType.action.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.primary, maxLines = 1)
 }

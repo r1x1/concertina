@@ -3,23 +3,17 @@ package io.github.r1x1.concertina
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -38,7 +32,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import kotlinx.coroutines.delay
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.sign
 
 internal enum class NoticeTone { INFO, SUCCESS, WARNING, ERROR }
@@ -112,9 +105,9 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
     val inline = LocalNoticeFillsWidth.current
     Column(
         modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())
-            .padding(horizontal = if (inline) 16.dp else 12.dp, vertical = if (inline) 4.dp else 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (inline) 4.dp else 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (inline) 8.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val entries = if (newestFirst) board.entries.asReversed() else board.entries
         for (entry in entries) key(entry) { entry.content() }
@@ -205,9 +198,8 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
             leaving = true
         }
     }
-    val colors = MaterialTheme.colorScheme
     val widthModifier = if (LocalNoticeFillsWidth.current) Modifier.fillMaxWidth() else Modifier.widthIn(max = 360.dp)
-    Surface(
+    NoticeSurface(
         modifier = widthModifier.onSizeChanged { width = it.width.coerceAtLeast(1) }
             .graphicsLayerWithOutsets(12.dp) {
                 val progress = visibility.value
@@ -228,72 +220,9 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
                     dragging = false
                 })
             .semantics { liveRegion = LiveRegionMode.Polite; dismiss { leaving = true; true } },
-        shape = RoundedCornerShape(if (LocalNoticeFillsWidth.current) 14.dp else 18.dp),
-        color = colors.surfaceContainerHigh,
-        contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        shadowElevation = 5.dp,
-    ) {
-        if (showCountdown && timeout != null) {
-            val columnWidth = if (LocalNoticeFillsWidth.current) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)
-            Column(columnWidth) {
-                content()
-                val trackColor = colors.outlineVariant.copy(alpha = 0.55f)
-                val barColor = colors.primary.copy(alpha = 0.78f)
-                Canvas(Modifier.fillMaxWidth().height(2.5.dp)) {
-                    drawRect(trackColor)
-                    val filled = (size.width * countdown.value.coerceIn(0f, 1f)).roundToInt().toFloat()
-                    if (filled > 0f) {
-                        drawRoundRect(barColor, size = Size(filled, size.height), cornerRadius = CornerRadius(size.height / 2f))
-                    }
-                }
-            }
-        } else {
-            content()
-        }
-    }
-}
-
-private val NoticePadding = 14.dp
-private val NoticeBadgeSize = 30.dp
-private val NoticeGap = 10.dp
-internal val NoticeInlineInsets = (NoticePadding + NoticeGap) * 2 + NoticeBadgeSize
-
-/** Floating and inline cards share their insets. Only the host decides the available width. */
-@Composable internal fun NoticeLayout(
-    accent: Color,
-    icon: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    inlineAction: (@Composable () -> Unit)? = null,
-    actions: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val fullWidth = LocalNoticeFillsWidth.current
-    val frame = if (fullWidth) modifier.fillMaxWidth() else modifier
-    Column(frame.padding(horizontal = NoticePadding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(NoticeGap), verticalAlignment = Alignment.CenterVertically) {
-            // Keep the badge beside the heading even when a long message wraps.
-            val maxOffset = with(LocalDensity.current) { 7.dp.roundToPx() }
-            Box(
-                Modifier.align(Alignment.Vertical { size, space -> minOf((space - size) / 2, maxOffset) })
-                    .size(NoticeBadgeSize).background(accent.copy(alpha = .12f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center,
-            ) { icon() }
-            Column(
-                Modifier.weight(1f, fill = fullWidth),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                content = content,
-            )
-            inlineAction?.invoke()
-        }
-        if (actions != null) {
-            FlowRow(
-                Modifier.align(Alignment.End),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) { actions() }
-        }
-    }
+        countdown = if (showCountdown && timeout != null) ({ countdown.value }) else null,
+        content = content,
+    )
 }
 
 @Composable internal fun NoticeLine(
@@ -307,22 +236,17 @@ internal val NoticeInlineInsets = (NoticePadding + NoticeGap) * 2 + NoticeBadgeS
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = noticeToneColor(tone)
-    val stacked = LocalDensity.current.fontScale >= 1.5f
     NoticeLayout(
         accent = accent,
         icon = {
-            if (busy) OperationSpinner(size = 16.dp, color = accent, indeterminateSemantics = true)
-            else ChromeSymbol(icon, Modifier.size(16.dp), accent)
+            if (busy) OperationSpinner(size = 18.dp, color = accent, indeterminateSemantics = true)
+            else ChromeSymbol(icon, Modifier.size(18.dp), accent)
         },
-        inlineAction = if (stacked) null else action,
-        actions = if (stacked) action else null,
+        compact = action == null && detail.isBlank(),
+        actions = action,
     ) {
-        if (detail.isNotBlank()) {
-            Text(text, style = SettingsType.paneTitle, color = colors.onSurface)
-            Text(detail, style = SettingsType.detail, color = colors.onSurfaceVariant)
-        } else {
-            Text(text, style = SettingsType.row, color = colors.onSurface)
-        }
+        Text(text, style = NoticeType.title, color = colors.onSurface)
+        if (detail.isNotBlank()) Text(detail, style = NoticeType.detail, color = colors.onSurfaceVariant)
     }
 }
 
@@ -339,9 +263,7 @@ internal val NoticeInlineInsets = (NoticePadding + NoticeGap) * 2 + NoticeBadgeS
     val resolvedIcon = icon ?: if (tone == NoticeTone.SUCCESS) ChromeIcon.CHECK else ChromeIcon.INFO
     val action: (@Composable () -> Unit)? = if (actionLabel != null && onAction != null) {
         {
-            TextButton(onClick = { onAction(); onDismiss() }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(actionLabel)
-            }
+            NoticeAction(actionLabel, primary = true) { onAction(); onDismiss() }
         }
     } else null
     FloatingNotice(text?.takeIf { it.isNotBlank() }, onDismiss = onDismiss) {
