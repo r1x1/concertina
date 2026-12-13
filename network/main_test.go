@@ -209,23 +209,22 @@ func TestDismissHostPromptOnlyClearsTheFingerprintTheUserReviewed(t *testing.T) 
 		state.Unlock()
 	})
 
-	if err := dismissHostPrompt(host, "SHA256:stale", 7); err == nil {
-		t.Fatal("a stale dismissal cleared a different host key")
-	}
-	state.Lock()
-	_, stillPresent := state.prompts[host]
-	state.Unlock()
-	if !stillPresent {
-		t.Fatal("the current host key prompt was removed by a stale dismissal")
-	}
-	if err := dismissHostPrompt(host, "SHA256:new", 6); err == nil {
-		t.Fatal("a stale prompt ID cleared a newer review prompt")
+	for _, stale := range []hostPrompt{{Fingerprint: "SHA256:stale", ID: 7}, {Fingerprint: "SHA256:new", ID: 6}} {
+		if err := dismissHostPrompt(host, stale.Fingerprint, stale.ID); err == nil {
+			t.Fatalf("accepted a stale dismissal: %+v", stale)
+		}
+		state.Lock()
+		current := state.prompts[host]
+		state.Unlock()
+		if current.ID != 7 || current.Fingerprint != "SHA256:new" {
+			t.Fatalf("stale dismissal changed the prompt: %+v", current)
+		}
 	}
 	if err := dismissHostPrompt(host, "SHA256:new", 7); err != nil {
 		t.Fatal(err)
 	}
 	state.Lock()
-	_, stillPresent = state.prompts[host]
+	_, stillPresent := state.prompts[host]
 	state.Unlock()
 	if stillPresent {
 		t.Fatal("the reviewed host key prompt was not removed")
@@ -251,6 +250,7 @@ func TestDraftSSHProbeUsesItsOwnRouteAndKeyWithoutChangingSavedState(t *testing.
 	reset(t, configuration{
 		Suspended: true,
 		Routes:    map[string]string{endpoint: "builtin"},
+		Bindings:  map[string]string{endpoint: "saved-key"},
 		Trusted:   map[string]string{identity: fingerprint},
 	})
 	connection, err := dialProbe(ctx, endpoint, probeOptions{Key: key})
@@ -260,7 +260,8 @@ func TestDraftSSHProbeUsesItsOwnRouteAndKeyWithoutChangingSavedState(t *testing.
 	connection.Close()
 	state.Lock()
 	defer state.Unlock()
-	if !state.config.builtInFor(endpoint) || len(state.clients) != 0 {
+	if !state.config.builtInFor(endpoint) || state.config.Bindings[endpoint] != "saved-key" ||
+		state.config.Trusted[identity] != fingerprint || len(state.clients) != 0 {
 		t.Fatal("draft changed the saved route, credentials, or cached clients")
 	}
 }
@@ -441,10 +442,11 @@ func TestAndroidInterfaceAddresses(t *testing.T) {
 }
 
 func TestStatusLimit(t *testing.T) {
-	if _, err := boundedStatus(strings.NewReader(strings.Repeat("x", maxStatusBytes))); err != nil {
-		t.Fatal(err)
+	payload := strings.Repeat("x", 64*1024)
+	if got, err := boundedStatus(strings.NewReader(payload)); err != nil || string(got) != payload {
+		t.Fatalf("64 KiB response returned %d bytes, err = %v", len(got), err)
 	}
-	if _, err := boundedStatus(strings.NewReader(strings.Repeat("x", maxStatusBytes+1))); err == nil {
+	if _, err := boundedStatus(strings.NewReader(payload + "x")); err == nil {
 		t.Fatal("accepted oversized response")
 	}
 }
