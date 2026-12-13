@@ -425,10 +425,27 @@ struct RetainedFloating {
     data: Data,
     replica: Replica,
 }
-struct ProgramResumeWatch {
+struct PaneWatch {
     target: Target,
     initial: Option<ProgramTask>,
     status: Value,
+}
+
+impl PaneWatch {
+    async fn initial(watch: &mut Option<Self>) -> Result<Value> {
+        match watch.as_mut().and_then(|watch| watch.initial.as_mut()) {
+            Some(task) => task.await,
+            None => pending().await,
+        }
+    }
+
+    fn finish(&mut self, target: &Target, result: Result<Value>, parse: fn(&Value) -> Value) -> bool {
+        self.initial = None;
+        // A complete change event can arrive before the initial response.
+        if self.target != *target || !self.status.is_null() { return false; }
+        self.status = parse(&result.unwrap_or(Value::Null));
+        true
+    }
 }
 
 fn program_resume_status(payload: &Value) -> Value {
@@ -507,7 +524,8 @@ struct Actor {
     error: String,
     notice: String,
     supports_undo_close: bool,
-    program_resume: Option<ProgramResumeWatch>,
+    program_resume: Option<PaneWatch>,
+    ports: Option<PaneWatch>,
     close_serial: u64,
     recent_close: Option<RecentClose>,
     progress_reports: BTreeMap<String,Value>,
@@ -613,6 +631,7 @@ impl Actor {
             notice: String::new(),
             supports_undo_close: false,
             program_resume: None,
+            ports: None,
             close_serial: 0,
             recent_close: None,
             progress_reports:BTreeMap::new(),
@@ -689,6 +708,7 @@ impl Actor {
             self.activity_snapshot=Arc::new(items);self.activity_dirty=false;
         }
         let resume = self.program_resume.as_ref().filter(|watch| watch.target == self.input_target());
+        let ports = self.ports.as_ref().filter(|watch| watch.target == self.input_target());
         let supports_program_resume = self.supports_program_resume();
         let retry_at_ms = self.retry.and_then(|due| {
             let delay = due.checked_duration_since(tokio::time::Instant::now())?;
@@ -714,6 +734,7 @@ impl Actor {
                 "recentClose":self.recent_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "undoClose":self.recent_close.as_ref().filter(|_|self.supports_undo_close).map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled && !self.restoring_stream(),"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog_open.then_some(&self.pane_catalog),"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityInitialized":self.activity_initialized,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count});
+            if let Some(watch) = ports { metadata["ports"] = watch.status.clone(); }
             metadata["restoringStream"] = json!(self.restoring_stream());
             metadata["retryAtMs"] = json!(retry_at_ms);
             metadata["uncertainInput"] = json!(uncertain);
@@ -863,16 +884,16 @@ impl Actor {
                         self.publish();
                     }
                 },
-                result=async {match self.program_resume.as_mut().and_then(|watch| watch.initial.as_mut()) {
-                    Some(task)=>task.await,None=>pending().await
-                }}=>{
+                result=PaneWatch::initial(&mut self.program_resume)=>{
                     let target = self.input_target();
-                    if let Some(watch) = self.program_resume.as_mut() {
-                        watch.initial = None;
-                        if watch.target == target && watch.status.is_null() {
-                            watch.status = program_resume_status(&result.unwrap_or(Value::Null));
-                            self.publish();
-                        }
+                    if self.program_resume.as_mut().is_some_and(|watch| watch.finish(&target, result, program_resume_status)) {
+                        self.publish();
+                    }
+                },
+                result=PaneWatch::initial(&mut self.ports)=>{
+                    let target = self.input_target();
+                    if self.ports.as_mut().is_some_and(|watch| watch.finish(&target, result, crate::ports::snapshot)) {
+                        self.publish();
                     }
                 },
                 result=async {match &mut self.connect_task {Some(task)=>task.await,None=>pending().await}}=>{
@@ -1155,6 +1176,7 @@ impl Actor {
     async fn disconnect(&mut self) {
         self.cancel_stream_recovery();
         self.program_resume = None;
+        self.ports = None;
         self.server_version = ServerVersion::default();
         self.server_version_reply = None;
         self.recent_close = None;
@@ -1198,6 +1220,7 @@ impl Actor {
         }
         self.cancel_stream_recovery();
         self.program_resume = None;
+        self.ports = None;
         self.server_version = ServerVersion::default();
         self.server_version_reply = None;
         self.recent_close = None;
@@ -1930,11 +1953,14 @@ impl Actor {
             if inner["type"]=="block_event" {
                 let block=&inner["payload"];
                 if block["creator_name"]=="com.superlogical.terminal" && let (Some(id),Some(name))=(block["block_id"].as_str(),block["name"].as_str()) {
-                    if name=="program_resume_changed" {
+                    if matches!(name, "program_resume_changed" | "ports_changed") {
                         let target = self.input_target();
-                        if let Some(watch) = self.program_resume.as_mut()
+                        let ports = name == "ports_changed";
+                        let watch = if ports { &mut self.ports } else { &mut self.program_resume };
+                        if let Some(watch) = watch.as_mut()
                             && watch.target == target && target.session == sid && target.block == id {
-                            let status = program_resume_status(&block["payload"]);
+                            let parse = if ports { crate::ports::snapshot } else { program_resume_status };
+                            let status = parse(&block["payload"]);
                             if status != watch.status {
                                 watch.status = status;
                                 self.publish();
@@ -2241,20 +2267,27 @@ impl Actor {
         let kind=value["type"].as_str().context("command type missing")?;
         ensure!(!self.monitoring || matches!(kind,"monitor"|"connect"|"disconnect"|"network"|"retry"|"activity_seen"),"Background monitor is read-only");
         match kind {
-            "program_resume" => {
+            "program_resume" | "ports" => {
                 let target = self.input_target();
+                let ports = kind == "ports";
+                if value["watch"] == true && (!target.matches(&value) || target.block.is_empty()
+                    || self.phase != "connected" || (!ports && !self.supports_program_resume())) {
+                    return Ok(());
+                }
+                let watch = if ports { &mut self.ports } else { &mut self.program_resume };
                 if value["watch"] == true {
-                    if !target.matches(&value) || !self.supports_program_resume() || target.block.is_empty() {return Ok(());}
-                    let control = self.control.as_mut().expect("connected control");
-                    let reply = control.start_call("com.superlogical.terminal.program_resume_records",
+                    let Some(control) = self.control.as_mut() else { return Ok(()); };
+                    let method = if ports { "com.superlogical.terminal.ports" }
+                        else { "com.superlogical.terminal.program_resume_records" };
+                    let reply = control.start_call(method,
                         json!({"session_id":target.session,"block_id":target.block,"args":{}})).await;
                     let (initial, status) = match reply {
                         Ok(reply) => (Some(Box::pin(reply.receive()) as ProgramTask), Value::Null),
                         Err(_) => (None, json!({"state":"unavailable"})),
                     };
-                    self.program_resume = Some(ProgramResumeWatch {target, initial, status});
-                } else if self.program_resume.as_ref().is_some_and(|watch|watch.target.matches(&value)) {
-                    self.program_resume = None;
+                    *watch = Some(PaneWatch {target, initial, status});
+                } else if watch.as_ref().is_some_and(|watch|watch.target.matches(&value)) {
+                    *watch = None;
                 }
                 self.publish();
             }

@@ -8,6 +8,7 @@ mod updates;
 mod job_status;
 mod uploads;
 mod forwards;
+mod ports;
 mod mirror;
 use engine::Session;
 use jni::{

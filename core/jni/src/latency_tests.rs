@@ -214,6 +214,12 @@ impl Peer {
                                     if drop_first && first {break;}
                                     if reject {response["error"]=json!({"code":"not_owner","message":"Control changed","status":403});}
                                 } else if method=="data.connect" {response["payload"]=json!({"ticket":if mirror_ticket {"AQAAAAAAAAAAAAAAAAAAAA"} else {"AAAAAAAAAAAAAAAAAAAAAA"}});}
+                                else if method=="com.superlogical.terminal.ports" {
+                                    assert_eq!(request["payload"], json!({"session_id":"session:test","block_id":"block:test","args":{}}));
+                                    response["payload"] = json!({"status":"ok","ports":[
+                                        {"protocol":"tcp","address":"127.0.0.1","port":5173}
+                                    ]});
+                                }
                                 else if method=="com.superlogical.terminal.process" {
                                     let block = request["payload"]["block_id"].as_str().unwrap();
                                     response["payload"] = match block {
@@ -1360,4 +1366,64 @@ async fn rejected_transfer_keeps_the_source_stream_and_does_not_retry() {
     assert_eq!(actor.navigation_id, 4);
     assert!(actor.error.contains("Destination is full"));
     assert_eq!(peer.transfers.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn ports_watch_reads_once_and_tolerates_missing_methods() {
+    for missing in [false, true] {
+        let peer = Peer::new(Duration::ZERO, false, false).await;
+        let (mut actor, shared) = peer.actor(1, false).await;
+        actor.controlled = false;
+        let method = "com.superlogical.terminal.ports";
+        if missing { *peer.missing_method.lock().unwrap() = Some(method); }
+        let mut command = json!({"type":"ports","watch":true});
+        actor.input_target().bind(&mut command);
+        let (tx, rx) = mpsc::channel(4);
+        tokio::join!(actor.run(rx), async {
+            let state = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap();
+            tx.send(command.clone()).await.unwrap();
+            until(|| state()["ports"].is_object()).await;
+            if missing {
+                assert_eq!(state()["ports"]["state"], "unavailable");
+                assert_eq!(state()["phase"], "connected");
+            } else {
+                assert_eq!(state()["ports"]["items"][0]["port"], 5173);
+            }
+            command["watch"] = json!(false);
+            tx.send(command).await.unwrap();
+            until(|| state()["ports"].is_null()).await;
+            assert_eq!(peer.methods.lock().unwrap().iter().filter(|m| *m == method).count(), 1);
+            drop(tx);
+        });
+    }
+}
+
+#[tokio::test]
+async fn ports_events_replace_the_list_only_for_the_watched_pane_and_beat_late_replies() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let (mut actor, shared) = peer.actor(1, false).await;
+    let target = actor.input_target();
+    let mut command = json!({"type":"ports","watch":true});
+    target.bind(&mut command);
+    actor.command(command).await.unwrap();
+    let event = |sid, block, ports: Value| json!({"payload":{"type":"session_event","payload":{
+        "session_id":sid,"event":{"type":"block_event","payload":{"block_id":block,
+            "creator_name":"com.superlogical.terminal","name":"ports_changed",
+            "payload":{"status":"ok","ports":ports}}}}}});
+    actor.event(event("other", "block:test", json!([]))).await.unwrap();
+    actor.event(event("session:test", "other", json!([]))).await.unwrap();
+    assert!(actor.ports.as_ref().unwrap().status.is_null());
+    actor.event(event("session:test", "block:test", json!([
+        {"protocol":"tcp","address":"::1","port":8000}
+    ]))).await.unwrap();
+    actor.control.as_mut().unwrap().next_message().await.unwrap();
+    let late = PaneWatch::initial(&mut actor.ports).await;
+    assert!(!actor.ports.as_mut().unwrap().finish(&target, late, crate::ports::snapshot));
+    let state = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap();
+    assert_eq!(state()["ports"]["items"][0]["port"], 8000);
+    actor.event(event("session:test", "block:test", json!([]))).await.unwrap();
+    assert_eq!(state()["ports"]["items"], json!([]));
+    actor.navigation_id += 1;
+    actor.publish();
+    assert!(state()["ports"].is_null());
 }
