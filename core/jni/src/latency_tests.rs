@@ -159,7 +159,10 @@ impl Peer {
                         }
                         let mut rx=rx.lock().await;
                         loop {tokio::select! {
-                            data=rx.recv()=>{let Some(data)=data else{break;};if data.is_empty(){break;} if ws.send(Message::Binary(data.into())).await.is_err(){break;}},
+                            data=rx.recv()=>{
+                                let Some(data)=data else{break;};
+                                if data.is_empty() || ws.send(Message::Binary(data.into())).await.is_err(){break;}
+                            },
                             msg=ws.next()=>if !matches!(msg,Some(Ok(msg)) if !msg.is_close()){break;}
                         }}
                         closed.fetch_add(1,Ordering::SeqCst);

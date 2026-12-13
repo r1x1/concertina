@@ -745,7 +745,11 @@ impl Actor {
                         if self.visible {
                             park_data_at=None;
                             if self.phase=="connected" && self.data.is_none() && !self.selected_block.is_empty()
-                                && let Err(error)=self.restore_visible_stream().await {self.recover(error);}
+                                && self.stream_recovery.is_none() {
+                                self.awaiting_snapshot = true;
+                                self.publish();
+                                if let Err(error)=self.restore_visible_stream().await {self.recover(error);}
+                            }
                             self.dirty=true;render_at=tokio::time::Instant::now();
                         }
                         else {
@@ -766,7 +770,7 @@ impl Actor {
                         self.commands.discard_input();
                         continue;
                     }
-                    if value["type"]=="network" {
+                    if value["type"]=="network" || (value["type"]=="retry" && value["scheduled"]==true) {
                         self.execute_command(value).await;
                     } else if matches!(value["type"].as_str(),Some("monitor"|"connect"|"disconnect"|"pause"|"retry")) {
                         self.commands.clear();self.execute_command(value).await;
@@ -1268,11 +1272,12 @@ impl Actor {
         if let Some(state)=self.data_resume.take()
             && let Ok(data)=state.connect(endpoint).await {
             self.data=Some(data);
+            self.awaiting_snapshot = self.screen.is_none();
+            self.publish();
             return Ok(());
         }
         let data=Data::open(endpoint,self.control.as_mut().context("no connection")?,
             &self.selected_session,&self.selected_block,Trace::default()).await?;
-        self.awaiting_snapshot = self.screen.is_some();
         self.replica=Some(Replica::new(data.nonce));
         self.data=Some(data);
         Ok(())
@@ -1785,6 +1790,11 @@ impl Actor {
             }
             "retry" | "network" => {
                 let network=value["type"]=="network";
+                // A tap may arrive after the timer fired or the connection already succeeded.
+                if !network && value["scheduled"] == true && (!self.network_online || self.connect_task.is_some()
+                    || (self.phase != "error" && (self.control.is_some() || self.retry.is_none()))) {
+                    return Ok(());
+                }
                 if network {self.network_online=value["online"].as_bool().unwrap_or(true);}
                 if self.paused || self.endpoint.is_none() {return Ok(());}
                 // Android's default route may briefly disappear or change underneath
@@ -2397,6 +2407,7 @@ impl Actor {
             "resume" => {
                 // onStart can race the initial handshake. Only a real pause needs a resume.
                 if !self.paused { return Ok(()); }
+                self.network_online = value["online"].as_bool().unwrap_or(self.network_online);
                 self.paused = false;
                 if self.endpoint.is_some() && self.control.is_none() {
                     self.retry = self.network_online.then(tokio::time::Instant::now);
@@ -4602,7 +4613,10 @@ while True:
         runtime.block_on(actor.command(json!({"type":"network","online":false}))).unwrap();
         assert!(actor.connect_task.is_none());assert!(actor.retry.is_none());assert_eq!(actor.selected_block,"b");assert!(!actor.controlled);
         runtime.block_on(actor.command(json!({"type":"network","online":true}))).unwrap();assert!(actor.retry.is_some());
-        actor.connect_task=Some(Box::pin(pending()));runtime.block_on(actor.command(json!({"type":"retry"}))).unwrap();assert!(actor.connect_task.is_none());assert!(actor.retry.is_some());
+        actor.connect_task=Some(Box::pin(pending()));
+        runtime.block_on(actor.command(json!({"type":"retry","scheduled":true}))).unwrap();
+        assert!(actor.connect_task.is_some(), "late UI retry must leave an active handshake alone");
+        runtime.block_on(actor.command(json!({"type":"retry"}))).unwrap();assert!(actor.connect_task.is_none());assert!(actor.retry.is_some());
     }
 
     #[test] fn reordering_windows_preserves_program_metadata() {

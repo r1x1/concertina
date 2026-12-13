@@ -219,4 +219,13 @@ async fn startup_resume_and_validation_do_not_replace_a_pending_handshake() {
     let due = actor.retry.unwrap();
     actor.command(json!({"type":"resume"})).await.unwrap();
     assert_eq!(actor.retry, Some(due));
+
+    actor.command(json!({"type":"pause"})).await.unwrap();
+    actor.command(json!({"type":"resume","online":false})).await.unwrap();
+    assert!(!actor.can_connect());
+    assert!(actor.retry.is_none());
+    actor.command(json!({"type":"pause"})).await.unwrap();
+    actor.command(json!({"type":"resume","online":true})).await.unwrap();
+    assert!(actor.can_connect());
+    assert!(actor.retry.is_some());
 }
