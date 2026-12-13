@@ -30,6 +30,15 @@ class SessionSwipeTest {
         assertTrue(previous.crossesSession)
     }
 
+    @Test fun sessionBoundaryRestoresTheDestinationTabsVisibleFocus() {
+        fun target(focus: String) = adjacentSessionPane(sessions, "s1", catalog, 1) { session, tab ->
+            assertEquals("s3" to "c", session to tab)
+            focus
+        }
+        assertEquals("build", target("build")?.pane?.id)
+        assertEquals("shared", target("min")?.pane?.id)
+    }
+
     @Test fun pendingHeaderUsesTheDestinationEvenWhenThePaneIdIsReused() {
         val entries = catalog.items.map {
             if (it.session == "s3" && it.block == "shared") it.copy(label = "Build", directory = "~/mobile") else it

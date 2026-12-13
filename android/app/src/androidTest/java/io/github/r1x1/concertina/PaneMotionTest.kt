@@ -41,7 +41,9 @@ class PaneMotionTest {
                         FocusedPane(client, AppState(phase = "preview"), selected.value, 10f,
                             false, true, false, { _, _ -> false }, { false }, {}, { mounted = it },
                             onSwipe = { selected.value = panes[Math.floorMod(panes.indexOf(selected.value) + it, panes.size)] },
-                            panes = panes)
+                            tabs = panes.mapIndexed { index, id ->
+                                SwipeTab(id, id, index, panes.size, listOf(SwipePane(id, id, ProgramIdentity.Terminal)))
+                            })
                     }
                 }
             }
@@ -72,7 +74,8 @@ class PaneMotionTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val client = ui.runOnIdle { RexConnection(app, scope, "") }
         val tabs = listOf(
-            SwipeTab("t1", "Code", 0, 2, listOf(SwipePane("preview", "Shell", ProgramIdentity.Terminal))),
+            SwipeTab("t1", "Code", 0, 2, listOf(SwipePane("preview", "Shell", ProgramIdentity.Terminal),
+                SwipePane("editor", "Editor", ProgramIdentity.Terminal))),
             SwipeTab("t2", "Server", 1, 2, listOf(SwipePane("server-1", "Logs", ProgramIdentity.Terminal))),
         )
         val selected = mutableStateOf("preview")

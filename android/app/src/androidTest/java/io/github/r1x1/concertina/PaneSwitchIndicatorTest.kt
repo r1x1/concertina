@@ -90,6 +90,17 @@ class PaneSwitchIndicatorTest {
         assertTrue(layouts.single().isLineEllipsized(0))
     }
 
+    @Test fun singlePaneTabOmitsPanePosition() {
+        val pane = SwipePane("one", "Build log", ProgramIdentity.Terminal)
+        val tab = SwipeTab("monitoring", "Monitoring", 1, 3, listOf(pane))
+        ui.setContent {
+            PaneSwitchPill(SwipeNeighbor(pane, tab, 0, crossesTab = true), PaneSwitchPhase.ARRIVED)
+        }
+        ui.onNodeWithContentDescription("Switched to tab Monitoring").assertIsDisplayed().assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Tab 2 of 3, Monitoring"))
+        ui.onNodeWithText("Pane", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun paneReceiptOmitsSingleItemParentLevels() {
         val first = SwipePane("one", "Build log", ProgramIdentity.Terminal)
         val second = SwipePane("two", "Deploy log", ProgramIdentity.Terminal)

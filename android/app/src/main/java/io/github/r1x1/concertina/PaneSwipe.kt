@@ -69,12 +69,13 @@ internal fun buildSwipeTabs(windows: List<WindowItem>, state: AppState): List<Sw
     val populated = windows.mapIndexedNotNull { windowIndex, window ->
         val visible = window.visiblePanes()
         if (visible.isEmpty()) return@mapIndexedNotNull null
-        val label = if (ProgramIdentity.genericTitle(window.label)) "Tab ${windowIndex + 1}" else window.label
         val panes = visible.map { block ->
             val program = state.programs[block.id] ?: ProgramIdentity.Terminal
             val title = program.paneTitle(block.label, state.titles[block.id].orEmpty())
             SwipePane(block.id, title, program)
         }
+        val label = ProgramIdentity.tabDisplayTitle(window.label, windowIndex + 1,
+            panes.singleOrNull()?.title?.takeIf { window.blocks.size == 1 })
         Triple(window.id, label, panes)
     }
     val total = populated.size
@@ -83,47 +84,30 @@ internal fun buildSwipeTabs(windows: List<WindowItem>, state: AppState): List<Sw
     }
 }
 
-/**
- * Resolves linear horizontal swipe navigation across panes and tab boundaries (no cycling):
- * - Within a tab, moves to the adjacent pane (`crossesTab = false`).
- * - At the first/last pane of a tab, crosses into the previous tab's last pane
- *   or next tab's first pane (`crossesTab = true`) if an adjacent tab exists.
- * - Returns null past the first pane of the first tab or the last pane of the last tab.
- */
+internal fun SwipeTab.focusIndex(remembered: String?): Int =
+    panes.indexOfFirst { it.id == remembered }.coerceAtLeast(0)
+
+/** One horizontal step always crosses a tab boundary, regardless of the active pane. */
 internal fun resolveSwipeNeighbor(
     tabs: List<SwipeTab>,
     currentPaneId: String,
     step: Int,
+    remembered: (String) -> String? = { null },
 ): SwipeNeighbor? {
     if (step == 0 || currentPaneId.isBlank()) return null
-    val nonEmpty = tabs.filter { it.panes.isNotEmpty() }
-    if (nonEmpty.isEmpty()) return null
-    val tabIdx = nonEmpty.indexOfFirst { tab -> tab.panes.any { it.id == currentPaneId } }
-    if (tabIdx < 0) return null
-    val currentTab = nonEmpty[tabIdx]
-    val paneIdx = currentTab.panes.indexOfFirst { it.id == currentPaneId }
-    if (paneIdx < 0) return null
-
-    val direction = if (step > 0) 1 else -1
-    val nextPaneIdx = paneIdx + direction
-    if (nextPaneIdx in currentTab.panes.indices) {
-        return SwipeNeighbor(
-            pane = currentTab.panes[nextPaneIdx],
-            tab = currentTab,
-            paneIndexInTab = nextPaneIdx,
-            crossesTab = false,
-        )
+    val origin = tabs.indexOfFirst { tab -> tab.panes.any { it.id == currentPaneId } }
+    if (origin < 0) return null
+    val direction = step.compareTo(0)
+    var index = origin + direction
+    while (index in tabs.indices) {
+        val tab = tabs[index]
+        if (tab.panes.isNotEmpty()) {
+            val focus = tab.focusIndex(remembered(tab.id))
+            return SwipeNeighbor(tab.panes[focus], tab, focus, crossesTab = true)
+        }
+        index += direction
     }
-    val targetTabIdx = tabIdx + direction
-    if (targetTabIdx !in nonEmpty.indices) return null
-    val targetTab = nonEmpty[targetTabIdx]
-    val targetPaneIdx = if (direction > 0) 0 else targetTab.panes.lastIndex
-    return SwipeNeighbor(
-        pane = targetTab.panes[targetPaneIdx],
-        tab = targetTab,
-        paneIndexInTab = targetPaneIdx,
-        crossesTab = true,
-    )
+    return null
 }
 
 internal fun paneSwipeStep(distance: Float, velocity: Float, threshold: Float, deliberate: Boolean = false): Int {

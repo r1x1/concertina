@@ -55,33 +55,22 @@ class PaneSwipeTest {
         assertEquals(1f, paneSwitchTrack(1000, 1001).fraction!!, .001f)
     }
 
-    @Test fun swipesFollowPaneOrderInBothDirectionsAndStopAtSessionEnds() {
+    @Test fun swipesSkipSiblingPanesAndRestoreTabFocusInBothDirections() {
         val code = tab("w1", "Code", 0, 3, "a", "b")
         val server = tab("w2", "Server", 1, 3, "c")
         val tests = tab("w3", "Tests", 2, 3, "d", "e")
         val tabs = listOf(code, server, tests)
-        fun expect(from: String, step: Int, target: SwipeTab, index: Int, crossesTab: Boolean) {
-            assertEquals("from $from stepping $step",
-                SwipeNeighbor(target.panes[index], target, index, crossesTab),
-                resolveSwipeNeighbor(tabs, from, step))
-        }
-        assertNull(resolveSwipeNeighbor(tabs, "a", -1))
-        expect("a", 1, code, 1, false)
-        expect("b", -1, code, 0, false)
-        expect("b", 1, server, 0, true)
-        expect("c", -1, code, 1, true)
-        expect("c", 1, tests, 0, true)
-        expect("d", -1, server, 0, true)
-        expect("d", 1, tests, 1, false)
-        expect("e", -1, tests, 0, false)
-        assertNull(resolveSwipeNeighbor(tabs, "e", 1))
-    }
-
-    @Test fun singleTabNeverWrapsAtEitherEnd() {
-        val tabs = listOf(tab("w1", "Code", 0, 1, "a", "b", "c"))
-        assertNull(resolveSwipeNeighbor(tabs, "a", -1))
-        assertEquals("b", resolveSwipeNeighbor(tabs, "c", -1)?.pane?.id)
-        assertNull(resolveSwipeNeighbor(tabs, "c", 1))
+        val history = mapOf("w1" to "b", "w3" to "e")
+        fun step(from: String, direction: Int) = resolveSwipeNeighbor(tabs, from, direction, history::get)
+        assertNull(step("b", -1))
+        assertEquals(SwipeNeighbor(server.panes.single(), server, 0, true), step("a", 1))
+        assertEquals("c", step("b", 1)?.pane?.id)
+        assertEquals(SwipeNeighbor(code.panes[1], code, 1, true), step("c", -1))
+        assertEquals(SwipeNeighbor(tests.panes[1], tests, 1, true), step("c", 1))
+        assertEquals("c", step("e", -1)?.pane?.id)
+        assertNull(step("d", 1))
+        assertEquals("a", resolveSwipeNeighbor(tabs, "c", -1) { "gone" }?.pane?.id)
+        assertNull(resolveSwipeNeighbor(listOf(code), "a", 1))
     }
 
     @Test fun buildSwipeTabsSkipsEmptyTabsAndUsesDefaultNumberedLabels() {

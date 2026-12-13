@@ -80,7 +80,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
 @Composable internal fun FocusedPane(
     client: RexConnection, state: AppState, block: String, fontSize: Float, controlled: Boolean,
     acceptInput: Boolean, imeEnterSubmits: Boolean, onImage: (Uri,()->Unit)->Boolean, onPaste: ()->Boolean,
-    onLink: (String)->Unit, onView: (TerminalView?)->Unit, onSwipe: (Int)->Unit, panes: List<String> = emptyList(),
+    onLink: (String)->Unit, onView: (TerminalView?)->Unit, onSwipe: (Int)->Unit,
     onNotice: (String)->Unit = {},
     tabs: List<SwipeTab> = emptyList(),
     onOpenPane: ((String) -> Boolean)? = null,
@@ -114,38 +114,18 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     var width by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     TrackTerminalImeResize(mounted, controlled && acceptInput, client::cancelResizeForIme)
-    val paneThreshold = with(density) { 48.dp.toPx() }
     val tabThreshold = with(density) { 76.dp.toPx() }
     val sessionThreshold = with(density) { 108.dp.toPx() }
-    val effectiveTabs = remember(tabs, panes, state.programs, state.titles) {
-        if (tabs.isNotEmpty()) tabs
-        else if (panes.isEmpty()) emptyList()
-        else listOf(
-            SwipeTab(
-                id = "current",
-                label = "Tab 1",
-                index = 0,
-                totalTabs = 1,
-                panes = panes.map { id ->
-                    val program = state.programs[id] ?: ProgramIdentity.Terminal
-                    SwipePane(id, program.paneTitle("", state.titles[id].orEmpty()), program)
-                },
-            ),
-        )
-    }
-    val currentTab = remember(effectiveTabs, block) {
-        effectiveTabs.firstOrNull { tab -> tab.panes.any { it.id == block } }
+    val currentTab = remember(tabs, block) {
+        tabs.firstOrNull { tab -> tab.panes.any { it.id == block } }
     }
     fun resolveNeighbor(step: Int): SwipeNeighbor? {
         if (currentTab == null || step == 0 || client.navigationRequest.pending) return null
-        return resolveSwipeNeighbor(effectiveTabs, block, step)?.copy(session = swipeSession)
+        return resolveSwipeNeighbor(tabs, block, step) { client.rememberedPane(session, it) }
+            ?.copy(session = swipeSession)
             ?: adjacentSession(step)?.takeIf { it.crossesSession && it.session?.id?.let { id -> id != session } == true }
     }
-    fun threshold(target: SwipeNeighbor): Float = when {
-        target.crossesSession -> sessionThreshold
-        target.crossesTab -> tabThreshold
-        else -> paneThreshold
-    }
+    fun threshold(target: SwipeNeighbor) = if (target.crossesSession) sessionThreshold else tabThreshold
     val canSwipe = acceptInput && width > 0 && (resolveNeighbor(1) != null || resolveNeighbor(-1) != null)
     fun cached(targetSession: String, id: String, scopedOnly: Boolean = false): TerminalScreen? =
         swipePreviewFrame(client.paneFrames, targetSession, id, state.selectedSession, scopedOnly)
@@ -170,7 +150,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         if (navigation.pending && navigation.id == requested.requestId) return@LaunchedEffect
         if (!navigation.pending && session == requested.session && block == requested.target.pane.id &&
             (!requested.target.crossesSession || state.selectedSession == requested.session)) {
-            val location = swipeLocation(effectiveTabs, block, swipeSession ?: requested.target.session)
+            val location = swipeLocation(tabs, block, swipeSession ?: requested.target.session)
             arrived = location?.copy(crossesTab = requested.target.crossesTab, crossesSession = requested.target.crossesSession)
                 ?: requested.target
         }
@@ -256,7 +236,8 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                 if (snapshot != null) {
                     FocusedPanePreview(snapshot, fontSize, otherPane?.program?.supportsHiddenCursorInput == true)
                 } else if (crossTab) {
-                    CrossTabCardPlaceholder(otherPane?.program ?: ProgramIdentity.Terminal, otherPane?.title.orEmpty())
+                    val otherTab = if (showingNeighbor) swipe.originTab else swipeTarget?.tab
+                    CrossTabCardPlaceholder(otherPane?.program ?: ProgramIdentity.Terminal, otherTab?.label.orEmpty())
                 } else {
                     PaneIdentityPreview(state, other)
                 }
@@ -377,7 +358,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                         val program = incoming?.pane?.program ?: state.programs[block].takeIf { session == state.selectedSession }
                         FocusedPanePreview(snapshot, fontSize, program?.supportsHiddenCursorInput == true)
                     } else if (incoming?.crossesBoundary == true) {
-                        CrossTabCardPlaceholder(incoming.pane.program, incoming.pane.title)
+                        CrossTabCardPlaceholder(incoming.pane.program, incoming.tab.label)
                     } else if (session == state.selectedSession) {
                         PaneIdentityPreview(state, block)
                     } else {
@@ -439,7 +420,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                     else -> PaneSwitchPhase.ARRIVED
                 },
                 direction = swipe.direction,
-                armed = if (dragging) if (crossTab) swipe.armed else abs(swipe.offset) >= paneThreshold else true,
+                armed = !dragging || swipe.armed,
                 reveal = reveal,
                 topInset = swipeIndicatorTop,
             )

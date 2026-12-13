@@ -8,6 +8,7 @@ internal fun swipeSessionPosition(sessions: List<SessionItem>, id: String): Swip
 /** Resolve only from the active server's catalog. A partial catalog cannot establish that a missing session is empty. */
 internal fun adjacentSessionPane(
     sessions: List<SessionItem>, current: String, catalog: PaneCatalogSnapshot?, step: Int,
+    remembered: (String, String) -> String? = { _, _ -> null },
 ): SwipeNeighbor? {
     val origin = sessions.indexOfFirst { it.id == current }
     if (catalog == null || origin < 0 || step == 0) return null
@@ -27,9 +28,13 @@ internal fun adjacentSessionPane(
             val panes = byTab.getValue(tabId).map { entry ->
                 SwipePane(entry.block, entry.program.paneTitle(entry.label, entry.title), entry.program, entry.directory)
             }
-            val tab = SwipeTab(tabId, name.takeUnless { it.isBlank() || ProgramIdentity.genericTitle(it) } ?: "Tab ${tabIndex + 1}",
+            val singleTitle = panes.singleOrNull()?.title?.takeUnless {
+                catalog.items.any { it.session == session.id && it.tab == tabId && it.minimized }
+            }
+            val number = catalogTabs.keys.indexOf(tabId).takeIf { it >= 0 } ?: tabIndex
+            val tab = SwipeTab(tabId, ProgramIdentity.tabDisplayTitle(name, number + 1, singleTitle),
                 tabIndex, tabIds.size, panes)
-            val paneIndex = if (direction > 0) 0 else panes.lastIndex
+            val paneIndex = tab.focusIndex(remembered(session.id, tabId))
             return SwipeNeighbor(panes[paneIndex], tab, paneIndex, crossesTab = true,
                 session = SwipeSession(session.id, session.label, index, sessions.size), crossesSession = true, sessionStep = direction)
         }

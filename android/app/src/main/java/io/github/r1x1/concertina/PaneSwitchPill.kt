@@ -70,13 +70,13 @@ private data class SwitchCoordinate(val level: SwitchLevel, val name: String, va
 }
 
 private val SwipeNeighbor.switchLevel: SwitchLevel
-    get() = when { crossesSession -> SwitchLevel.SESSION; crossesTab -> SwitchLevel.TAB; else -> SwitchLevel.PANE }
+    get() = when { crossesSession -> SwitchLevel.SESSION; crossesTab || tab.panes.size == 1 -> SwitchLevel.TAB; else -> SwitchLevel.PANE }
 
 private fun SwipeNeighbor.coordinates() = buildList {
     val showSession = session != null && (session.totalSessions > 1 || crossesSession)
     if (session != null && showSession) add(SwitchCoordinate(SwitchLevel.SESSION, session.label, session.index, session.totalSessions))
-    if (tab.totalTabs > 1 || showSession || crossesTab) add(SwitchCoordinate(SwitchLevel.TAB, tab.label, tab.index, tab.totalTabs))
-    add(SwitchCoordinate(SwitchLevel.PANE, pane.title, paneIndexInTab, tab.panes.size))
+    if (tab.totalTabs > 1 || showSession || crossesTab || tab.panes.size == 1) add(SwitchCoordinate(SwitchLevel.TAB, tab.label, tab.index, tab.totalTabs))
+    if (tab.panes.size > 1) add(SwitchCoordinate(SwitchLevel.PANE, pane.title, paneIndexInTab, tab.panes.size))
 }
 
 private val SwitchPillWidth = 176.dp
@@ -117,7 +117,7 @@ private val SwitchPillWidth = 176.dp
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(accent.copy(alpha = .16f)),
                     contentAlignment = Alignment.Center) {
-                    if (level == SwitchLevel.PANE) ProgramIcon(target.pane.program, Modifier.size(14.dp))
+                    if (level != SwitchLevel.SESSION) ProgramIcon(target.pane.program, Modifier.size(14.dp))
                     else ChromeSymbol(level.icon, Modifier.size(14.dp), accent)
                 }
                 SwitchValue(changed.name, morphDirection, Modifier.weight(1f)) { title ->

@@ -474,7 +474,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val tabs = buildSwipeTabs(client.orderedWindows(state), state)
         if (tabs.none { tab -> tab.panes.any { it.id == origin.second } } ||
             resolveSwipeNeighbor(tabs, origin.second, step) != null) return false
-        val next = adjacentSessionPane(state.sessions, origin.first, state.paneCatalog, step) ?: return false
+        val next = adjacentSessionPane(state.sessions, origin.first, state.paneCatalog, step, client::rememberedPane) ?: return false
         if (next.session?.id != destination.id || next.pane.id != target.pane.id || next.tab.id != target.tab.id) return false
         val previousKey = sessionKey(activeServerId, origin.first)
         return client.openPane(destination.id, target.pane.id, requireVisibleTab = target.tab.id) {

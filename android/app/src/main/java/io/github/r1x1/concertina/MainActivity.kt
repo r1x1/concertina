@@ -443,7 +443,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             )
                             return@pane
                         }
-                        val siblings = visibleBlocks.map { it.id }
                         val swipeTabs = remember(windows, state.programs, state.titles) {
                             buildSwipeTabs(windows, state)
                         }
@@ -462,7 +461,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         }
                         val sessionEdges = remember(watchEdges, state.sessions, session, state.paneCatalog) {
                             if (watchEdges) listOf(-1, 1).associateWith { step ->
-                                adjacentSessionPane(state.sessions, session, state.paneCatalog, step)
+                                adjacentSessionPane(state.sessions, session, state.paneCatalog, step, client::rememberedPane)
                             } else emptyMap()
                         }
                         var pickerSelection by remember(client) { mutableStateOf<SwipePickerSelection?>(null) }
@@ -571,10 +570,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 onSaveFile = {openLink(it,save=true)},
                                 onSwipe = { step ->
                                     if (canNavigatePanes) {
-                                        resolveSwipeNeighbor(swipeTabs, selected, step)?.let { focusPaneTarget(it.pane.id) }
+                                        resolveSwipeNeighbor(swipeTabs, selected, step) { client.rememberedPane(session, it) }
+                                            ?.let { focusPaneTarget(it.pane.id) }
                                     }
                                 },
-                                panes = if (canNavigatePanes) siblings else emptyList(),
                                 onNotice = { model.notificationNotice = it },
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
                                 onOpenPane = ::focusPaneTarget,
