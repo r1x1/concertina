@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use futures_util::{Sink, Stream};
 use percent_encoding::percent_decode_str;
 use std::time::Duration;
@@ -110,7 +110,7 @@ impl Endpoint {
                 }
                 #[cfg(not(unix))]
                 {
-                    bail!("Unix sockets are unsupported on this platform");
+                    anyhow::bail!("Unix sockets are unsupported on this platform");
                 }
             } else {
                 let (ws, response) = connect_async_with_config(request, Some(config), true)
@@ -136,22 +136,10 @@ impl Endpoint {
     }
 }
 
-/// Read application frames while servicing automatic WebSocket pong/close replies.
-pub async fn receive(ws: &mut Ws) -> Result<Message> {
-    use futures_util::{SinkExt, StreamExt};
-    loop {
-        let frame = ws.next().await.context("WebSocket ended")??;
-        match frame {
-            Message::Ping(_) | Message::Pong(_) => ws.flush().await?,
-            Message::Close(close) => {
-                let _ = ws.flush().await;
-                bail!("WebSocket closed: {close:?}");
-            }
-            Message::Frame(_) => continue,
-            frame => return Ok(frame),
-        }
-    }
-}
+#[path = "../../src/websocket.rs"]
+mod websocket;
+pub(crate) use websocket::WebSocketClosed;
+pub use websocket::receive;
 
 #[cfg(test)]
 mod tests {
