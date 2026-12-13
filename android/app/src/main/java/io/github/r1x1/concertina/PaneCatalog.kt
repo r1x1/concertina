@@ -63,6 +63,13 @@ internal data class BrowserServerGroup(val server: ServerProfile,val sessions: L
 internal data class BrowserSessionGroup(val target: SessionTarget,val tabs: List<BrowserTabGroup>)
 internal data class BrowserTabGroup(val id: String,val label: String,val panes: List<PaneCatalogTarget>)
 
+internal fun BrowserTabGroup.openTarget(selected: String?, remembered: String?): PaneCatalogTarget? {
+    val visible = panes.filterNot { it.pane.minimized }
+    return visible.firstOrNull { it.pane.block == selected }
+        ?: visible.firstOrNull { it.pane.block == remembered }
+        ?: visible.firstOrNull() ?: panes.firstOrNull()
+}
+
 internal object PaneCatalog {
     fun collect(server: ServerProfile, state: AppState, previous: PaneCatalogSource? = null): PaneCatalogSource {
         val sessions = state.sessions.associateBy { it.id }
@@ -133,7 +140,9 @@ internal object PaneCatalog {
                     else target
                 val tabGroups=(tabs.keys+panes.keys).mapIndexedNotNull {index,id->
                     val raw=tabs[id]?.label.orEmpty()
-                    val label=when {id.isEmpty()->"";ProgramIdentity.genericTitle(raw)->"Tab ${index+1}";else->raw}
+                    val single = panes[id]?.singleOrNull()
+                    val label = if (id.isEmpty() && single == null) "Panes"
+                        else ProgramIdentity.tabDisplayTitle(raw, index + 1, single?.title)
                     val tabTerms=remaining(sessionTerms,listOf(label,raw))
                     val matches=if(tabTerms.isEmpty()) panes[id].orEmpty() else
                         panes[id].orEmpty().filter {remaining(tabTerms,paneFields(it)).isEmpty()}

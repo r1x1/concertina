@@ -21,12 +21,27 @@ class PaneCatalogTest {
         val source=PaneCatalog.collect(server,state)
         val bySession=PaneCatalog.groups(listOf(source),sessions.map {SessionTarget(server,it)}," ").single().sessions
         assertEquals(sessions,bySession.map {it.target.session})
-        assertEquals("Tab 1",bySession.first().tabs.single().label)
+        assertEquals("Live pane",bySession.first().tabs.single().label)
         assertEquals("Live pane",bySession.first().tabs.single().panes.single().pane.label)
         assertEquals(listOf("w","empty"),bySession[1].tabs.map {it.id})
         assertEquals(SessionDetail("",2,1),bySession[1].target.detail)
         assertTrue(bySession[1].tabs.last().panes.isEmpty())
         assertTrue(bySession.last().tabs.isEmpty())
+    }
+
+    @Test fun tabSelectionUsesFullMembershipAndSkipsMinimizedHistory() {
+        val window = WindowItem("w", "Shell", listOf(BlockItem("a", "Logs"), BlockItem("b", "Editor")))
+        val source = PaneCatalog.collect(server, state.copy(windows = listOf(window)))
+        fun tab(query: String) = PaneCatalog.groups(listOf(source), listOf(SessionTarget(server, sessions.first())), query)
+            .single().sessions.single().tabs.single()
+        val full = tab("")
+        assertEquals("Tab 1", tab("Logs").label)
+        assertEquals("b", full.openTarget(null, "b")?.pane?.block)
+        assertEquals("a", full.openTarget("a", "b")?.pane?.block)
+        assertEquals("a", full.openTarget(null, "closed")?.pane?.block)
+        val hidden = full.panes.last()
+        val minimized = full.copy(panes = listOf(full.panes.first(), hidden.copy(pane = hidden.pane.copy(minimized = true))))
+        assertEquals("a", minimized.openTarget(null, "b")?.pane?.block)
     }
 
     @Test fun searchUsesEachHierarchyLevelAndKeepsExactTargetsAcrossHosts() {

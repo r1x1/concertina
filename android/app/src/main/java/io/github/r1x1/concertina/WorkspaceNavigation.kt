@@ -25,8 +25,10 @@ class WorkspaceNavigation {
         return changed
     }
 
+    fun rememberedPane(session: String, tab: String): String? = panes[session to tab]
+
     fun pane(session: String, window: WindowItem): String? =
-        window.blocks.firstOrNull { it.id == panes[session to window.id] }?.id ?: window.blocks.firstOrNull()?.id
+        window.blocks.firstOrNull { it.id == rememberedPane(session, window.id) }?.id ?: window.blocks.firstOrNull()?.id
 
     fun pane(session: String, available: List<WindowItem>): String? {
         available.firstOrNull {w->w.blocks.any {it.id==blocks[session]}}?.let {return blocks[session]}

@@ -33,13 +33,13 @@ class WorkspaceRowsTest {
         assertFalse(target.copy(id="gone",tab=false).matches(state(panes)))
     }
     @Test fun workspaceHeaderAndSessionCountLabelsUseProperPluralization() {
-        assertEquals("Offline preview", workspaceHeaderSummary(preview = true, serverCount = 1, sessionCount = 1, paneCount = 1))
-        assertEquals("No sessions yet", workspaceHeaderSummary(preview = false, serverCount = 1, sessionCount = 0, paneCount = 0))
-        assertEquals("1 session · 1 pane", workspaceHeaderSummary(preview = false, serverCount = 1, sessionCount = 1, paneCount = 1))
-        assertEquals("2 sessions · 5 panes", workspaceHeaderSummary(preview = false, serverCount = 1, sessionCount = 2, paneCount = 5))
-        assertEquals("2 servers · 3 sessions", workspaceHeaderSummary(preview = false, serverCount = 2, sessionCount = 3, paneCount = 9))
-        assertEquals("1 tab · 1 pane", sessionCountLabel(SessionDetail("", 1, 1)))
-        assertEquals("3 tabs · 7 panes", sessionCountLabel(SessionDetail("", 3, 7)))
+        assertEquals("Offline preview", workspaceHeaderSummary(preview = true, serverCount = 1, sessionCount = 1, tabCount = 1))
+        assertEquals("No sessions yet", workspaceHeaderSummary(preview = false, serverCount = 1, sessionCount = 0, tabCount = 0))
+        assertEquals("1 session · 1 tab", workspaceHeaderSummary(preview = false, serverCount = 1, sessionCount = 1, tabCount = 1))
+        assertEquals("2 sessions · 5 tabs", workspaceHeaderSummary(preview = false, serverCount = 1, sessionCount = 2, tabCount = 5))
+        assertEquals("2 servers · 3 sessions", workspaceHeaderSummary(preview = false, serverCount = 2, sessionCount = 3, tabCount = 9))
+        assertEquals("1 tab", sessionCountLabel(SessionDetail("", 1, 1)))
+        assertEquals("3 tabs", sessionCountLabel(SessionDetail("", 3, 7)))
     }
 
     @Test fun sessionRowStatusSummarizesWorkingProgressAndUnreadUpdates() {

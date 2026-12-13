@@ -27,12 +27,16 @@ data class ProgramIdentity(val kind: ProgramKind, val label: String, val executa
 
     /** Explicit tab names stay put; defaults follow the remembered focused pane. */
     fun tabTitle(windowLabel: String, paneLabel: String, number: Int, reportedTitle: String = ""): String {
-        if (!genericTitle(windowLabel)) return windowLabel
-        val focused=paneTitle(paneLabel,reportedTitle)
-        return if (focused != Terminal.title) focused else windowLabel.takeIf { it.isNotBlank() && !defaultTitle.matches(it) } ?: "Terminal $number"
+        return tabDisplayTitle(windowLabel, number, paneTitle(paneLabel, reportedTitle))
     }
 
     companion object {
+        internal fun tabDisplayTitle(label: String, number: Int, singleTitle: String?): String = when {
+            !genericTitle(label) -> label
+            singleTitle != null && singleTitle != Terminal.title -> singleTitle
+            else -> "Tab $number"
+        }
+
         private val shellNames = setOf("fish", "zsh", "bash", "sh", "dash", "ash", "ksh", "mksh", "tcsh", "csh", "nu", "nushell", "pwsh", "powershell", "cmd")
         private val defaultTitle = Regex("(?:(?:Window|Tab|Block)[ _:-]+[0-9a-f]+(?:-[0-9a-f]+)*|Terminal \\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", RegexOption.IGNORE_CASE)
         internal fun genericTitle(value: String): Boolean = value.isBlank() ||

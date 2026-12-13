@@ -73,10 +73,9 @@ internal fun sessionRowStatus(
     )
 }
 
-internal fun sessionCountLabel(detail: SessionDetail): String {
-    val tabs = if (detail.tabs == 1) "1 tab" else "${detail.tabs} tabs"
-    return "$tabs · ${workspacePaneCountLabel(detail.panes)}"
-}
+internal fun tabCountLabel(count: Int) = if (count == 1) "1 tab" else "$count tabs"
+
+internal fun sessionCountLabel(detail: SessionDetail) = tabCountLabel(detail.tabs)
 
 @Composable internal fun WorkspaceSession(
     model: RexModel,

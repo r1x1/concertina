@@ -114,7 +114,7 @@ class WorkspaceSidebarTest {
             useUnmergedTree = true,
         ).getUnclippedBoundsInRoot()
         assertEquals((shortPaneRow.right - 4.dp).value, shortPaneStatus.right.value, 1f)
-        ui.onNodeWithText("Remote shell").assertIsDisplayed()
+        ui.onNodeWithText("Other tab").assertIsDisplayed()
         val tabSummary = ui.onNode(hasText("Development") and hasText("2 panes") and hasText("Working"))
         tabSummary.assertIsDisplayed()
         assertEquals(label("Development").left, label("2 panes").left)
@@ -144,11 +144,14 @@ class WorkspaceSidebarTest {
         assertEquals(secondPane.id, picked)
 
         ui.onNodeWithText("Development").performClick()
+        assertEquals(firstPane.id, picked)
+        ui.onNodeWithText("Build logs").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Collapse Development").performClick()
         ui.onNodeWithText("Build logs").assertDoesNotExist()
         tabSummary.assertIsDisplayed()
-        ui.onNodeWithText("Remote shell").assertIsDisplayed()
+        ui.onNodeWithText("Other tab").assertIsDisplayed()
         ui.onNodeWithText("Work").performClick()
-        ui.onNodeWithText("Remote shell").assertDoesNotExist()
+        ui.onNodeWithText("Other tab").assertDoesNotExist()
     }
 
     @Test fun tabAddButtonsSplitTheirOwnTabWithoutTogglingIt() {
@@ -188,12 +191,13 @@ class WorkspaceSidebarTest {
         } }
 
         val firstAdd = ui.onNodeWithContentDescription("New pane in Development").assertIsDisplayed().assertIsEnabled()
-        val secondAdd = ui.onNodeWithContentDescription("New pane in Build").assertIsDisplayed().assertIsEnabled()
+        ui.onNodeWithContentDescription("New pane in Build").assertDoesNotExist()
         val addBounds = firstAdd.getUnclippedBoundsInRoot()
         assertTrue(addBounds.right - addBounds.left >= 47.9.dp)
         assertTrue(addBounds.left >= ui.onNodeWithText("Development").getUnclippedBoundsInRoot().right)
         firstAdd.performTouchInput { click() }
-        secondAdd.performTouchInput { click() }
+        longPressMenu(ui.onNodeWithText("Build"))
+        ui.onNodeWithText("New pane").performClick()
         ui.runOnIdle {
             assertEquals(listOf("editor", "logs"), anchors)
             assertTrue(firstExpanded)
@@ -201,8 +205,10 @@ class WorkspaceSidebarTest {
         }
         ui.onNodeWithContentDescription("New pane in Empty").assertDoesNotExist()
         ui.onNodeWithContentDescription("New pane in Remote").assertDoesNotExist()
-        ui.onNode(hasText("Build") and hasText("1 pane")).assertIsDisplayed()
-        ui.onNode(hasText("Empty") and hasText("0 panes")).assertIsDisplayed()
+        ui.onNodeWithText("Build").assertIsDisplayed()
+        ui.onNodeWithText("1 pane").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Expand Build").assertDoesNotExist()
+        ui.onNodeWithText("0 panes").assertDoesNotExist()
 
         ui.runOnIdle { ready = false }
         firstAdd.assertDoesNotExist()
@@ -248,7 +254,7 @@ class WorkspaceSidebarTest {
         val server = ServerProfile.create("Studio development server for shared infrastructure builds", "https://studio.example", "studio")
         val session = SessionItem("work", "Development session for the long running infrastructure build")
         val pane = BlockItem("logs", "Build output for the long running infrastructure build")
-        val window = WindowItem("build", "Continuous integration for the long running infrastructure build", listOf(pane))
+        val window = WindowItem("build", "Continuous integration for the long running infrastructure build", listOf(pane, BlockItem("shell", "Console")))
         val directory = "~/work/shared/infrastructure/continuous-integration/production/artifacts/build"
         val state = AppState(
             phase = "connected", selectedSession = session.id, selectedBlock = pane.id,

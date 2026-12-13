@@ -55,14 +55,14 @@ internal fun workspaceHeaderSummary(
     preview: Boolean,
     serverCount: Int,
     sessionCount: Int,
-    paneCount: Int,
+    tabCount: Int,
 ): String {
     if (preview) return "Offline preview"
     val sessions = if (sessionCount == 1) "1 session" else "$sessionCount sessions"
     return when {
         serverCount > 1 -> "$serverCount servers · $sessions"
         sessionCount == 0 -> "No sessions yet"
-        paneCount > 0 -> "$sessions · ${workspacePaneCountLabel(paneCount)}"
+        tabCount > 0 -> "$sessions · ${tabCountLabel(tabCount)}"
         else -> sessions
     }
 }
@@ -211,6 +211,23 @@ internal fun mergeWorkspaceCatalog(
         if (search) collapsedResults = if (open) collapsedResults - key else collapsedResults + key
         else model.workspaceOutline.setExpanded(key, open)
     }
+    // Track the unfiltered outline so a search cannot simulate a split or a close.
+    var singleTabs by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(allGroups) {
+        singleTabs = buildSet {
+            for (group in allGroups) {
+                val keys = WorkspaceOutlineKeys(group.server, preview && group.server == server)
+                for (section in group.sessions) for (tab in section.tabs) {
+                    val key = keys.tab(section.target.session.id, tab.id)
+                    if (tab.panes.size == 1) add(key)
+                    else if (tab.panes.size > 1 && key in singleTabs) {
+                        model.workspaceOutline.setExpanded(key, true)
+                        if (search) collapsedResults = collapsedResults - key
+                    }
+                }
+            }
+        }
+    }
     val currentTab = remember(allGroups, server, currentId, selected) {
         byServer[server.id]?.sessions?.find { it.target.session.id == currentId }?.tabs
             ?.find { tab -> tab.panes.any { it.pane.block == selected } }
@@ -267,8 +284,8 @@ internal fun mergeWorkspaceCatalog(
 
     val colors = MaterialTheme.colorScheme
     val totalSessions = remember(allGroups) { allGroups.sumOf { it.sessions.size } }
-    val totalPanes = remember(allGroups) {
-        allGroups.sumOf { group -> group.sessions.sumOf { section -> section.tabs.sumOf { it.panes.size } } }
+    val totalTabs = remember(allGroups) {
+        allGroups.sumOf { group -> group.sessions.sumOf { section -> section.tabs.size } }
     }
     val hasSessionData = totalSessions > 0 || ready || sources.isNotEmpty()
     val subtitle = if (!hasSessionData && !preview) {
@@ -277,7 +294,7 @@ internal fun mergeWorkspaceCatalog(
         preview = preview,
         serverCount = allGroups.size,
         sessionCount = totalSessions,
-        paneCount = totalPanes,
+        tabCount = totalTabs,
     )
     var showSearchUpdating by remember { mutableStateOf(false) }
     LaunchedEffect(loading, search) {
@@ -349,14 +366,14 @@ internal fun mergeWorkspaceCatalog(
         val colors = MaterialTheme.colorScheme
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
             .clip(RoundedCornerShape(14.dp)).background(colors.primaryContainer)
-            .clickable(role = Role.Button, onClickLabel = "Open current pane") { onPane(selected) }
+            .clickable(role = Role.Button, onClickLabel = "Open current tab") { onPane(selected) }
             .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ProgramIcon(currentPane.pane.program, Modifier.size(20.dp))
             Column(Modifier.weight(1f)) {
-                Text("Current pane · ${currentPane.title}", style = SettingsType.paneTitle.forWorkspaceSidebar(),
+                Text("Current tab · ${currentTab.label}", style = SettingsType.paneTitle.forWorkspaceSidebar(),
                     color = colors.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(server.label, currentPane.session.label, currentTab.label).filter { it.isNotBlank() }.joinToString(" / "),
+                Text(listOfNotNull(server.label, currentPane.session.label, currentPane.title.takeIf { currentTab.panes.size > 1 }).filter { it.isNotBlank() }.joinToString(" / "),
                     style = SettingsType.detail.forWorkspaceSidebar(), color = colors.onPrimaryContainer,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -463,8 +480,8 @@ internal fun mergeWorkspaceCatalog(
             FloatingNotice(Unit.takeIf { showSearchUpdating }) {
                 NoticeLine("Updating results…", ChromeIcon.SEARCH, busy = true)
             }
-            MessageNotice("Some pane details are unavailable.".takeIf { partial }, error = true)
-            MessageNotice("That pane is unavailable. Refresh to update the list.".takeIf { missedPane }, error = true) {
+            MessageNotice("Some terminal details are unavailable.".takeIf { partial }, error = true)
+            MessageNotice("That terminal is unavailable. Refresh to update the list.".takeIf { missedPane }, error = true) {
                 missedPane = false
             }
             MessageNotice("The list changed. Try moving the item again.".takeIf { order?.failed == true }, error = true)
@@ -493,7 +510,7 @@ internal fun mergeWorkspaceCatalog(
                             ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(21.dp), colors.onSurfaceVariant)
                         }
                         Text(
-                            "No matching sessions, tabs or panes",
+                            "No matches",
                             style = SettingsType.paneTitle.forWorkspaceSidebar(),
                             color = colors.onSurface,
                             textAlign = TextAlign.Center,
@@ -615,8 +632,8 @@ internal fun mergeWorkspaceCatalog(
                             val source = sources.firstOrNull { it.server == group.server }
                             WorkspaceBranchBody(sessionAppearance) {
                                 val message = when {
-                                    source == null || source.loading -> "Loading panes…"
-                                    source.incomplete -> "Panes unavailable"
+                                    source == null || source.loading -> "Loading tabs…"
+                                    source.incomplete -> "Tabs unavailable"
                                     else -> "No tabs"
                                 }
                                 Text(message, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -633,7 +650,7 @@ internal fun mergeWorkspaceCatalog(
                         val window = if (current) windows.firstOrNull { it.id == tab.id } else null
                         val fullTab = fullTabs.getValue(tab.id)
                         item(key = tabKey, contentType = "tab") {
-                            InlineReorderRow(order, tabKey, tab.label.ifBlank { "Panes" }) {
+                            InlineReorderRow(order, tabKey, tab.label) {
                                 WorkspaceBranchBody(sessionAppearance) {
                                     WorkspaceTab(
                                         tab = tab,
@@ -665,7 +682,8 @@ internal fun mergeWorkspaceCatalog(
                                         onReorderPanes = { id ->
                                             beginReorder(WorkspaceOrderParent(group.server, target.session.id, tab.id), id)
                                         },
-                                        paneCount = fullTab.panes.size,
+                                        fullTab = fullTab,
+                                        remembered = model.rememberedPane(group.server, target.session.id, tab.id),
                                         reordering = reorderTabs,
                                         separatePanes = reorderPanes,
                                     )

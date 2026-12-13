@@ -1,9 +1,7 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -16,20 +14,19 @@ fun WorkspaceBranches() {
     PreviewTheme {
         Column(Modifier.padding(12.dp)) {
             WorkspaceSearch(query = "", onQuery = {}, enabled = true)
-            for (tab in listOf("Android", "Release")) {
-                val expanded = tab == "Android"
-                Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WorkspaceDisclosure(expanded, androidx.compose.material3.LocalContentColor.current)
-                    Text(tab)
-                }
-                WorkspacePaneBranch(expanded) {
-                    Column(Modifier.padding(start = 24.dp)) {
-                        for (pane in listOf("Build", "Logs")) WorkspacePaneRow(
-                            pane, ProgramIdentity.Terminal, PaneTileStatus(null, "", null, false, 0, null),
-                            "~/mobile", pane == "Build", null, true, {},
-                        )
-                    }
+            Spacer(Modifier.height(8.dp))
+            val idle = PaneTileStatus(null, "", null, false, 0, null)
+            WorkspacePaneRow("Android", ProgramIdentity.resolve(listOf("codex")), idle.copy(
+                state = ActivityState.WORKING, label = "Working", busy = true),
+                "~/mobile", true, null, true, {}, Modifier.padding(start = 24.dp))
+            WorkspacePaneRow("zsh", ProgramIdentity.Terminal, idle, "~/rex", false, null, true, {},
+                Modifier.padding(start = 24.dp))
+            WorkspaceTabHeader("Release", 2, SessionRowStatus(), false, true, true, {}, {}, {}, {})
+            WorkspacePaneBranch(true) {
+                Column(Modifier.padding(start = 40.dp)) {
+                    for (pane in listOf("Build", "Logs")) WorkspacePaneRow(
+                        pane, ProgramIdentity.Terminal, idle, "~/mobile", false, null, true, {},
+                    )
                 }
             }
         }

@@ -111,6 +111,7 @@ internal fun Modifier.observeWorkspaceMenuPress(press: WorkspaceMenuPress?): Mod
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
+    longClickLabel: String = "Pane actions",
 ) {
     val colors = MaterialTheme.colorScheme
     val statusColor = workspaceStatusColor(status.state, status.terminalProgress)
@@ -140,7 +141,7 @@ internal fun Modifier.observeWorkspaceMenuPress(press: WorkspaceMenuPress?): Mod
                     enabled = enabled,
                     role = Role.Button,
                     onClickLabel = "Open $title",
-                    onLongClickLabel = "Pane actions".takeIf { onLongClick != null },
+                    onLongClickLabel = longClickLabel.takeIf { onLongClick != null },
                     onLongClick = onLongClick,
                     onClick = onOpen,
                 )

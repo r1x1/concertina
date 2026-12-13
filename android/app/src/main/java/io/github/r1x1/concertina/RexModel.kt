@@ -445,6 +445,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             client.requestPaneCatalog(true,refresh=true)
         }
     }
+    internal fun rememberedPane(server: ServerProfile, session: String, tab: String): String? =
+        connections[server.id]?.takeIf { it.savedEndpoint == server.endpoint }?.rememberedPane(session, tab)
+
     internal fun openCatalogPane(target: PaneCatalogTarget): Boolean {
         if(!paneCatalogVisible || !foreground) return false
         val client=connections[target.server.id] ?: return false

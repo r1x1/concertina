@@ -73,9 +73,9 @@ class ProgramIdentityTest {
         assertEquals("deploy",codex.tabTitle("deploy","shell",1,"Investigate Rex protocol"))
         assertEquals("deploy",codex.tabTitle("deploy","shell",1))
         assertEquals("Window management",codex.tabTitle("Window management","shell",1))
-        assertEquals("shell",ProgramIdentity.Terminal.tabTitle("shell","shell",1))
+        assertEquals("Tab 1",ProgramIdentity.Terminal.tabTitle("shell","shell",1))
         assertEquals("build",ProgramIdentity.Terminal.tabTitle("","build",1))
-        assertEquals("Terminal 3",ProgramIdentity.Terminal.tabTitle("","",3))
+        assertEquals("Tab 3",ProgramIdentity.Terminal.tabTitle("","",3))
     }
 
     @Test fun shellsShowExecutableNamesInsteadOfRepeatingTheirDirectoryTitles() {
@@ -96,7 +96,7 @@ class ProgramIdentityTest {
         for(id in ids) {
             assertEquals("codex",codex.tabTitle(id,id,1,id))
             assertEquals("Loading…",ProgramIdentity.Loading.tabTitle(id,id,1,id))
-            assertEquals("Terminal 1",ProgramIdentity.Terminal.tabTitle(id,id,1,id))
+            assertEquals("Tab 1",ProgramIdentity.Terminal.tabTitle(id,id,1,id))
         }
         assertEquals("Window management",codex.tabTitle("Window management","shell",1))
         assertEquals("Task title",ProgramIdentity.Loading.paneTitle("shell","Task title"))

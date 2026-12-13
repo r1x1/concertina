@@ -134,6 +134,56 @@ private fun workspacePaneInfo(
     ) { content() }
 }
 
+@Composable internal fun WorkspaceTabHeader(
+    title: String,
+    count: Int,
+    status: SessionRowStatus,
+    current: Boolean,
+    expanded: Boolean,
+    canToggle: Boolean,
+    onToggle: () -> Unit,
+    onOpen: (() -> Unit)?,
+    onLongPress: (() -> Unit)?,
+    onNewPane: (() -> Unit)?,
+    menuModifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (count > 1) {
+            IconButton(
+                onClick = onToggle, enabled = canToggle,
+                modifier = Modifier.size(48.dp).semantics {
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title"
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                },
+            ) { WorkspaceDisclosure(expanded, if (current) colors.primary else colors.onSurfaceVariant) }
+        } else Spacer(Modifier.width(16.dp))
+        Column(
+            Modifier.weight(1f).then(menuModifier)
+                .combinedClickable(
+                    enabled = onOpen != null || onLongPress != null, role = Role.Button,
+                    onClickLabel = "Open $title", onLongClickLabel = "Tab actions for $title".takeIf { onLongPress != null },
+                    onLongClick = onLongPress, onClick = { onOpen?.invoke() },
+                )
+                .semantics { if (current) stateDescription = "Current tab" }
+                .heightIn(min = 48.dp).padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        ) {
+            Text(
+                title,
+                style = SettingsType.detail.copy(fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
+                    .forWorkspaceSidebar(),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (current) colors.onSurface else colors.onSurfaceVariant,
+            )
+            WorkspaceRowDetails(if (count > 1) workspacePaneCountLabel(count) else null, status)
+        }
+        if (count > 1 && onNewPane != null) {
+            ChromeButton(ChromeIcon.ADD, "New pane in $title", onClick = onNewPane)
+        }
+    }
+}
+
 @Composable internal fun WorkspaceTab(
     tab: BrowserTabGroup,
     window: WindowItem?,
@@ -153,19 +203,18 @@ private fun workspacePaneInfo(
     onToggle: () -> Unit,
     onReorderTabs: () -> Unit,
     onReorderPanes: (String) -> Unit,
-    paneCount: Int = tab.panes.size,
+    fullTab: BrowserTabGroup = tab,
+    remembered: String? = null,
     reordering: Boolean = false,
     separatePanes: Boolean = false,
 ) {
-    val title = tab.label.ifBlank { "Panes" }
-    val hasActivePane = window != null && tab.panes.any { it.pane.block == selected }
-    val colors = MaterialTheme.colorScheme
+    val title = tab.label
+    val multi = fullTab.panes.size > 1
+    val destination = fullTab.openTarget(selected.takeIf { window != null }, remembered)
+    val hasActivePane = window != null && fullTab.panes.any { it.pane.block == selected }
     val canLongPress = !reordering && !separatePanes && window != null && !preview && ready
-    val paneAnchor = window?.takeIf { canLongPress }?.let {
-        val visiblePanes = it.visiblePanes()
-        visiblePanes.firstOrNull { pane -> pane.id == selected } ?: visiblePanes.firstOrNull() ?: it.blocks.firstOrNull()
-    }
-    val newPane = paneAnchor?.let { anchor -> { onCreatePane(anchor.id) } }
+    val canOpen = !reordering && !separatePanes && (window == null || ready || preview)
+    val newPane = destination?.takeIf { canLongPress }?.let { anchor -> { onCreatePane(anchor.pane.block) } }
     var moving by remember(state.selectedSession, window?.id, state.connectionEpoch) { mutableStateOf(false) }
     var tabMenuOpen by remember(canLongPress, window?.id) { mutableStateOf(false) }
     val tabMenuPress = remember(canLongPress, window?.id) { WorkspaceMenuPress() }
@@ -173,43 +222,25 @@ private fun workspacePaneInfo(
     var dock by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f)
-                    .observeWorkspaceMenuPress(tabMenuPress.takeIf { canLongPress })
-                    .combinedClickable(
-                        enabled = !reordering,
-                        role = Role.Button,
-                        onClickLabel = if (expanded) "Collapse tab" else "Expand tab",
-                        onLongClickLabel = "Tab actions for $title".takeIf { canLongPress },
-                        onLongClick = if (canLongPress) ({ tabMenuPress.capture(); tabMenuOpen = true }) else null,
-                        onClick = onToggle,
-                    )
-                    .semantics {
-                        val expansion = if (expanded) "Expanded" else "Collapsed"
-                        stateDescription = if (hasActivePane) "Current tab, ${expansion.lowercase()}" else expansion
-                    }
-                    .heightIn(min = 48.dp)
-                    .padding(start = 28.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                WorkspaceDisclosure(expanded, if (hasActivePane) colors.primary else colors.onSurfaceVariant)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        title,
-                        style = SettingsType.detail.copy(fontWeight = if (hasActivePane) FontWeight.SemiBold else FontWeight.Medium)
-                            .forWorkspaceSidebar(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (hasActivePane) colors.onSurface else colors.onSurfaceVariant,
-                    )
-                    WorkspaceRowDetails(workspacePaneCountLabel(paneCount), status)
-                }
-            }
-            if (newPane != null) {
-                ChromeButton(ChromeIcon.ADD, "New pane in $title", onClick = newPane)
-            }
+        val longPress = if (canLongPress) ({ tabMenuPress.capture(); tabMenuOpen = true }) else null
+        val menuModifier = Modifier.observeWorkspaceMenuPress(tabMenuPress.takeIf { canLongPress })
+        if (!multi && destination != null) {
+            val info = workspacePaneInfo(destination, window, state, selected, badges, activity)
+            val tile = if (window != null) info.status else info.status.copy(
+                label = status.label.takeIf { status.unread == 0 }.orEmpty().ifBlank { info.status.label },
+                progress = status.progress, unread = status.unread, terminalProgress = status.terminalProgress,
+            )
+            WorkspacePaneRow(
+                title, info.program, tile, destination.pane.directory, info.current, null, canOpen,
+                onOpen = { onOpen(destination) }, modifier = Modifier.padding(start = 24.dp).then(menuModifier),
+                onLongClick = longPress, longClickLabel = "Tab actions for $title",
+            )
+        } else {
+            WorkspaceTabHeader(
+                title, fullTab.panes.size, status, hasActivePane, expanded, !reordering,
+                onToggle, if (canOpen && destination != null) ({ onOpen(destination) }) else null,
+                longPress, newPane, menuModifier,
+            )
         }
         if (window != null && canLongPress) {
             WorkspaceTabMenu(
@@ -220,26 +251,21 @@ private fun workspacePaneInfo(
                 anchor = tabMenuPress.anchor,
             )
         }
-        if (separatePanes || reordering) return@Column
+        if (!multi || separatePanes || reordering) return@Column
         WorkspacePaneBranch(expanded) {
-            if (tab.panes.isEmpty()) {
-                Text("No panes", Modifier.padding(start = 40.dp, top = 4.dp, bottom = 8.dp),
-                    style = SettingsType.detail.forWorkspaceSidebar(), color = colors.onSurfaceVariant)
-            } else {
-                Column(Modifier.fillMaxWidth().semantics { contentDescription = "Panes in $title" }) {
-                    for (target in tab.panes) key(target.pane.block) {
-                        val info = workspacePaneInfo(target, window, state, selected, badges, activity)
-                        WorkspaceCatalogPane(
-                            target, info, modifier = Modifier.padding(start = 36.dp),
-                            enabled = expanded && (window == null || ready || preview),
-                            onOpen = { onOpen(target) },
-                            menu = if (expanded && window != null && canLongPress) ({ open, dismiss, anchor ->
-                                PaneActions(client, state, window, target, info.title, info.placement, open, dismiss,
-                                    { onReorderPanes(target.pane.block) }, { rename = it }, { dock = target.pane.block },
-                                    onClose, anchor)
-                            }) else null,
-                        )
-                    }
+            Column(Modifier.fillMaxWidth().semantics { contentDescription = "Panes in $title" }) {
+                for (target in tab.panes) key(target.pane.block) {
+                    val info = workspacePaneInfo(target, window, state, selected, badges, activity)
+                    WorkspaceCatalogPane(
+                        target, info, modifier = Modifier.padding(start = 40.dp),
+                        enabled = expanded && (window == null || ready || preview),
+                        onOpen = { onOpen(target) },
+                        menu = if (expanded && window != null && canLongPress) ({ open, dismiss, anchor ->
+                            PaneActions(client, state, window, target, info.title, info.placement, open, dismiss,
+                                { onReorderPanes(target.pane.block) }, { rename = it }, { dock = target.pane.block },
+                                onClose, anchor)
+                        }) else null,
+                    )
                 }
             }
         }
@@ -296,7 +322,7 @@ private fun workspacePaneInfo(
     activity: Map<String, ActivityRecord>,
 ) {
     WorkspaceCatalogPane(target, workspacePaneInfo(target, window, state, selected, badges, activity),
-        modifier = Modifier.padding(start = 36.dp), enabled = false, onOpen = {})
+        modifier = Modifier.padding(start = 40.dp), enabled = false, onOpen = {})
 }
 
 @Composable private fun WorkspaceCatalogPane(
@@ -338,10 +364,6 @@ private fun workspacePaneInfo(
     anchor: Offset? = null,
 ) {
     ContextActionMenu(expanded, onDismiss, anchor) {
-        if (onNewPane != null) MenuAction("New pane", ChromeIcon.ADD) {
-            onDismiss()
-            onNewPane()
-        }
         MenuAction("Rename tab", ChromeIcon.EDIT) {
             onDismiss()
             onRename(TerminalRenameTarget(window.id, window.id, true, window.label))
@@ -353,6 +375,10 @@ private fun workspacePaneInfo(
         if (onMove != null) MenuAction("Move to session…", ChromeIcon.ARROWS) {
             onDismiss()
             onMove()
+        }
+        if (onNewPane != null) MenuAction("New pane", ChromeIcon.ADD) {
+            onDismiss()
+            onNewPane()
         }
         MenuAction("Close tab", ChromeIcon.CLOSE, destructive = true) {
             onDismiss()

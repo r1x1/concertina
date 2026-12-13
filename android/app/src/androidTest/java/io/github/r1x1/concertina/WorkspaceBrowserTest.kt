@@ -105,6 +105,27 @@ class WorkspaceBrowserTest {
         ui.onNode(row).performSemanticsAction(SemanticsActions.OnLongClick)
     }
 
+    @Test fun singleTabOpensDirectlyAndRevealsAnIncomingSplit() {
+        val solo = windows.last().copy(blocks = windows.last().blocks.take(1))
+        var live by mutableStateOf(state.copy(windows = listOf(solo), selectedBlock = "logs"))
+        show(current = { live }, sessions = targets.take(1), catalog = sources.take(1))
+        ui.onNodeWithText("Tasks").assertIsSelected().performClick()
+        assertEquals("logs", opened)
+        ui.onNodeWithText("Logs").assertDoesNotExist()
+        ui.onNodeWithContentDescription("New pane in Tasks").assertDoesNotExist()
+        openActions("Tasks")
+        ui.onNodeWithText("New pane").assertIsDisplayed()
+        ui.onNodeWithText("Close tab").performClick()
+        assertEquals(TerminalCloseTarget("s", "tab-b", "Tasks", true, listOf("logs")), closed)
+        ui.runOnIdle { live = live.copy(windows = listOf(windows.last())) }
+        ui.onNodeWithContentDescription("Collapse Tasks").performClick()
+        ui.onNodeWithText("Logs").assertDoesNotExist()
+        ui.runOnIdle { live = live.copy(windows = listOf(solo)) }
+        ui.onNodeWithText("Tasks").assertIsSelected()
+        ui.runOnIdle { live = live.copy(windows = listOf(windows.last())) }
+        ui.onNodeWithText("Logs").assertIsSelected()
+    }
+
     @Test fun paneRowsStackVerticallyAndSearchFindsPanesInTheirTab() {
         val workingState = state.copy(workingBlocks = setOf("p1", "p2", "logs"))
         show(current = { workingState }, sessions=targets.take(1), catalog=sources.take(1))
@@ -155,7 +176,7 @@ class WorkspaceBrowserTest {
         ui.onNodeWithText("Deployments").assertDoesNotExist()
         ui.onNodeWithText("Test Mac").performClick()
         ui.onNodeWithText("Work").performClick()
-        ui.onNodeWithText("Tab 1").performClick()
+        ui.onNodeWithContentDescription("Expand Tab 1").performClick()
         ui.onNodeWithText("Pane 1").assertIsSelected()
         ui.onNodeWithText("Work").performClick()
         ui.onNodeWithText("Pane 1").assertDoesNotExist()
@@ -193,7 +214,7 @@ class WorkspaceBrowserTest {
     @Test fun paneVisibilitySurvivesDisconnectAndFreshWorkspace() {
         var connection by mutableStateOf(state)
         show(current = { connection }, sessions = targets.take(1), catalog = sources.take(1))
-        ui.onNodeWithText("Tab 1").performClick()
+        ui.onNodeWithContentDescription("Collapse Tab 1").performClick()
         ui.onNodeWithText("Pane 1").assertDoesNotExist()
         ui.runOnIdle { connection = state.copy(phase = "disconnected", windows = emptyList()) }
         ui.onNodeWithText("Offline").assertIsDisplayed()
@@ -208,7 +229,7 @@ class WorkspaceBrowserTest {
         ui.onNodeWithText("Tab 1").assertIsDisplayed()
         ui.onNodeWithText("Pane 1").assertDoesNotExist()
         ui.onNodeWithText("Logs").assertIsDisplayed()
-        ui.onNodeWithText("Tab 1").performClick()
+        ui.onNodeWithContentDescription("Expand Tab 1").performClick()
         ui.onNodeWithText("Pane 1").assertIsSelected()
     }
 
@@ -241,7 +262,7 @@ class WorkspaceBrowserTest {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Search workspace").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNode(hasText("Terminal") and isSelected()).performClick()
+        ui.onNode(hasText("Tab 1") and isSelected()).performClick()
         val grid = ui.onNodeWithContentDescription("Workspace browser")
         grid.assertIsDisplayed()
         ui.mainClock.autoAdvance = false
@@ -274,7 +295,7 @@ class WorkspaceBrowserTest {
         ui.onNodeWithText("Ready").assertDoesNotExist()
         ui.onNode(search).performTextReplacement("Terminal")
         ui.onNode(search).performImeAction()
-        ui.onNode(hasText("Terminal") and isSelected()).performClick()
+        ui.onNode(hasText("Tab 1") and isSelected()).performClick()
         ui.waitUntil(5_000) {ui.onAllNodesWithContentDescription("Terminal actions").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
         ui.onNode(search).assertDoesNotExist()
@@ -285,7 +306,7 @@ class WorkspaceBrowserTest {
         ui.waitUntil(5_000) { ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty() }
         returnToTerminal.assertDoesNotExist()
         ui.onNode(search).assertTextContains("Terminal")
-        ui.onNode(hasText("Terminal") and isSelected()).assertIsDisplayed().performClick()
+        ui.onNode(hasText("Tab 1") and isSelected()).assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Terminal actions").performClick()
         ui.onNodeWithText("Workspace browser").assertDoesNotExist()
         ui.onNodeWithText("Servers").assertDoesNotExist()
@@ -312,7 +333,7 @@ class WorkspaceBrowserTest {
     @Test fun sidebarRetainsTheSearchOnlyDuringItsExit() {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
-        val terminal = hasText("Terminal") and isSelected()
+        val terminal = hasText("Tab 1") and isSelected()
         ui.waitUntil(10_000) { ui.onAllNodes(terminal).fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(terminal).performClick()
         val workspace = ui.onNodeWithContentDescription("Workspace browser")
@@ -337,12 +358,12 @@ class WorkspaceBrowserTest {
         val next = ui.onNodeWithText("Tasks")
         val start = next.fetchSemanticsNode().positionInRoot.y
         ui.mainClock.autoAdvance = false
-        tab.performClick()
+        ui.onNodeWithContentDescription("Collapse Tab 1").performClick()
         ui.mainClock.advanceTimeBy(FeedbackMillis / 2L)
         val halfway = next.fetchSemanticsNode().positionInRoot.y
         assertTrue(halfway < start && halfway > tab.fetchSemanticsNode().positionInRoot.y)
         ui.onNodeWithText("Pane 1").assertIsNotEnabled()
-        tab.performClick()
+        ui.onNodeWithContentDescription("Expand Tab 1").performClick()
         ui.mainClock.autoAdvance = true
         ui.onNodeWithText("Pane 1").assertIsEnabled()
         assertEquals(start, next.fetchSemanticsNode().positionInRoot.y, 1f)
@@ -351,8 +372,8 @@ class WorkspaceBrowserTest {
     @Test fun backClearsSidebarSearchBeforeClosingTheDrawer() {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
-        ui.waitUntil(10_000) { ui.onAllNodes(hasText("Terminal") and isSelected()).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNode(hasText("Terminal") and isSelected()).performClick()
+        ui.waitUntil(10_000) { ui.onAllNodes(hasText("Tab 1") and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasText("Tab 1") and isSelected()).performClick()
         ui.onNodeWithContentDescription("Workspace browser").performClick()
         val rail = ui.onNodeWithContentDescription("Dismiss sidebar")
         rail.assertIsDisplayed().assertWidthIsAtLeast(48.dp)
@@ -379,7 +400,7 @@ class WorkspaceBrowserTest {
         val workspace = ui.onNodeWithContentDescription("Workspace browser")
         ui.onNodeWithText("Try preview").performClick()
         ui.waitUntil(10_000) { ui.onAllNodes(search).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNode(hasText("Terminal") and isSelected()).performClick()
+        ui.onNode(hasText("Tab 1") and isSelected()).performClick()
         workspace.assertIsDisplayed().performClick()
         ui.onNode(search).performClick().performTextReplacement("Terminal")
         fun keyboardVisible() = ui.runOnUiThread {
@@ -405,7 +426,7 @@ class WorkspaceBrowserTest {
         }
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
         val returnToTerminal = ui.onNodeWithContentDescription("Return to terminal")
-        val currentPane = ui.onNode(hasText("Current pane", substring = true))
+        val currentPane = ui.onNode(hasText("Current tab", substring = true))
         ui.onNodeWithContentDescription("Workspace browser").performClick()
         returnToTerminal.assertIsDisplayed()
         currentPane.assertDoesNotExist()
@@ -415,14 +436,14 @@ class WorkspaceBrowserTest {
             setState.invoke(model.activeClient, state.copy(selectedBlock = "p2", windows = listOf(remaining, windows[1])))
         }
         returnToTerminal.assertDoesNotExist()
-        currentPane.assertIsDisplayed().assertTextContains("Current pane · Pane 2")
+        currentPane.assertIsDisplayed().assertTextContains("Current tab · Tab 1")
         ui.onNodeWithContentDescription("Workspace browser").assertDoesNotExist()
     }
 
     @Test fun twoFingerSwipeAndTheWorkspaceButtonOpenTheSidebar() {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
-        val selected = hasText("Terminal") and isSelected()
+        val selected = hasText("Tab 1") and isSelected()
         ui.waitUntil(10_000) { ui.onAllNodes(selected).fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(selected).performClick()
         ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
@@ -501,11 +522,11 @@ class WorkspaceBrowserTest {
         val search=ui.onNodeWithContentDescription("Search workspace")
         search.performTextReplacement("Ubuntu infra/builds")
         ui.onNodeWithText("Deployment task").performClick()
-        val notice = ui.onNodeWithText("That pane is unavailable. Refresh to update the list.").assertIsDisplayed()
+        val notice = ui.onNodeWithText("That terminal is unavailable. Refresh to update the list.").assertIsDisplayed()
         assertTrue(notice.getUnclippedBoundsInRoot().top >= search.getUnclippedBoundsInRoot().bottom)
         ui.onNodeWithContentDescription("Refresh workspace").assertIsEnabled()
         search.performTextReplacement("no-such-workspace-entry")
-        ui.onNodeWithText("No matching sessions, tabs or panes").assertIsDisplayed()
+        ui.onNodeWithText("No matches").assertIsDisplayed()
         ui.onNodeWithText("Clear filter").assertDoesNotExist()
         ui.onNodeWithContentDescription("Clear search").performClick()
         ui.onNodeWithText("Work").assertDoesNotExist()
@@ -887,9 +908,9 @@ class WorkspaceBrowserTest {
 
         ui.onNodeWithText("Builds").performClick()
         ui.onNodeWithText("Logs").performClick()
-        ui.onNodeWithText("Release log").assertIsDisplayed()
+        ui.onNodeWithText("Release log").assertDoesNotExist()
         assertTrue(title("Logs").left > title("Builds").left)
-        assertTrue(title("Release log").left > title("Logs").left)
+        assertEquals(buildPane, catalogPane)
     }
 
     @Test fun largeSessionStatusKeepsTheNewTabActionReachable() {
@@ -905,7 +926,7 @@ class WorkspaceBrowserTest {
                 }
             }
         }
-        val counts = ui.onNodeWithText("12 tabs · 32 panes", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val counts = ui.onNodeWithText("12 tabs", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val status = ui.onNodeWithText("5 unread updates", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val add = ui.onNodeWithContentDescription("New tab in Work")
         assertTrue(counts.right <= status.left)

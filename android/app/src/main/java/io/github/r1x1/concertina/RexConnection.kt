@@ -199,6 +199,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         private set
     internal var endedSession: String? by mutableStateOf(null)
         private set
+    internal fun rememberedPane(session: String, tab: String) = navigation.rememberedPane(session, tab)
     internal val rememberedLabel get() = workspace.label
     internal val reopenPane get() = workspace.focused && workspace.session.isNotBlank()
     internal fun rememberFocus(focused: Boolean) { workspace.focused = focused }
