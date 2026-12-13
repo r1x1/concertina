@@ -40,7 +40,7 @@ class KeyboardBarTest {
             ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
                 Column(Modifier.widthIn(max = 320.dp)) {
                     PaneStatusBar("Build", ProgramIdentity.Terminal, status, "connected", true, true, true,
-                        directory = "~/app", selectedId = "a", onBrowser = {}, onNewPane = {}, onMenu = {}, onOverview = {},
+                        directory = "~/app", selectedId = "a", onBrowser = {}, onNewTab = {}, onMenu = {}, onOverview = {},
                         siblings = listOf(PaneSibling("a", "Build", ProgramIdentity.Terminal),
                             PaneSibling("b", "Logs", ProgramIdentity.Terminal)))
                     Box(Modifier.fillMaxWidth().testTag("terminal"))
@@ -77,7 +77,7 @@ class KeyboardBarTest {
                     ),
                     selectedId = "shell",
                     onBrowser = {},
-                    onNewPane = {},
+                    onNewTab = {},
                     onMenu = { menuOpens++ },
                 )
             }
@@ -117,7 +117,7 @@ class KeyboardBarTest {
                         controlled = false,
                         directory = "~/src/concertina",
                         onBrowser = {},
-                        onNewPane = {},
+                        onNewTab = {},
                         onMenu = {},
                         modifier = Modifier.testTag("Terminal status bar"),
                     )
@@ -160,7 +160,7 @@ class KeyboardBarTest {
                         directory = if (compactIdentity) "~" else directory,
                         siblings = if (compactIdentity) listOf(panes[8], panes[0]) else panes,
                         selectedId = "pane-8", onBrowser = { opened = "browser" },
-                        onNewPane = { opened = "new" }, onSelectPane = { opened = it }, onMenu = { opened = "menu" },
+                        onNewTab = { opened = "new" }, onSelectPane = { opened = it }, onMenu = { opened = "menu" },
                         modifier = Modifier.widthIn(max = 320.dp),
                     )
                 }
@@ -179,7 +179,7 @@ class KeyboardBarTest {
             val lastGlyph = layout.getBoundingBox(text.lastIndex)
             assertTrue("$text ends outside the measured width at ${layout.size}", lastGlyph.right <= layout.size.width + 1f)
         }
-        val actions = listOf("Workspace browser", "New pane", "Pane 9 of 24, switch pane", "Terminal actions")
+        val actions = listOf("Workspace browser", "New tab", "Pane 9 of 24, switch pane", "Terminal actions")
             .map { ui.onNodeWithContentDescription(it).assertIsDisplayed().assertHasClickAction() }
         for (action in actions) {
             val node = action.fetchSemanticsNode()
@@ -292,9 +292,10 @@ class KeyboardBarTest {
         }
     }
 
-    @Test fun newPaneIsAvailableFromTheFirstPaneAndSitsBeforeTheSwitcher() {
+    @Test fun newTabStaysAvailableWithOrWithoutThePaneSwitcher() {
         val shell = PaneSibling("shell", "Shell", ProgramIdentity.Terminal)
         val editor = PaneSibling("editor", "Editor", ProgramIdentity.Terminal)
+        var created = 0
         val panes = mutableStateOf(listOf(shell))
         val ready = mutableStateOf(true)
         ui.setContent {
@@ -303,13 +304,18 @@ class KeyboardBarTest {
                     title = shell.title, program = shell.program, status = null,
                     phase = if (ready.value) "connected" else "reconnecting", networkAvailable = true,
                     ready = ready.value, controlled = false, siblings = panes.value, selectedId = shell.id,
-                    onBrowser = {}, onNewPane = { panes.value = panes.value + editor }, onMenu = {},
+                    onBrowser = {}, onNewTab = { created++ }, onMenu = {},
                 )
             }
         }
-        val add = ui.onNodeWithContentDescription("New pane")
+        val add = ui.onNodeWithContentDescription("New tab")
         add.assertIsDisplayed().assertIsEnabled().performClick()
-        val switcher = ui.onNodeWithContentDescription("Pane 1 of 2, switch pane").assertIsDisplayed()
+        val switcher = ui.onNodeWithContentDescription("Pane 1 of 2, switch pane")
+        switcher.assertDoesNotExist()
+        ui.runOnIdle { panes.value = listOf(shell, editor) }
+        switcher.assertIsDisplayed()
+        add.performClick()
+        ui.runOnIdle { assertEquals(2, created) }
         assertTrue(add.getUnclippedBoundsInRoot().right <= switcher.getUnclippedBoundsInRoot().left)
         ui.runOnIdle { ready.value = false }
         add.assertIsNotEnabled()
@@ -348,7 +354,7 @@ class KeyboardBarTest {
                             siblings = siblings,
                             selectedId = "p1",
                             onBrowser = { browserOpens++ },
-                            onNewPane = {},
+                            onNewTab = {},
                             onSelectPane = { switchedPane = it },
                             onMenu = { menuOpens++ },
                         )

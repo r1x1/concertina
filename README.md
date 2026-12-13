@@ -8,7 +8,7 @@ Concertina is an unofficial Superlogical Rex terminal client for Android phones 
 
 Tap **Try preview** to explore the terminal offline. To work with live sessions, tap **Add server** and [connect to Rex](docs/connections.md) over HTTPS, WSS or SSH. You can use the phone’s network, an existing VPN or the built-in Tailscale client.
 
-Open **Workspace** to find a session, tab or pane across connected servers. Opening a live pane requests control and resizes the shared terminal. Other attached clients can see the size change. Use **⋮ → Release control** to keep watching.
+Open **Workspace** to find a session or tab across connected servers. Tap a tab to open it or use the arrow beside a split tab to choose a pane. Opening a live terminal requests control and resizes the shared terminal. Other attached clients can see the size change. Use **⋮ → Release control** to keep watching.
 
 The [Android guide](android/README.md) covers touch gestures, keyboard shortcuts, task alerts, file previews, uploads and port forwarding.
 

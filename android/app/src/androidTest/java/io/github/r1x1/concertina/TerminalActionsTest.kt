@@ -67,6 +67,15 @@ class TerminalActionsTest {
         ui.runOnIdle { assertEquals(listOf("copy viewport", "dismiss"), actions) }
     }
 
+    @Test fun closeTargetsTheTabForASingleTerminal() {
+        val actions = mutableListOf<String>()
+        ui.setContent { PaneMenu(actions) }
+        ui.onNodeWithContentDescription("Terminal actions").performClick()
+        ui.onNodeWithText("Close pane").assertDoesNotExist()
+        ui.onNodeWithText("Close tab").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(listOf("dismiss", "close tab"), actions) }
+    }
+
     @Test fun filesAreAvailableWithoutTakingControl() {
         val actions = mutableListOf<String>()
         ui.setContent { PaneMenu(actions) }
@@ -141,7 +150,7 @@ class TerminalActionsTest {
             ready = true,
             controlled = false,
             onBrowser = {},
-            onNewPane = {},
+            onNewTab = {},
             onMenu = { open = !open },
             menu = { trigger ->
                 if (open) TerminalActions(
@@ -158,7 +167,8 @@ class TerminalActionsTest {
                     onForwards = { actions.add("port forwarding") },
                     onFiles = { actions.add("files") },
                     onDismiss = { open = false; actions.add("dismiss") },
-                    onClosePane = { actions.add("close pane") },
+                    close = TerminalCloseTarget("s", "tab", "Shell", true, listOf("shell")),
+                    onClose = { actions.add("close ${it.id}") },
                     programResume = ProgramResumeStatus("blocked", "Codex", "dir_not_allowed"),
                     triggerBounds = trigger,
                 )

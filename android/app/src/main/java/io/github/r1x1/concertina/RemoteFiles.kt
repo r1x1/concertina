@@ -57,7 +57,7 @@ internal data class RemoteListing(val path: String, val entries: List<RemoteItem
                 "denied" -> "Rex doesn’t have permission to read this folder."
                 "not_dir", "missing" -> "This folder no longer exists."
                 "unsupported" -> "Update Rex to browse files on this server."
-                else -> "Couldn’t load this folder. Check the pane and connection."
+                else -> "Couldn’t load this folder. Check the terminal and connection."
             }
             if (failure != null) return RemoteListing(path, emptyList(), failure = failure)
             require(remoteCrumbs(path).isNotEmpty())

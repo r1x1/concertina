@@ -256,7 +256,7 @@ internal fun LazyListScope.detectedPorts(
     val ports = discovery.items
     val message = when (discovery.state) {
         "loading" -> "Looking for listening ports…"
-        "unsupported" -> "Rex can’t list ports for this pane. Use + to add one manually."
+        "unsupported" -> "Rex can’t list ports for this terminal. Use + to add one manually."
         "partial" -> "Some ports may be missing. Use + to add one manually."
         "ok" -> if (ports.isEmpty()) "No listening ports found. Use + to add a forward." else null
         else -> "Couldn’t load ports. Try refreshing or use + to add one manually."
@@ -265,7 +265,7 @@ internal fun LazyListScope.detectedPorts(
         val colors = MaterialTheme.colorScheme
         Column(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 4.dp)) {
             Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Detected in this pane · ${server.label}", Modifier.weight(1f),
+                Text("Detected in this terminal · ${server.label}", Modifier.weight(1f),
                     style = SettingsType.section, color = colors.onSurfaceVariant)
                 if (discovery.state != "unsupported") {
                     ChromeButton(ChromeIcon.REFRESH, "Refresh detected ports",

@@ -79,10 +79,10 @@ internal data class TaskAlertSpec(
                 ActivityState.DONE -> Triple("Task finished", "Completed", "Unlock to read summary")
                 ActivityState.ERROR -> Triple("Task failed", "Error", "Unlock to inspect error output")
                 ActivityState.BLOCKED -> when (record.kind) {
-                    "permission" -> Triple("Task needs approval", "Needs attention", "Unlock to view command and open pane")
+                    "permission" -> Triple("Task needs approval", "Needs attention", "Unlock to view command and open terminal")
                     "question" -> Triple("Task waiting for input", "Needs attention", "Unlock to read question")
                     "auth" -> Triple("Sign-in required", "Needs attention", "Unlock to authenticate")
-                    else -> Triple("Task needs your attention", "Needs attention", "Unlock to open pane")
+                    else -> Triple("Task needs your attention", "Needs attention", "Unlock to open terminal")
                 }
                 else -> Triple("Task update", "Update", "Unlock to view details")
             }

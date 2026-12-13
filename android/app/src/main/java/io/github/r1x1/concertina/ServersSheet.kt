@@ -404,7 +404,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             supportingText = {
                 Text(
                     if (shell == WindowsShell.POWERSHELL_7) "Requires PowerShell 7 on the server."
-                    else "Used for new sessions, tabs, and panes.",
+                    else "Used for new terminals.",
                     style = SettingsType.detail,
                 )
             },

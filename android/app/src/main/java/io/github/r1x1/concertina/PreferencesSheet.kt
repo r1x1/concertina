@@ -84,7 +84,7 @@ internal enum class PreferencesPage(val title: String) {
             SettingsDivider(indented=false)
             SettingsNavigationRow("Keep screen awake",model.keepScreenAwake.label) {awakeDialog=true}
             SettingsDivider(indented = false)
-            SettingsChoiceRow("New pane direction") {
+            SettingsChoiceRow("Split direction") {
                 PreferenceSegments(PaneSplit.entries, model.newPaneDirection, PaneSplit::label, model::changeNewPaneDirection)
             }
         }

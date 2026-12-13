@@ -45,7 +45,7 @@ class PaneOverviewDropdownTest {
         }
     }.flatten(), TerminalScroll(1320,1284,36))
 
-    private fun show(compact: Boolean = false, directory: String = path, toolbarHeight: Int = 0) {
+    private fun show(compact: Boolean = false, directory: String = path, toolbarHeight: Int = 0, window: WindowItem = this.window) {
         ui.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, if (compact) 1.5f else 1f)) {
@@ -66,7 +66,7 @@ class PaneOverviewDropdownTest {
                                 title=pane.title, program=pane.program, status=status, phase=state.phase,
                                 networkAvailable=true, ready=true, controlled=true, selectedId=selected,
                                 siblings=tab.panes.map { PaneSibling(it.id,it.title,it.program) },
-                                directory=state.directories[selected].orEmpty(), onBrowser={}, onNewPane={}, onMenu={},
+                                directory=state.directories[selected].orEmpty(), onBrowser={}, onNewTab={}, onMenu={},
                                 modifier=Modifier.testTag("header"), overviewExpanded=open, onOverview={ open=!open },
                             )
                             PaneBody(Modifier, terminal = {
@@ -87,7 +87,7 @@ class PaneOverviewDropdownTest {
         }
     }
 
-    private val sheet = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Pane overview")
+    private val sheet = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Terminal overview")
     private fun panel() = ui.onNode(sheet, useUnmergedTree = true)
     private fun scrollRange() = ui.onNode(
         SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasAnyAncestor(sheet),
@@ -128,6 +128,18 @@ class PaneOverviewDropdownTest {
         panel().assertDoesNotExist()
     }
 
+    @Test fun singleTerminalKeepsDetailsWithoutPaneControls() {
+        show(window = window.copy(blocks = window.blocks.take(1), layout = emptyList()))
+        header().performClick()
+        detail("Android").assertIsDisplayed()
+        detail(path).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Pane layout").assertDoesNotExist()
+        ui.onNodeWithText("Pane 1 of 1", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("Terminal").performScrollTo().performClick()
+        ui.onNodeWithText("Scrollback").assertExists()
+        ui.onNodeWithText("Pane ID").assertDoesNotExist()
+    }
+
     @Test fun mapSwitchesTheDetailsAndCloseAndHeaderDismiss() {
         show()
         header().performClick()
@@ -136,7 +148,7 @@ class PaneOverviewDropdownTest {
         ui.onNodeWithContentDescription("Layout pane zsh").assertIsSelected()
         ui.onNodeWithContentDescription("Layout pane concertina").performClick()
         detail(path).assertIsDisplayed()
-        ui.onNodeWithContentDescription("Close pane overview").performClick()
+        ui.onNodeWithContentDescription("Close terminal overview").performClick()
         panel().assertDoesNotExist()
         header().performClick()
         header().performClick()

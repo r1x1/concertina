@@ -22,6 +22,17 @@ class WorkspaceRowsTest {
         assertFalse(approval.busy)
     }
 
+    @Test fun terminalCloseUsesTheFullTabEvenWithMinimizedPanes() {
+        val solo = WindowItem("w", "Code", listOf(BlockItem("a", "Editor")))
+        val split = solo.copy(blocks = solo.blocks + BlockItem("b", "Build"),
+            layout = listOf(PanePlacement("b", 0f, 0f, 1f, 1f, floating = true, minimized = true)))
+        val close = solo.terminalCloseTarget("s", "a", "Code", "Editor")
+        assertEquals(TerminalCloseTarget("s", "w", "Code", true, listOf("a")), close)
+        assertFalse(close.matches(AppState(selectedSession = "s", windows = listOf(split))))
+        assertEquals(TerminalCloseTarget("s", "a", "Editor", false, listOf("a")),
+            split.terminalCloseTarget("s", "a", "Code", "Editor"))
+    }
+
     @Test fun closingATabRequiresTheSamePanesThatTheUserReviewed() {
         val panes=listOf(BlockItem("a","First"),BlockItem("b","Second"))
         val target=TerminalCloseTarget("s","tab","Work",true,panes.map { it.id })

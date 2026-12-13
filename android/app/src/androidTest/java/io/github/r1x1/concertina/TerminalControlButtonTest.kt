@@ -22,7 +22,7 @@ class TerminalControlButtonTest {
                 Box(Modifier.size(48.dp)) {
                     TerminalActions("Shell", "Server", controlled, true, null,
                         onControl = { controlled = !controlled }, onPaste = { false }, onImage = {}, onFile = {}, onCopy = {}, onForwards = {}, onFiles = {},
-                        onDismiss = {}, onClosePane = null, programResume = null, triggerBounds = Rect.Zero)
+                        onDismiss = {}, close = null, onClose = {}, programResume = null, triggerBounds = Rect.Zero)
                 }
             }
         }

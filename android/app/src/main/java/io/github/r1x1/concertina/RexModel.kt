@@ -94,7 +94,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         attachFiles(listOf(uri), target, onCopied)
 
     internal fun attachFiles(uris: List<android.net.Uri>,target: ImageTarget?,onCopied: ()->Unit={}): Boolean {
-        if(target==null) {onCopied();images.notice="Take control of a pane before attaching a file.";return false}
+        if(target==null) {onCopied();images.notice="Take control of the terminal before attaching a file.";return false}
         val profile=servers.firstOrNull {it.id==target.server && it.endpoint==target.endpoint}
         if(profile==null) {onCopied();images.notice="The original Rex server is no longer available.";return false}
         return images.start(uris,target,onCopied)
@@ -158,8 +158,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             client.markAttentionSeen(target.attentionKey,target.attentionVersion)
             openFocusedPane=true
         } else {
-            val detail=if(serverName!=null) "Could not open that pane on $serverName." else "Could not open that pane."
-            appNotice=AppNotice("Pane unavailable",detail,NoticeTone.WARNING,"Browse") {
+            val detail=if(serverName!=null) "Could not open that terminal on $serverName." else "Could not open that terminal."
+            appNotice=AppNotice("Terminal unavailable",detail,NoticeTone.WARNING,"Browse") {
                 pendingNotificationRoute=NotificationRoute.WORKSPACE
             }
         }

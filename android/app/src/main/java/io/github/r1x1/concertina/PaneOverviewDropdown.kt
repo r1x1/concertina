@@ -48,7 +48,7 @@ private enum class OverviewPage(val label: String) {
                 modifier = Modifier.fillMaxWidth().animateEnterExit(
                     enter = slideInVertically(tween(NavigationMillis)) { -it },
                     exit = slideOutVertically(tween(FeedbackMillis)) { -it },
-                ).semantics { paneTitle = "Pane overview" },
+                ).semantics { paneTitle = "Terminal overview" },
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
                 shadowElevation = 10.dp,
@@ -73,7 +73,7 @@ private enum class OverviewPage(val label: String) {
 ) {
     var page by remember { mutableStateOf(OverviewPage.OVERVIEW) }
     val scheme = MaterialTheme.colorScheme
-    val map = remember(window) { window.overviewMap() }
+    val map = remember(window) { window.overviewMap().takeIf { it.blocks.size > 1 } }
     val selected = details.pane.id
     val previousIndex = remember { mutableIntStateOf(details.index) }
     val arrival = paneIdentityMotion(selected, details.index.compareTo(previousIndex.intValue))
@@ -84,14 +84,14 @@ private enum class OverviewPage(val label: String) {
     BoxWithConstraints {
         val compact = maxHeight < 540.dp
         val mapHeight = when {
-            map.blocks.size == 1 -> 84.dp
+            map == null -> 0.dp
             compact -> 108.dp
             else -> 148.dp
         }
         // Reserve room for a typical tab, but let wrapped content use all the space below the header.
         // Keep the minimum outside the scroll container so unused space never needs scrolling.
         val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
-        val floatingToggle = if (map.layout.any { it.floating }) 36.dp else 0.dp
+        val floatingToggle = if (map?.layout?.any { it.floating } == true) 36.dp else 0.dp
         val minHeight = mapHeight + floatingToggle + 420.dp * scale
         val gutter = if (maxWidth < 350.dp) 10.dp else 16.dp
         Column(Modifier.fillMaxWidth().heightIn(min = minHeight).verticalScroll(rememberScrollState())
@@ -100,7 +100,8 @@ private enum class OverviewPage(val label: String) {
             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 CalmStatusDot(if (details.ready) workspaceConnectedColor() else scheme.onSurfaceVariant, false)
-                val path = listOfNotNull(details.serverName.takeUnless { details.preview }, details.session, details.tab.label)
+                val path = listOfNotNull(details.serverName.takeUnless { details.preview }, details.session,
+                    details.tab.label.takeIf { map != null && it != details.pane.title })
                     .filter(String::isNotBlank)
                 path.forEachIndexed { index, label ->
                     if (index > 0) ChromeSymbol(ChromeIcon.RIGHT, Modifier.size(14.dp), scheme.outline)
@@ -108,7 +109,7 @@ private enum class OverviewPage(val label: String) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant)
                 }
             }
-            PaneLayoutMap(map, selected, programs, titles, details.ready, mapHeight, previews) { id ->
+            if (map != null) PaneLayoutMap(map, selected, programs, titles, details.ready, mapHeight, previews) { id ->
                 if (id != selected) onSelect(id)
             }
             OverviewTabs(page) { page = it }
@@ -117,7 +118,7 @@ private enum class OverviewPage(val label: String) {
                 Column(Modifier.fillMaxWidth()) {
                     when (current) {
                         OverviewPage.OVERVIEW -> OverviewSummary(details, screen)
-                        OverviewPage.TERMINAL -> TerminalDetails(details, screen)
+                        OverviewPage.TERMINAL -> TerminalDetails(details, screen, window.blocks.size > 1)
                         OverviewPage.CONNECTION -> ConnectionDetails(details)
                     }
                 }
@@ -135,14 +136,17 @@ private enum class OverviewPage(val label: String) {
             ProgramIcon(pane.program, Modifier.size(26.dp), scheme.onPrimaryContainer)
         }
         Column(Modifier.weight(1f).then(arrival)) {
-            Text(pane.title, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
+            val multi = details.tab.panes.size > 1
+            Text(if (multi) pane.title else details.tab.label, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             val program = pane.program.label + if (details.cached) " (last known)" else ""
-            Text("$program · Pane ${details.index} of ${details.tab.panes.size}",
-                color = scheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 19.sp)
+            if (multi || !program.equals(details.tab.label, ignoreCase = true)) {
+                Text(if (multi) "$program · Pane ${details.index} of ${details.tab.panes.size}" else program,
+                    color = scheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 19.sp)
+            }
         }
         IconButton(onClick = onDismiss, modifier = Modifier.background(scheme.surfaceContainerHighest, CircleShape)
-            .semantics { contentDescription = "Close pane overview" }) {
+            .semantics { contentDescription = "Close terminal overview" }) {
             ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(20.dp))
         }
     }
@@ -240,13 +244,13 @@ private enum class OverviewPage(val label: String) {
 
 private fun TerminalScreen?.gridLabel() = if (this == null) "Unavailable" else "$columns × $rows"
 
-@Composable private fun TerminalDetails(details: PaneOverview, screen: TerminalScreen?) {
+@Composable private fun TerminalDetails(details: PaneOverview, screen: TerminalScreen?, multi: Boolean) {
     DetailRow(ChromeIcon.CODE, "Executable", details.pane.program.executable, mono = true)
     DetailRow(ChromeIcon.TAB, "Title", details.terminalTitle)
     DetailRow(ChromeIcon.ZOOM, "Grid", screen.gridLabel())
     DetailRow(ChromeIcon.READ, "Scrollback", screen?.let { "%,d lines".format(it.scroll.available) }.orEmpty())
     DetailRow(ChromeIcon.POINTER, "Mouse tracking", screen?.let { if (it.mouseTracking) "On" else "Off" }.orEmpty())
-    DetailRow(ChromeIcon.INFO, "Pane ID", details.pane.id, mono = true, copy = true)
+    if (multi) DetailRow(ChromeIcon.INFO, "Pane ID", details.pane.id, mono = true, copy = true)
 }
 
 @Composable private fun ConnectionDetails(details: PaneOverview) {

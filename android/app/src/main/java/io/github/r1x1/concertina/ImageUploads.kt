@@ -148,7 +148,7 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
         launchUpload()
     }
     fun cancel() {
-        if(state?.phase==ImagePhase.FINISHING) notice="Upload stopped while finishing. Check the original pane before trying again."
+        if(state?.phase==ImagePhase.FINISHING) notice="Upload stopped while finishing. Check the original terminal before trying again."
         clear()
     }
     private fun clear() {

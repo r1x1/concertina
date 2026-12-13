@@ -94,7 +94,7 @@ class NativeImageUploadTest {
         Peer().use {peer->try {
             main {uploads=ImageUploads(instrumentation.targetContext,scope);uploads.start(TestImageProvider.uri,peer.target())}
             assertTrue(peer.eof.await(10,TimeUnit.SECONDS));peer.server.shutdown();await {uploads.state?.phase==ImagePhase.FAILED}
-            main {assertFalse(uploads.retryable);assertTrue(uploads.state!!.error.contains("Check the original pane"))}
+            main {assertFalse(uploads.retryable);assertTrue(uploads.state!!.error.contains("Check the original terminal"))}
         } finally {main {uploads.close();scope.cancel()}}}
     }
     @Test fun cancelClosesNativeUploadWhileWaitingForHandshake() {

@@ -17,7 +17,7 @@ fun NarrowPaneProgress() {
                 val program = ProgramIdentity.Terminal
                 val status = progress?.let { PaneTileStatus(ActivityState.WORKING, "Working · $it%", it, true, 0, null) }
                 PaneStatusBar("Build", program, status, "connected", true, true, true,
-                    directory = "~/app", selectedId = "a", onBrowser = {}, onNewPane = {}, onMenu = {}, onOverview = {},
+                    directory = "~/app", selectedId = "a", onBrowser = {}, onNewTab = {}, onMenu = {}, onOverview = {},
                     siblings = listOf(PaneSibling("a", "Build", program), PaneSibling("b", "Logs", program)))
             }
         }
@@ -31,9 +31,9 @@ fun NarrowPaneProgress() {
 fun ConnectedPaneHeader() {
     PreviewTheme {
         PaneStatusBar(
-            title = "Review pane gestures", program = ProgramIdentity.Terminal, status = null,
+            title = "Review tab gestures", program = ProgramIdentity.Terminal, status = null,
             phase = "connected", networkAvailable = true, ready = true, controlled = true,
-            directory = "~/repos/concertina", onBrowser = {}, onNewPane = {}, onMenu = {}, onOverview = {},
+            directory = "~/repos/concertina", onBrowser = {}, onNewTab = {}, onMenu = {}, onOverview = {},
         )
     }
 }
@@ -54,7 +54,7 @@ fun PaneMapSelection() {
 @Preview(name = "short", widthDp = 360, heightDp = 440)
 @Composable
 fun ExpandedPaneOverview() {
-    val window = WindowItem("tab", "Android", listOf(BlockItem("editor", "Review pane gestures")))
+    val window = WindowItem("tab", "Android", listOf(BlockItem("editor", "Review tab gestures")))
     val path = "~/repos/concertina/android/app/src/main/java/io/github/r1x1/concertina/" +
         "terminal/layout/overview/components/preview/fixtures/large-text/working-directory"
     val state = AppState(phase = "connected", selectedBlock = "editor", directories = mapOf("editor" to path))
@@ -65,9 +65,9 @@ fun ExpandedPaneOverview() {
     PreviewTheme {
         Column {
             PaneStatusBar(
-                title = pane.title, program = pane.program, status = status, phase = state.phase,
+                title = tab.label, program = pane.program, status = status, phase = state.phase,
                 networkAvailable = true, ready = true, controlled = true, directory = path,
-                onBrowser = {}, onNewPane = {}, onMenu = {}, overviewExpanded = true, onOverview = {},
+                onBrowser = {}, onNewTab = {}, onMenu = {}, overviewExpanded = true, onOverview = {},
             )
             PaneBody(Modifier, terminal = {}, overview = {
                 PaneOverviewDropdown(expanded = true, onDismiss = {}) {

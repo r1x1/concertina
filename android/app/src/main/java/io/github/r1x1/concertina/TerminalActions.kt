@@ -10,6 +10,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+internal fun WindowItem.terminalCloseTarget(session: String, block: String, title: String, paneTitle: String) =
+    if (blocks.size == 1) TerminalCloseTarget(session, id, title, true, listOf(block))
+    else TerminalCloseTarget(session, block, paneTitle, false, listOf(block))
+
 @Composable internal fun TerminalActions(
     title: String,
     server: String,
@@ -24,7 +28,8 @@ import androidx.compose.ui.unit.dp
     onForwards: () -> Unit,
     onFiles: () -> Unit,
     onDismiss: () -> Unit,
-    onClosePane: (() -> Unit)?,
+    close: TerminalCloseTarget?,
+    onClose: (TerminalCloseTarget) -> Unit,
     programResume: ProgramResumeStatus?,
     triggerBounds: Rect,
 ) {
@@ -94,9 +99,9 @@ import androidx.compose.ui.unit.dp
             onDismiss()
             onControl()
         }
-        if (onClosePane != null) MenuAction("Close pane", ChromeIcon.CLOSE, enabled = ready, destructive = true) {
+        if (close != null) MenuAction(if (close.tab) "Close tab" else "Close pane", ChromeIcon.CLOSE, enabled = ready, destructive = true) {
             onDismiss()
-            onClosePane()
+            onClose(close)
         }
     }
 }

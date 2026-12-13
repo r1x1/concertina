@@ -146,8 +146,8 @@ internal fun AppState.tabDestinations(tab: String): List<SessionItem> {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("“$title”", style = SettingsType.row, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(if (active) "All panes will keep running. You’ll switch to the new session."
-            else "All panes will keep running. You’ll stay in this session.",
+        Text(if (active) "The tab will keep running. You’ll switch to the new session."
+            else "The tab will keep running. You’ll stay in this session.",
             style = SettingsType.detail, color = colors.onSurfaceVariant)
         val labels = destinations.groupingBy { it.label }.eachCount()
         Column(Modifier.selectableGroup()) {

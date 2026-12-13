@@ -45,7 +45,7 @@ internal class RexImageUpload(private val batch: Long=0): RexUploadBackend {
                 onProgress(phase,if(total>0) (sent.toDouble()/total).toFloat().coerceIn(0f,1f) else 0f)
             }
         } catch(error: CancellationException) {throw error}
-        catch(error: Exception) {return RexUploadResult("uncertain","Could not confirm the file upload. Check the original pane before trying again.")}
+        catch(error: Exception) {return RexUploadResult("uncertain","Could not confirm the file upload. Check the original terminal before trying again.")}
         finally {NativeBridge.uploadDestroy(handle)}
     }
 }

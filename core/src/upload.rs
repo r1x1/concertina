@@ -124,7 +124,7 @@ pub async fn upload_in_session(
                             bail!("Rex cannot accept this upload right now. Try again shortly")
                         }
                         "not_found" | "session_not_found" => {
-                            bail!("The original pane is no longer available")
+                            bail!("The original terminal is no longer available")
                         }
                         _ => (),
                     }
@@ -154,13 +154,13 @@ pub async fn upload_in_session(
         Some(Err(error)) if phase == Phase::Finishing => (
             Phase::Uncertain,
             format!(
-                "The file may have been inserted. Check the original pane before trying again. {error}"
+                "The file may have been inserted. Check the original terminal before trying again. {error}"
             ),
         ),
         Some(Err(error)) => (Phase::Failed, error.to_string()),
         None if phase == Phase::Finishing => (
             Phase::Uncertain,
-            "Upload stopped while finishing. Check the original pane before trying again.".into(),
+            "Upload stopped while finishing. Check the original terminal before trying again.".into(),
         ),
         None => (Phase::Canceled, String::new()),
     }

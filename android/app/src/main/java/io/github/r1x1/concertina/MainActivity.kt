@@ -137,7 +137,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), ::attachSelection)
     fun chooseImage() {
         val target=model.imageTarget()
-        if(target==null) {model.images.notice="Take control of a pane before attaching a file.";return}
+        if(target==null) {model.images.notice="Take control of the terminal before attaching a file.";return}
         model.pendingImageTarget=target
         try {
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -150,7 +150,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::attachSelection)
     fun chooseFile() {
         val target=model.imageTarget()
-        if(target==null) {model.images.notice="Take control of a pane before attaching a file.";return}
+        if(target==null) {model.images.notice="Take control of the terminal before attaching a file.";return}
         model.pendingImageTarget=target
         try {
             filePicker.launch(arrayOf("*/*"))
@@ -229,7 +229,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val block=window?.blocks?.firstOrNull {it.id==selected}
     val currentSession = preview || session == state.selectedSession
     val program = if (currentSession) state.programs[selected] ?: ProgramIdentity.Terminal else ProgramIdentity.Loading
-    val title = program.paneTitle(block?.label.orEmpty(), state.titles[selected].takeIf { currentSession }.orEmpty())
+    val paneTitle = program.paneTitle(block?.label.orEmpty(), state.titles[selected].takeIf { currentSession }.orEmpty())
+    val title = when {
+        window == null -> paneTitle
+        window.blocks.size == 1 -> program.tabTitle(window.label, block?.label.orEmpty(), windows.indexOf(window) + 1, state.titles[selected].orEmpty())
+        else -> window.label.takeUnless(ProgramIdentity::genericTitle) ?: paneTitle
+    }
     val layout by client.displayLayout.collectAsState()
     val recovery = recoveryKind(state, model.activeConnectionRequested, model.networkAvailable,
         client.hasScreen, client.openingSession, client.endedSession != null, client.restoringPane)
@@ -488,7 +493,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         }
                         PaneStatusBar(
                             modifier = swipe,
-                            title = destination?.pane?.title ?: title,
+                            title = destination?.tab?.label ?: title,
                             program = destination?.pane?.program ?: program,
                             sessionId = session,
                             direction = destination?.sessionStep ?: 0,
@@ -508,7 +513,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 if (!overviewOpen) dismissInput()
                                 overviewOpen = !overviewOpen
                             }) else null,
-                            onNewPane = { overviewOpen = false; client.createPane(selected) },
+                            onNewTab = { overviewOpen = false; client.createTab() },
                             onBrowser = ::openWorkspaceFromPane,
                             onSelectPane = { id ->
                                 overviewOpen = false
@@ -552,9 +557,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                             }
                                         },
                                         onDismiss = { actionsOpen = false },
-                                        onClosePane = {
+                                        close = window.terminalCloseTarget(session, block.id, title, paneTitle),
+                                        onClose = {
                                             dismissInput()
-                                            closeTarget = TerminalCloseTarget(session, block.id, title, false, listOf(block.id))
+                                            closeTarget = it
                                         },
                                         programResume = if (resume) state.programResume else null,
                                         triggerBounds = trigger,
@@ -747,7 +753,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         AlertDialog(onDismissRequest={closeTarget=null},title={Text("Close ${target.label}?")},
             text={Text(if(!canClose) "This $objectName has changed. Open its menu again to review it."
                 else if(state.supportsUndoClose) "You can briefly undo closing this $objectName."
-                else if(target.tab) "This ends the programs in all ${target.blocks.size} panes." else "This ends the program running in this pane.")},
+                else if(target.tab && target.blocks.size > 1) "This ends the programs in all ${target.blocks.size} panes."
+                else "This ends the program running in this $objectName.")},
             confirmButton={TextButton(enabled=ready && canClose,onClick={
                 closeTarget=null
                 if(target.matches(client.state.value)) {

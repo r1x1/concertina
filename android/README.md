@@ -4,15 +4,16 @@ On the welcome screen, choose **Try preview** to explore offline or **Add server
 
 ## Navigate Workspace
 
-Tap the four-window button or swipe right with two fingers to open **Workspace**. Expand a server, session and tab to see its panes. Search by name, program or directory, then tap a pane to open it. With the keyboard hidden, Android Back opens Workspace from the terminal or clears an active search.
+Tap the four-window button or swipe right with two fingers to open **Workspace**. Expand a server and session to see its tabs. Search by name, program or directory. Tap a tab to return to its last active terminal. If the tab has multiple panes, tap its arrow to see them. With the keyboard hidden, Android Back opens Workspace from the terminal or clears an active search.
 
 | To | Do this |
 | --- | --- |
-| Inspect a pane | Tap the pane name or path in the terminal header. **Overview** shows activity, the working directory and input control. **Terminal** shows the grid, scrollback and pane ID. **Connection** shows the server and transport. Tap another pane in the map to switch to it. |
-| Switch panes or tabs | Swipe horizontally with one finger. At the first or last pane of a session, pull farther to switch sessions on the same server. |
+| Inspect a terminal | Tap the tab name or path in the terminal header. **Overview** shows activity, the working directory and input control. **Terminal** shows the grid and scrollback. **Connection** shows the server and transport. |
+| Switch tabs | Swipe horizontally with one finger. At the first or last tab of a session, pull farther to switch sessions on the same server. |
 | Start a session | Tap **New session** or **+** beside the server. Leave the name blank to let Rex choose it. |
-| Add a tab | Tap **+** beside the active session or **New tab** if the session is empty. |
-| Split a pane | Tap **+** in the terminal header or choose **New pane** from the tab menu. New panes open to the right. To stack them vertically, select **Settings → Display → New pane direction → Below**. |
+| Add a tab | Tap **+** in the terminal header or beside the active session. Choose **New tab** if the session is empty. |
+| Split a tab | Long-press the tab and choose **New pane**. Once split, the tab also has a **+** button in Workspace. New panes open to the right. To stack them vertically, select **Settings → Display → Split direction → Below**. |
+| Switch panes | Tap the pane counter in the header, select a pane in the overview map or tap a pane in Workspace. |
 | Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. Supported servers offer **Undo** after closing a tab or pane. |
 | Move a running tab | Long-press a tab in the active session, choose **Move to session…**, select another session on the same server and tap **Move**. Concertina follows the active tab and leaves other tabs running in the background. |
 | Reorder servers | Open **Workspace → ⋮ → Servers → Reorder**. |
@@ -21,7 +22,7 @@ To reorder items, drag a grip or tap it for **Move up** and **Move down**. Moves
 
 ## Control a terminal
 
-Opening a live pane requests control and resizes the shared terminal to fit your screen. Use **⋮ → Release control** to watch or **⋮ → Take control** to type again. During [connection recovery](../docs/connection-recovery.md), input pauses and Workspace stays available. Check the pane before repeating unconfirmed input.
+Opening a live terminal requests control and resizes the shared terminal to fit your screen. Use **⋮ → Release control** to watch or **⋮ → Take control** to type again. During [connection recovery](../docs/connection-recovery.md), input pauses and Workspace stays available. Check the terminal before repeating unconfirmed input.
 
 The terminal supports scrollback, text selection, links and Kitty graphics. Tap an inline Codex image to inspect it without downloading a file.
 
@@ -33,7 +34,7 @@ The terminal supports scrollback, text selection, links and Kitty graphics. Tap 
 
 ## Browse remote files
 
-Choose **⋮ → Files** in a connected pane to open its working directory. Tap a folder to open it or a file to preview it. Tap a breadcrumb to move up. The **⋮** menu can return to the terminal folder, jump to the server’s home folder, or show hidden files. The filter matches the start of a name, ignoring case. Use a longer prefix if Rex returns only part of a large directory.
+Choose **⋮ → Files** in a connected terminal to open its working directory. Tap a folder to open it or a file to preview it. Tap a breadcrumb to move up. The **⋮** menu can return to the terminal folder, jump to the server’s home folder, or show hidden files. The filter matches the start of a name, ignoring case. Use a longer prefix if Rex returns only part of a large directory.
 
 - Tap the down arrow to download a file or folder. Long-press an item to select several, then tap **Download**. For folders or multiple items, pick a destination folder on the device. Concertina skips symbolic links inside downloaded folders.
 - Tap the up arrow to upload files or a folder into the directory on screen. Check the server and path before confirming. Rex merges matching folders and replaces matching files. This leaves the terminal input untouched.
@@ -42,7 +43,7 @@ Browsing requires Rex’s `terminal.list_dir` method. Uploads from Files and mul
 
 ## File previews
 
-Tap a highlighted path to preview the file from the pane’s server. Long-press it and choose **Save as…** to keep a copy. **File details → Copy path** copies the remote path. If a preview is unavailable, try **View as text** when offered.
+Tap a highlighted path to preview the file from the terminal’s server. Long-press it and choose **Save as…** to keep a copy. **File details → Copy path** copies the remote path. If a preview is unavailable, try **View as text** when offered.
 
 Downloads use private temporary storage. Each download is limited to 256 MiB or the space available after reserving 64 MiB, whichever is smaller. Canceling removes the partial file.
 
@@ -63,15 +64,15 @@ For a Windows server using WSL, set **WSL distribution for file links** in the s
 
 ## Upload files and images
 
-While you control a pane, choose **⋮ → Attach file** or **⋮ → Attach image**. You can also paste an image or send one from a supported keyboard.
+While you control a terminal, choose **⋮ → Attach file** or **⋮ → Attach image**. You can also paste an image or send one from a supported keyboard.
 
-Uploads require Rex API revision 11 or later. Files must be nonempty and at most 100 MiB each. The server may set a lower limit. Concertina sends files in order and Rex inserts each path into the original pane. If confirmation is lost, check that pane before uploading again.
+Uploads require Rex API revision 11 or later. Files must be nonempty and at most 100 MiB each. The server may set a lower limit. Concertina sends files in order and Rex inserts each path into the original terminal. If confirmation is lost, check that terminal before uploading again.
 
 ## Forward a port
 
 Connect to a server with a session and Rex API revision 14 or later. Tap a localhost link in the terminal and confirm with **Open port**. The link opens in your browser as soon as the forward is ready. If the forward is already active, the link opens immediately.
 
-Open **Port forwarding** from the pane menu or **Workspace → ⋮**. On supported servers, **Detected in this pane** lists TCP services running in the selected pane. Rex sends updates while the list is open. Tap refresh to check again. Choose a service, review the server and port, then tap **Forward → Open port**. For a web service, tap **Open** once the forward is running.
+Open **Port forwarding** from the terminal menu or **Workspace → ⋮**. On supported servers, **Detected in this terminal** lists TCP services running in the selected terminal. Rex sends updates while the list is open. Tap refresh to check again. Choose a service, review the server and port, then tap **Forward → Open port**. For a web service, tap **Open** once the forward is running.
 
 To forward a port manually, open **Workspace → ⋮ → Port forwarding → +** and enter the remote port. Under **Advanced**, set the phone port to `0` to use any available port. Leaving it blank requests the same port as the remote service. Confirm with **Open port**.
 

@@ -203,7 +203,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     siblings: List<PaneSibling> = emptyList(),
     selectedId: String = "",
     onBrowser: () -> Unit,
-    onNewPane: () -> Unit,
+    onNewTab: () -> Unit,
     onSelectPane: (String) -> Unit = {},
     onMenu: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -229,7 +229,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     val identity = if (onOverview == null) arrival else Modifier
         .clip(RoundedCornerShape(10.dp))
         .background(if (overviewExpanded) colors.primary.copy(alpha = .10f) else Color.Transparent)
-        .clickable(role = Role.Button, onClickLabel = if (overviewExpanded) "Close pane overview" else "Open pane overview",
+        .clickable(role = Role.Button, onClickLabel = if (overviewExpanded) "Close terminal overview" else "Open terminal overview",
             onClick = onOverview)
         .semantics { stateDescription = if (overviewExpanded) "Expanded" else "Collapsed" }
         .then(arrival)
@@ -283,9 +283,9 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                 }
                 StatusBarIconButton(
                     icon = ChromeIcon.ADD,
-                    description = "New pane",
-                    enabled = ready && selectedIndex >= 0,
-                    onClick = onNewPane,
+                    description = "New tab",
+                    enabled = ready,
+                    onClick = onNewTab,
                 )
                 if (showSwitcher) {
                     PaneSiblingPill(

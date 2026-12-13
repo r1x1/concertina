@@ -56,6 +56,7 @@ class NotificationPresentationTest {
         assertTrue(spec.bigText.contains("Tab: api · Claude Code"))
         assertFalse(spec.bigText.contains("Studio Mac · concertina"))
         assertEquals("Task needs approval", spec.publicTitle)
+        assertEquals("Unlock to view command and open terminal", spec.publicText)
         assertEquals(NotificationAccents.AMBER, spec.accentColor)
         assertNotNull(spec.whenMillis)
         assertNull(spec.copyActionLabel)

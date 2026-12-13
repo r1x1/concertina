@@ -131,7 +131,7 @@ class FloatingNoticeTest {
                             }
                             ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
                             InlineNotices {
-                                if (showSearchNotice) MessageNotice("Some pane details are unavailable.")
+                                if (showSearchNotice) MessageNotice("Some terminal details are unavailable.")
                             }
                         }
                     } else {
@@ -173,7 +173,7 @@ class FloatingNoticeTest {
 
         ui.onNodeWithText("Terminal").assertIsDisplayed()
         search.assertDoesNotExist()
-        ui.onNodeWithText("Some pane details are unavailable.").assertDoesNotExist()
+        ui.onNodeWithText("Some terminal details are unavailable.").assertDoesNotExist()
         ui.onAllNodesWithText("Connection interrupted").assertCountEquals(1)
         assertTrue(notice.assertIsDisplayed().getUnclippedBoundsInRoot().top < inlineBounds.top)
         val header = ui.onNodeWithText("Terminal actions")

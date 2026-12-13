@@ -62,7 +62,7 @@ class ImageUploadOverlayTest {
             ui.runOnIdle {state.value=state.value.copy(phase=ImagePhase.FINISHING)};settle()
             ui.onNodeWithText("Finishing upload").assertIsDisplayed();assertEquals(anchor,right(),.5f)
             ui.onNodeWithContentDescription("Cancel file upload").performClick()
-            ui.runOnIdle {state.value=state.value.copy(phase=ImagePhase.FAILED,error="The file may have been inserted. Check the original pane before trying again.");retryable.value=false};settle()
+            ui.runOnIdle {state.value=state.value.copy(phase=ImagePhase.FAILED,error="The file may have been inserted. Check the original terminal before trying again.");retryable.value=false};settle()
             ui.onNodeWithText("Dismiss").assertIsDisplayed()
             ui.onNodeWithText("Retry").assertDoesNotExist();assertEquals(anchor,right(),.5f)
             assertEquals(actionAnchor,ui.onNodeWithContentDescription("Dismiss upload error").fetchSemanticsNode().boundsInRoot.right,.5f)

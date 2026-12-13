@@ -235,7 +235,7 @@ class BackgroundMonitorService: Service() {
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
-            .addAction(Notification.Action.Builder(null,"Open pane",open).build())
+            .addAction(Notification.Action.Builder(null,"Open terminal",open).build())
         spec.whenMillis?.let {builder.setWhen(it).setShowWhen(true)}
         spec.copyActionLabel?.let {label->
             builder.addAction(Notification.Action.Builder(null,label,copyPendingIntent(key)).build())
