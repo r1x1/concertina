@@ -49,9 +49,18 @@ def main():
             run("write", session, block, "--stdin", data=b"watch-live\n")
             stdout, stderr = watch.communicate(timeout=10)
             assert watch.returncode == 0, stderr.decode()
-            assert b'"resumed": true' in stdout
-            assert raw.read_bytes().startswith(b"GHOSTSNP")
-            assert b"CLI_REPLY:watch-live" in raw.read_bytes()
+            decoder = json.JSONDecoder()
+            output = stdout.decode().strip()
+            resumed = []
+            while output:
+                event, end = decoder.raw_decode(output)
+                if event.get("resumed") is True:
+                    resumed.append(event["data"]["stream_offset"])
+                output = output[end:].lstrip()
+            stream = raw.read_bytes()
+            assert stream.startswith(b"GHOSTSNP")
+            assert len(resumed) == 1 and 0 < resumed[0] <= len(stream), resumed
+            assert b"CLI_REPLY:watch-live" in stream
             resized = run("resize", session, block, "101", "29", "--take")
             assert (resized["columns"], resized["rows"]) == (101, 29)
 

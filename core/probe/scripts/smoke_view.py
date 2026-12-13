@@ -54,9 +54,13 @@ def main():
         master, slave = pty.openpty()
         terminals += [master, slave]
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 84, 0, 0))
-        process = subprocess.Popen(viewer + ["view", session, block, "--take"], stdin=slave, stdout=slave, stderr=subprocess.PIPE)
+        original_modes = termios.tcgetattr(slave)
+        process = subprocess.Popen(viewer + ["view", session, block, "--take"], stdin=slave, stdout=slave,
+                                   stderr=subprocess.PIPE, start_new_session=True)
         children.append(process)
         captured = receive_until(master, b"", "VIEW_READY λ🦀", process)
+        assert not termios.tcgetattr(slave)[3] & termios.ICANON
+        assert b"\x1b[?1049h" in captured
         text = "hello-λ🦀\n".encode()
         split = text.index("🦀".encode()) + 1
         os.write(master, text[:split])
@@ -83,7 +87,7 @@ def main():
         while select.select([master], [], [], 0.05)[0]:
             captured += os.read(master, 131072)
         # The guard restores local terminal flags and the screen after detaching.
-        assert termios.tcgetattr(slave)[3] & termios.ICANON
+        assert termios.tcgetattr(slave) == original_modes
         assert b"\x1b[?1049l" in captured
         print(json.dumps({"passed": True, "session_id": session, "checks": ["native viewport rendered through a PTY", "Unicode snapshot visible", "split UTF-8 keyboard input reaches child", "local PTY resize reaches Rex", "Ctrl-] detaches", "local terminal modes restored"], "cleanup": "destroyed in finally"}, indent=2))
     finally:

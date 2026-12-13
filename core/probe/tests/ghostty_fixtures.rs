@@ -29,7 +29,9 @@ fn replays_real_rex_streams_without_a_server() {
                 expected["snapshot_bytes"].as_u64().unwrap()
             );
             let frame = replica.terminal().unwrap().frame().unwrap();
-            assert_eq!((frame.columns, frame.rows), (93, 31));
+            assert_eq!(frame.columns as u64, expected["columns"].as_u64().unwrap());
+            assert_eq!(frame.rows as u64, expected["rows"].as_u64().unwrap());
+            assert_eq!(serde_json::json!(frame.cursor), expected["cursor"]);
             assert_eq!(frame.background, [17, 34, 51]);
             assert!(frame.text().contains("λ🦀"));
             assert!(frame.text().contains("REPLY:during-gap"));

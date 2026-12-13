@@ -532,6 +532,10 @@ async fn test_session(
             json!({"session_id":s,"block_id":b}),
         )
         .await?;
+    ensure!(
+        described["block"]["block_id"] == b,
+        "session.describe_block returned the wrong terminal"
+    );
     // Wait for the controlled child to be ready; terminal writes only acknowledge queuing.
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -558,8 +562,7 @@ async fn test_session(
         .collect::<String>();
     c.terminal(s, b, "write", json!({"data":"live-one\n"}))
         .await?;
-    let live = read_until(&mut data, b"PROBE_REPLY:live-one").await?;
-    ensure!(!live.is_empty(), "no incremental output");
+    read_until(&mut data, b"PROBE_REPLY:live-one").await?;
     c.call(
         "session.own_block",
         json!({"session_id":s,"block_ids":[b],"mode":"take"}),
@@ -609,7 +612,7 @@ async fn test_session(
         "control client was not resumed"
     );
     ensure!(
-        resumed.token() != Some(token.as_str()),
+        resumed.token().is_some_and(|next| !next.is_empty() && next != token),
         "control reconnect token was not rotated"
     );
     let mut temporary = std::mem::replace(c, resumed);
