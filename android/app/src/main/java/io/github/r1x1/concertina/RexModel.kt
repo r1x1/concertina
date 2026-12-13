@@ -79,7 +79,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     internal fun imageTarget(): ImageTarget? {
         val client=activeClient;val state=client.state.value
-        if(!foreground || !state.connected || !state.controlled || state.creating || client.navigationRequest.pending || state.selectedBlock.isBlank()) return null
+        if(!foreground || client.openingSession || !state.connected || !state.controlled || state.creating || client.navigationRequest.pending || state.selectedBlock.isBlank()) return null
         val program=state.programs[state.selectedBlock] ?: ProgramIdentity.Terminal
         return ImageTarget(activeServerId,activeServer.endpoint,state.selectedSession,state.selectedBlock,client.selectionVersion,serverSwitchSerial,program.kind,"${program.title} · ${activeServer.label}")
     }
@@ -315,7 +315,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     private var networkJob: Job?=null
     private val networkMonitor=NetworkMonitor(application) {change->viewModelScope.launch {
         val wasOffline=networkAvailable==false;networkAvailable=change.available
-        if(!change.available || change.retry || wasOffline) {
+        // On returning from the background, resume already uses the current route.
+        if(foreground && (!change.available || change.retry || wasOffline)) {
             networkJob?.cancel();networkJob=viewModelScope.launch {
                 if(change.available) delay(300)
                 if(foreground) connections.filterKeys {it in desired}.values.forEach {it.networkChanged(change)}
@@ -327,6 +328,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     val activeServer: ServerProfile get()=servers.firstOrNull {it.id==activeServerId} ?: ServerProfile.Empty
     internal val hasRequestedConnections: Boolean get()=desired.isNotEmpty()
     internal fun connectionRequested(id: String): Boolean = id in desired
+    internal fun retryServer(id: String) {
+        if (networkAvailable != false && connectionRequested(id)) connections[id]?.retryNow(scheduled = true)
+    }
     internal val activeConnectionRequested: Boolean get() = connectionRequested(activeServerId)
     val connectedCount: Int get()=serverStatuses.values.count {it.connected}
 
@@ -337,6 +341,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             }
         }
         preferences.registerOnSharedPreferenceChangeListener(alertsListener)
+        networkAvailable = networkMonitor.availableNow()
         desired.sortedBy { it != activeServerId }.forEach { id -> connectServer(id, select=false) }
     }
 
@@ -352,7 +357,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
                     val previous = serverStatuses[profile.id]
                     val wasConnected = previous?.connected == true
                     val info = if (state.serverInfo != RexServerInfo()) state.serverInfo else previous?.info ?: state.serverInfo
-                    val next = ServerStatus(state.phase, state.error, info, state.identity.takeIf { state.connected }.orEmpty())
+                    val next = ServerStatus(state.phase, state.error, info, state.identity.takeIf { state.connected }.orEmpty(),
+                        state.retryAtMs, state.uncertainInput != null)
                     if (previous != next) serverStatuses = serverStatuses + (profile.id to next)
                     if(!state.connected || lastEpoch!=null && lastEpoch!=state.connectionEpoch)
                         dropPaneCatalog(profile.id)
@@ -473,6 +479,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val client=connections[server.id] ?: return false
         if(!foreground || client.savedEndpoint!=server.endpoint || !client.createSession(label)) return false
         if(activeServerId!=server.id) connectServer(server.id)
+        openFocusedPane=true
         return true
     }
     private fun rememberLastSession() {
@@ -534,7 +541,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         }
         desired=desired+id;persist()
         if(client.state.value.phase in listOf("disconnected","error","preview")) client.connect(profile.endpoint,networkAvailable)
-        else if(foreground && client.state.value.phase=="paused") client.resume()
+        else if(foreground && client.state.value.phase=="paused") client.resume(networkAvailable)
     }
     /** The legacy URL form also adds a new host without disconnecting existing ones. */
     fun connect(endpoint: String): String? = runCatching {
@@ -656,11 +663,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     fun resume() {
         replacementTimeout?.cancel()
         replacementTimeout = null
-        foreground = true
         networkMonitor.start()
+        foreground = true
         connections.values.sortedBy { it !== activeClient }.forEach {
             it.syncAttentionSeen()
-            it.resume()
+            it.resume(networkAvailable)
         }
         tryOpenAlert()
         updateActivity()

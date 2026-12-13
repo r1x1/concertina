@@ -37,8 +37,7 @@ Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`
   Drag a grip to reorder buttons or whole sections, or tap it for move actions. Changes save automatically.
   Create and edit macros in **Settings → Keyboard → Macros**. Tap **Fn** to scroll through your sections. Hold **Fn** and slide to a visible button to use it on release.
 - In **Settings → Display → Appearance**, choose **Light**, **Dark**, or **System**. Tap a palette to preview it immediately. The light and dark choices are saved separately, and **System** follows the device’s light or dark mode. **Device colors** is the light default. **Device dim** is the dark default and uses softer backgrounds. **Device black** uses the original near-black backgrounds and keeps any previously saved dark **Device colors** selection. These palettes use Android’s dynamic colors on Android 12 and later and standard Material colors on earlier versions. The terminal uses Graphite’s dark ANSI colors and Folio’s light ANSI colors.
-- Reconnect notices expose input-paused state and Retry now. Network changes
-  trigger a retry. Check the pane before resending input whose delivery is uncertain.
+- During [connection recovery](../docs/connection-recovery.md), the terminal pauses input and shows the time of its last update. You can still open **Workspace**. **Retry now** is available between attempts. If your last input is unconfirmed, check the pane before sending it again.
 
 See [protocol details](PROTOCOL.md) and [device testing](TESTING.md).
 

@@ -13,6 +13,27 @@ class WorkspacePersistenceTest {
     private val tabs=listOf(WindowItem("editor","Editor",listOf(BlockItem("a","Shell"),BlockItem("b","Vim"))),WindowItem("logs","Logs",listOf(BlockItem("c","Logs"))))
     private fun state(session: String="s",block: String="a")=AppState(phase="connected",sessions=listOf(SessionItem("s","Session"),SessionItem("other","Other")),selectedSession=session,selectedBlock=block,windows=tabs)
 
+    @Test fun reopeningOnlyUsesTheFocusedSessionOnTheSameServer() {
+        val name = "workspace-recovery-${System.nanoTime()}"
+        val prefs = context.getSharedPreferences(name, 0)
+        try {
+            val original = SavedWorkspace(prefs, "https://mac")
+            original.remember("s", tabs, "a")
+            original.rememberLabel("Atlas")
+            original.focused = true
+            val restored = SavedWorkspace(prefs, "https://mac")
+            assertTrue(restored.focused)
+            assertEquals("Atlas", restored.label)
+            assertFalse(SavedWorkspace(prefs, "https://linux").focused)
+            restored.selectSession("other")
+            assertEquals("", restored.label)
+            restored.rememberLabel("Build")
+            restored.forgetSession("other")
+            assertEquals("", SavedWorkspace(prefs, "https://mac").label)
+            assertEquals("", SavedWorkspace(prefs, "https://mac").session)
+        } finally { context.deleteSharedPreferences(name) }
+    }
+
     @Test fun outlineChoicesFollowStableIdsAndForgetOnlyTheirOwnEndpoint() {
         val name = "workspace-outline-${System.nanoTime()}"
         val prefs = context.getSharedPreferences(name, 0)

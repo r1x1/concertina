@@ -1,0 +1,282 @@
+package io.github.r1x1.concertina
+
+import android.text.format.DateFormat
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import java.util.Date
+
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val RecoverySans = FontFamily(
+    Font(R.font.source_sans_3),
+    Font(R.font.source_sans_3, FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(630))),
+)
+private val RecoveryMono = FontFamily(Font(R.font.fira_mono))
+
+private class RecoveryColors(val dark: Boolean) {
+    val bar = if (dark) Color(0xff222325) else Color(0xfff8f6f1)
+    val surface = if (dark) Color(0xff24272c) else Color(0xfff9f8f5)
+    val key = if (dark) Color(0xff32353b) else Color(0xffe9e8e4)
+    val line = if (dark) Color(0xff3e4249) else Color(0xffcbced1)
+    val text = if (dark) Color(0xffeff1f6) else Color(0xff202730)
+    val quiet = if (dark) Color(0xffb5bcc6) else Color(0xff4a535e)
+    val action = if (dark) Color(0xffb2d1ff) else Color(0xff285c9c)
+    val onAction = if (dark) Color(0xff0f335d) else Color.White
+    val tint = if (dark) Color(0xff2e3c51) else Color(0xffe3ecf7)
+    val sky = if (dark) Color(0xff99c2fa) else Color(0xff285a97)
+    val green = if (dark) Color(0xffa0d7a0) else Color(0xff154119)
+}
+
+@Composable private fun recoveryColors(): RecoveryColors {
+    val dark = LocalTerminalPalette.current.dark
+    return remember(dark) { RecoveryColors(dark) }
+}
+
+@Composable internal fun ConnectionBadge(live: Boolean, ended: Boolean = false) {
+    val colors = recoveryColors()
+    val accent = if (live) colors.green else colors.action
+    Row(Modifier.background(if (live) accent.copy(alpha=.1f) else colors.tint, RoundedCornerShape(32.dp))
+        .padding(horizontal=10.dp, vertical=5.dp),
+        horizontalArrangement=Arrangement.spacedBy(5.dp), verticalAlignment=Alignment.CenterVertically) {
+        if (live) Box(Modifier.size(7.dp).background(accent, RoundedCornerShape(50)))
+        else Icon(painterResource(R.drawable.lucide_lock_keyhole), null, Modifier.size(14.dp), accent)
+        Text(if (live) "Connected" else if (ended) "Input off" else "Input paused",
+            color=accent, fontFamily=RecoverySans, fontWeight=FontWeight.SemiBold, fontSize=13.sp, lineHeight=16.sp)
+    }
+}
+
+@Composable private fun RecoveryHeader(pane: RecoveryPane, onWorkspace: () -> Unit) {
+    val colors = recoveryColors()
+    BoxWithConstraints(Modifier.fillMaxWidth().background(colors.bar)) {
+        val compact = maxWidth <= 360.dp || LocalDensity.current.fontScale > 1.3f
+        Row(Modifier.fillMaxWidth().heightIn(min=60.dp).padding(start=6.dp,end=14.dp,top=5.dp,bottom=5.dp),
+            verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            IconButton(onClick=onWorkspace) {
+                Icon(painterResource(R.drawable.lucide_layout_grid), "Workspace browser", Modifier.size(21.dp), colors.text)
+            }
+            if (!compact) {
+                val shape = RoundedCornerShape(9.dp)
+                Box(Modifier.size(30.dp).background(colors.key,shape).border(1.dp,colors.line,shape),
+                    contentAlignment=Alignment.Center) {
+                    Icon(painterResource(R.drawable.lucide_terminal), null, Modifier.size(17.dp), colors.text)
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(if (pane.blank) "Shell" else pane.title.ifBlank { "Shell" }, color=colors.text,
+                    fontSize=16.sp, lineHeight=20.sp, fontWeight=FontWeight.SemiBold, maxLines=1, overflow=TextOverflow.Ellipsis)
+                val context = when {
+                    pane.kind == RecoveryKind.NEW_SESSION -> pane.server
+                    !pane.blank && pane.directory.isNotBlank() -> formatCompactPath(pane.directory)
+                    else -> listOf(pane.server, pane.session).filter(String::isNotBlank).joinToString(" · ")
+                }
+                Text(context, fontFamily=RecoveryMono, color=colors.quiet, fontSize=12.sp,
+                    lineHeight=17.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
+            }
+            ConnectionBadge(false, pane.kind == RecoveryKind.ENDED)
+        }
+    }
+    HorizontalDivider(thickness=.5.dp, color=colors.line)
+}
+
+@Composable private fun LastUpdate(time: Long, color: Color) {
+    if (time <= 0L) return
+    val context = LocalContext.current
+    val stamp = remember(time, context) { DateFormat.getTimeFormat(context).format(Date(time)) }
+    Row(Modifier.padding(horizontal=17.dp,vertical=12.dp), verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        Icon(painterResource(R.drawable.lucide_clock), null, Modifier.size(15.dp), color)
+        Text("Last update  $stamp", fontSize=13.sp, lineHeight=18.sp, color=color)
+    }
+}
+
+@Composable private fun RecoveryAction(
+    label: String, @DrawableRes icon: Int, onClick: () -> Unit, modifier: Modifier, primary: Boolean = false,
+) {
+    val colors = recoveryColors()
+    Button(onClick=onClick,modifier=modifier.heightIn(min=48.dp),contentPadding=PaddingValues(8.dp),
+        colors=ButtonDefaults.buttonColors(containerColor=if (primary) colors.action else colors.key,
+            contentColor=if (primary) colors.onAction else colors.text)) {
+        Icon(painterResource(icon), null, Modifier.size(17.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, fontFamily=RecoverySans, fontSize=15.sp, lineHeight=20.sp, fontWeight=FontWeight.SemiBold)
+    }
+}
+
+@Composable private fun RecoveryActions(
+    pane: RecoveryPane, canRetry: Boolean, onWorkspace: () -> Unit, onRetry: () -> Unit, onNewSession: () -> Unit,
+) {
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    @Composable fun items(modifier: Modifier) {
+        RecoveryAction("Workspace", R.drawable.lucide_layout_grid, onWorkspace, modifier)
+        if (pane.kind == RecoveryKind.ENDED) {
+            RecoveryAction("New session", R.drawable.lucide_square_plus, onNewSession, modifier, true)
+        } else if (canRetry) {
+            RecoveryAction(if (pane.uncertain) "Reconnect" else "Retry now",
+                R.drawable.lucide_refresh_cw, onRetry, modifier, true)
+        }
+    }
+    if (stacked) Column(verticalArrangement=Arrangement.spacedBy(8.dp)) { items(Modifier.fillMaxWidth()) }
+    else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) { items(Modifier.weight(1f)) }
+}
+
+@Composable private fun RecoveryPanel(
+    pane: RecoveryPane, empty: Boolean, compact: Boolean, short: Boolean, modifier: Modifier,
+    onWorkspace: () -> Unit, onRetry: () -> Unit, onNewSession: () -> Unit,
+) {
+    val colors = recoveryColors()
+    val background = if (empty) colors.bar else colors.surface
+    val offline = pane.kind == RecoveryKind.OFFLINE
+    val ended = pane.kind == RecoveryKind.ENDED
+    val failed = pane.kind == RecoveryKind.ERROR
+    val remaining by produceState(retrySeconds(pane.retryAt, System.currentTimeMillis()), pane.retryAt) {
+        do {
+            val now = System.currentTimeMillis()
+            value = retrySeconds(pane.retryAt,now)
+            if (value > 0) delay(((pane.retryAt-now-1)%1000)+1)
+        } while (value > 0)
+    }
+    val seconds = if (pane.retryAt > 0) remaining else 0
+    val canRetry = !offline && (failed || seconds > 0)
+    val seeking = !offline && !ended && !canRetry
+    val panel = if (empty) Modifier.background(background) else {
+        val shape = RoundedCornerShape(topStart=27.dp,topEnd=27.dp)
+        Modifier.background(colors.line,shape).padding(top=1.dp).background(background,shape)
+    }
+    Column(modifier.then(panel).verticalScroll(rememberScrollState())
+        .padding(horizontal=18.dp,vertical=if (compact) 12.dp else 18.dp),
+        horizontalAlignment=Alignment.CenterHorizontally) {
+        if (empty) Spacer(Modifier.weight(1f))
+        if (!short || empty) {
+            RecoverySignal(colors.sky,background,offline || ended || failed,seeking,compact)
+            Spacer(Modifier.height(if (empty) 16.dp else 3.dp))
+        }
+        Text(pane.heading, modifier=Modifier.semantics { heading(); liveRegion=LiveRegionMode.Polite },
+            color=colors.text, fontSize=22.sp, lineHeight=27.sp, fontWeight=FontWeight.SemiBold,
+            textAlign=TextAlign.Center)
+        if (pane.uncertain) {
+            Text("Your last input may have reached ${pane.server}. It won’t be resent.",
+                Modifier.widthIn(max=288.dp).padding(top=6.dp), color=colors.quiet,
+                fontSize=16.sp,lineHeight=22.sp,textAlign=TextAlign.Center)
+        }
+        val description = pane.description(seconds)
+        val countdown = if (canRetry && !failed && seconds > 0) description.indexOf("$seconds ") else -1
+        Text(buildAnnotatedString {
+            if (countdown < 0) append(description) else {
+                append(description.take(countdown))
+                withStyle(SpanStyle(color = colors.text, fontWeight = FontWeight.SemiBold)) {
+                    append(description.substring(countdown, description.lastIndex))
+                }
+                append('.')
+            }
+        }, Modifier.widthIn(max = 288.dp).padding(top = if (pane.uncertain) 9.dp else 6.dp),
+            color = colors.quiet, fontSize = if (pane.uncertain) 15.sp else 16.sp,
+            lineHeight = 22.sp, textAlign = TextAlign.Center)
+        if (ended && pane.error.isNotBlank()) {
+            Text(pane.error, Modifier.widthIn(max = 288.dp).padding(top = 8.dp), color = colors.text,
+                fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
+        }
+        if (empty) Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(if (compact) 16.dp else 22.dp))
+        RecoveryActions(pane,canRetry,onWorkspace,onRetry,onNewSession)
+        if (canRetry) LocalNetworkPermissionAction(onGranted=onRetry)
+    }
+}
+
+/** Never mount an input-capable TerminalView, shortcuts, or pane gestures over the frozen frame. */
+@Composable internal fun RecoveryScreen(
+    pane: RecoveryPane, frame: TerminalScreen?, fontSize: Float,
+    onWorkspace: () -> Unit, onRetry: () -> Unit, onNewSession: () -> Unit,
+) {
+    val colors = recoveryColors()
+    val terminal = Color(LocalTerminalPalette.current.background)
+    val empty = pane.blank || frame == null
+    var expanded by remember { mutableStateOf(pane.kind != RecoveryKind.RESTORING || empty) }
+    LaunchedEffect(pane.kind, empty) {
+        if (pane.kind == RecoveryKind.RESTORING && !empty) delay(400)
+        expanded = true
+    }
+    val brief = !expanded && pane.kind == RecoveryKind.RESTORING && !empty
+    val reveal by animateFloatAsState(if (brief) 0f else 1f,tween(150),label="Recovery panel")
+    ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(fontFamily=RecoverySans,letterSpacing=0.sp)) {
+        Column(Modifier.fillMaxSize().background(terminal)) {
+            RecoveryHeader(pane,onWorkspace)
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val short = maxHeight < 460.dp
+                val compact = maxHeight < 610.dp
+                Column(Modifier.fillMaxSize()) {
+                    if (frame != null && !empty) {
+                        val frozen = remember(frame) { frame.copy(cursorX=null,cursorY=null,cursorBlinking=false) }
+                        Box(Modifier.fillMaxWidth().weight(1f).alpha(if (colors.dark) .73f else .79f)
+                            .drawWithCache {
+                                val fade = Brush.verticalGradient(listOf(terminal.copy(alpha=0f),terminal),
+                                    startY=(size.height-52.dp.toPx()).coerceAtLeast(0f),endY=size.height.coerceAtLeast(1f))
+                                onDrawWithContent { drawContent(); drawRect(fade) }
+                            }.clearAndSetSemantics {}) {
+                            FocusedPanePreview(frozen,fontSize,false)
+                        }
+                        LastUpdate(pane.lastUpdate,Color(LocalTerminalPalette.current.foreground).copy(alpha=.77f))
+                    }
+                    if (brief) {
+                        HorizontalDivider(thickness = .5.dp, color = colors.line)
+                        Row(Modifier.fillMaxWidth().background(colors.surface).padding(start=18.dp,end=8.dp,top=6.dp,bottom=6.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                            OperationSpinner(color=colors.action,size=18.dp,indeterminateSemantics=true)
+                            Text("Restoring ${pane.session.ifBlank { "terminal" }}…",Modifier.weight(1f),color=colors.text,
+                                fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            TextButton(onClick=onWorkspace) { Text("Workspace",color=colors.action,fontFamily=RecoverySans) }
+                        }
+                    } else {
+                        RecoveryPanel(pane,empty,compact,short,
+                            (if (empty) Modifier.fillMaxSize() else Modifier.fillMaxWidth()).alpha(.8f + .2f*reveal),
+                            onWorkspace,onRetry,onNewSession)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable internal fun UnconfirmedInputNotice(onDismiss: () -> Unit) {
+    val colors = recoveryColors()
+    Surface(Modifier.fillMaxWidth().padding(13.dp), shape=RoundedCornerShape(15.dp),
+        color=colors.surface,contentColor=colors.text,shadowElevation=6.dp,
+        border=androidx.compose.foundation.BorderStroke(1.dp,colors.line)) {
+        Row(Modifier.padding(start=14.dp,end=6.dp,top=12.dp,bottom=12.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+            Icon(painterResource(R.drawable.lucide_circle_question_mark),null,Modifier.size(19.dp),Color(LocalTerminalPalette.current.ansi[3]))
+            Column(Modifier.weight(1f).semantics { liveRegion=LiveRegionMode.Polite }) {
+                Text("Last input unconfirmed",fontFamily=RecoverySans,fontWeight=FontWeight.SemiBold,fontSize=15.sp,lineHeight=20.sp)
+                Text("Check the terminal before sending it again.",fontFamily=RecoverySans,fontSize=15.sp,lineHeight=20.sp)
+            }
+            ChromeButton(ChromeIcon.CLOSE,"Dismiss",onClick=onDismiss)
+        }
+    }
+}

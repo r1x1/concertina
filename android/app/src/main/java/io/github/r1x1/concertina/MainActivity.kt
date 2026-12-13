@@ -229,26 +229,32 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val currentSession = preview || session == state.selectedSession
     val program = if (currentSession) state.programs[selected] ?: ProgramIdentity.Terminal else ProgramIdentity.Loading
     val title = program.paneTitle(block?.label.orEmpty(), state.titles[selected].takeIf { currentSession }.orEmpty())
-    val ready=state.connected && !nav.pending && !state.creating
-    val controlled=ready && state.controlled && client.hasScreen
+    val layout by client.displayLayout.collectAsState()
+    val recovery = recoveryKind(state, model.activeConnectionRequested, model.networkAvailable,
+        client.hasScreen, client.openingSession, client.endedSession != null, client.restoringPane)
+    val ready = state.connected && !nav.pending && !state.creating && !client.openingSession && !state.restoringStream
+    val controlled = ready && state.controlled && client.hasScreen && layout.hasScreen
     val phase=if(model.activeConnectionRequested && state.phase in listOf("disconnected","paused")) {
         if(client.hasScreen) "reconnecting" else "connecting"
     } else state.phase
-    var browserOpen by rememberSaveable {mutableStateOf(!model.openFocusedPane)}
+    var browserOpen by rememberSaveable {
+        mutableStateOf(!model.openFocusedPane && !(model.activeConnectionRequested && client.reopenPane))
+    }
     var browserReturnTarget by rememberSaveable {mutableStateOf<Pair<String,String>?>(null)}
     var swipeSidebar by rememberSaveable { mutableStateOf(false) }
     val paneTarget = session to selected
-    val noPane = ready && selected.isBlank()
+    val noPane = ready && selected.isBlank() && recovery == null
     val disconnected = !preview && !state.connected && !client.hasScreen && !model.hasRequestedConnections
     val browsing = (browserOpen && !model.openFocusedPane) || noPane || disconnected
     val canReturnToPane = browserReturnTarget == paneTarget && when {
+        recovery != null -> true
         ready || preview -> block != null
         else -> swipeSidebar && !disconnected
     }
     val sidebarOverPane = browsing && canReturnToPane
-    LaunchedEffect(noPane, disconnected, paneTarget, block?.id, ready) {
+    LaunchedEffect(noPane, disconnected, paneTarget, block?.id, ready, recovery) {
         if (noPane || disconnected) browserOpen = true
-        if (disconnected || browserReturnTarget != paneTarget || (ready && block == null)) {
+        if (disconnected || browserReturnTarget != paneTarget || (ready && block == null && recovery == null)) {
             browserReturnTarget = null
         }
     }
@@ -265,10 +271,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val ime=LocalSoftwareKeyboardController.current
     val palette=LocalTerminalPalette.current
     val context=LocalContext.current
-    val waitingInOutline = browsing && page == Page.WORKSPACE && model.networkAvailable == false &&
-        phase in listOf("connecting", "reconnecting")
     fun dismissInput() {
-        terminalView?.flushComposingText()
+        if (controlled) terminalView?.flushComposingText()
         terminalView?.hideKeyboard()
         focusManager.clearFocus()
         ime?.hide()
@@ -292,18 +296,13 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         go(Page.WORKSPACE)
         browserReturnTarget=returnTarget
         browserOpen=true
+        if (!preview) client.rememberFocus(false)
     }
-    fun openWorkspaceFromPane() = showBrowser(paneTarget.takeIf { block != null && (ready || preview) })
-    if (!waitingInOutline) ConnectionNotice(
-        phase = phase,
-        network = model.networkAvailable,
-        onRetry = client::retryNow,
-        detail = state.error,
-        serverLabel = model.activeServer.label.takeUnless { preview }.orEmpty(),
-        onWorkspace = if (!browsing && page == Page.WORKSPACE) ::openWorkspaceFromPane else null,
-    )
-    if (connectionMessage(phase, model.networkAvailable) == null) MessageNotice(state.error, error = true)
-    CloseNotice(state, ready, client::undoClose, closedLabel = lastClosedLabel)
+    fun openWorkspaceFromPane() = showBrowser(paneTarget.takeIf { recovery != null || block != null && (ready || preview) })
+    if (recovery == null || browsing) {
+        if (state.connected) MessageNotice(state.error, error = true)
+        CloseNotice(state, ready, client::undoClose, closedLabel = lastClosedLabel)
+    }
     fun showPane() {
         browserReturnTarget=null
         pages.value = listOf(Page.WORKSPACE)
@@ -349,9 +348,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null
     val showingPane=!browsing && workspaceVisible
-    val hasFrame by client.displayLayout.collectAsState()
-    DisposableEffect(model,model.activeServerId,session,selected,ready,showingPane,hasFrame.hasScreen) {
-        model.setVisibleActivityPanes(if(ready && showingPane && selected==state.selectedBlock && hasFrame.hasScreen)
+    LaunchedEffect(showingPane, ready, selected) {
+        if (showingPane && ready && selected.isNotBlank()) client.rememberFocus(true)
+    }
+    DisposableEffect(model,model.activeServerId,session,selected,ready,showingPane,layout.hasScreen) {
+        model.setVisibleActivityPanes(if(ready && showingPane && selected==state.selectedBlock && layout.hasScreen)
             WatchedPanes(model.activeServerId,model.activeServer.endpoint,session,selected,setOf(selected)) else null)
         onDispose {model.setVisibleActivityPanes(null)}
     }
@@ -362,7 +363,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             sidebarOverPane -> returnToPane()
         }
     }
-    LaunchedEffect(ready,selected,showingPane,terminalView,hasFrame.hasScreen) {
+    LaunchedEffect(ready,selected,showingPane,terminalView,layout.hasScreen) {
         if(ready && showingPane && terminalView!=null) client.claimActivePane()
     }
     fun pasteClipboard(): Boolean = runCatching {
@@ -416,11 +417,27 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                     EmptyServerContent(onAdd = { openServerEditor(null) }, onPreview = { model.previewServer(model.activeServerId) })
                 } else WorkspaceDrawer(
                     open = browsing,
-                    gesturesEnabled = showingPane,
+                    gesturesEnabled = showingPane && recovery == null,
                     onOpen = { showBrowser(paneTarget, fromSwipe = true) },
                     sidebar = sidebarOverPane,
                     onReturn = ::returnToPane,
-                    pane = {
+                    pane = pane@{
+                        if (recovery != null) {
+                            val frozen = remember(client, session, selected, nav.pending) {
+                                if (nav.pending || selected.isBlank()) null else client.screenForLayout(layout)
+                            }
+                            val destination = model.activeServer
+                            RecoveryScreen(
+                                RecoveryPane(recovery, destination.label,
+                                    client.endedSession ?: sessionLabel.ifBlank { client.rememberedLabel },
+                                    title, state.directories[selected].orEmpty(), client.lastUpdateMs, state.retryAtMs,
+                                    state.uncertainInput != null && !client.openingSession, state.error),
+                                frozen, model.fontSize, ::openWorkspaceFromPane,
+                                onRetry = { model.retryServer(destination.id) },
+                                onNewSession = { model.createSessionOn(destination, "") },
+                            )
+                            return@pane
+                        }
                         val visibleBlocks = window?.visiblePanes().orEmpty()
                         val siblings = visibleBlocks.map { it.id }
                         val swipeTabs = remember(windows, state.programs, state.titles) {
@@ -538,13 +555,16 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 terminalVoiceTyping = model.terminalVoiceTyping,
                             )
                             OtherOwnerNotice(selected,state.otherOwner && !controlled,ready,client.screenDimensions,{client.takeControl(false)})
-                            Box(Modifier.align(Alignment.TopCenter).onSizeChanged { noticeHeight = it.height }) {
+                            Column(Modifier.align(Alignment.TopCenter).onSizeChanged { noticeHeight = it.height }) {
+                                if (!browsing && state.uncertainInput != null) {
+                                    UnconfirmedInputNotice { client.dismissUnconfirmedInput(state) }
+                                }
                                 if (!browsing) ContentNoticeHost()
                             }
                         }
                     },
                     toolbar = {
-                        PaneInputRow(
+                        if (recovery == null) PaneInputRow(
                             model, client, state, controlled, ready, keyboardShown,
                             ::keyboard, ::pasteClipboard,
                             onAttachFile = ::attachFileFromPane,
@@ -573,7 +593,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             onReturnToTerminal=if(compact || canReturnToPane) ::returnToPane else null)
                     }
                 }
-                CalmActivityHairline(state.creating || nav.pending)
+                CalmActivityHairline(recovery == null && (state.creating || nav.pending))
             }
         }
     }

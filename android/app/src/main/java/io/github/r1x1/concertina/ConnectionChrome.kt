@@ -3,70 +3,10 @@ package io.github.r1x1.concertina
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-
-internal fun connectionMessage(phase: String, network: Boolean?): String? = when {
-    phase !in listOf("connecting", "reconnecting", "error") -> null
-    network == false -> "Waiting for network · input paused"
-    phase == "connecting" -> "Connecting…"
-    phase == "error" -> "Connection error · input paused"
-    else -> "Reconnecting · input paused"
-}
-
-@Composable internal fun ConnectionNotice(
-    phase: String,
-    network: Boolean?,
-    onRetry: () -> Unit,
-    detail: String = "",
-    serverLabel: String = "",
-    onWorkspace: (() -> Unit)? = null,
-) {
-    val message = connectionMessage(phase, network)
-    val tone = when {
-        phase == "error" -> NoticeTone.ERROR
-        network == false || phase == "reconnecting" -> NoticeTone.WARNING
-        else -> NoticeTone.INFO
-    }
-    val subDetail = listOf(serverLabel, detail).filter { it.isNotBlank() }.joinToString(" · ")
-    FloatingNotice(message, timeout = null) {
-        val fullWidth = LocalNoticeFillsWidth.current
-        val width = if (fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 360.dp)
-        Column(width) {
-            NoticeLine(
-                text = message.orEmpty(),
-                icon = ChromeIcon.UNPLUG,
-                tone = tone,
-                busy = network != false && phase != "error",
-                detail = subDetail,
-                action = if (onWorkspace == null) {
-                    { TextButton(onClick = onRetry, enabled = network != false) { Text("Retry now") } }
-                } else null,
-            )
-            if (onWorkspace != null) {
-                FlowRow(
-                    Modifier.align(Alignment.End).padding(start = 48.dp, end = 6.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                ) {
-                    TextButton(onClick = onWorkspace, modifier = Modifier.heightIn(min = 48.dp)) { Text("Workspace") }
-                    FilledTonalButton(
-                        onClick = onRetry,
-                        enabled = network != false,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    ) { Text("Retry now") }
-                }
-            }
-            if (network != false && phase != "connecting") {
-                LocalNetworkPermissionAction(Modifier.padding(start = 40.dp, bottom = 4.dp), onGranted = onRetry)
-            }
-        }
-    }
-}
 
 @Composable internal fun CloseNotice(
     state: AppState,

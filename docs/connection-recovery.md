@@ -1,82 +1,65 @@
-# Reducing reconnects in Concertina
+# Connection recovery in Concertina
 
-This is a proposal for the Android workspace. The first two changes remove
-avoidable handshakes without adding probes, polling or a background service.
-
-## 1. Allow one connection attempt per server
+## Opening the app
 
 [RexModel](../android/app/src/main/java/io/github/r1x1/concertina/RexModel.kt)
-starts the saved connections during initialization. The first activity start
-also sends `resume` to every client. In the [native actor](../core/jni/src/engine.rs),
-an in-flight handshake has a `connect_task` but no `control` yet. A resume at
-that point can schedule a second attempt that survives the first success.
+starts the active server first, then the other servers the user chose to
+keep connected. Each [native client](../core/jni/src/engine.rs) runs one
+control handshake at a time. Resuming an already active client, validating
+the same route or tapping **Retry now** just as a handshake begins leaves
+that attempt running. A successful handshake clears the retry deadline.
 
-In a local test with a delayed loopback welcome, one `connect` advanced
-`connectionEpoch` to 1. Sending `resume` during that welcome advanced it to 2.
-With the following two changes, both cases ended at 1.
+A route replacement can cancel a pending handshake. A healthy connection
+stays up through route callbacks until I/O fails. Without an available
+network, the app waits for the next route instead of running a retry timer.
 
-- Ignore `resume` unless the actor was paused. Keep the first attempt in
-  `connecting` so a cold start doesn't suggest an outage.
-- Clear the retry deadline on success. Only start a scheduled attempt when
-  there is no live control connection or pending handshake.
+## Activity and process lifetime
 
-Also coalesce repeated online notifications for the same route during an
-attempt. Keep explicit cancellation on network loss, route replacement or
-settings changes. Preserve the existing behavior that keeps a healthy
-connection across network callbacks until I/O fails.
+When Android replaces the activity, the old view loses input immediately.
+The retained model keeps its connections. If the replacement never starts,
+a one-second timeout releases control and pauses the clients.
 
-## 2. Separate activity replacement from leaving the app
+Leaving the app normally pauses the clients immediately. They attempt a
+bounded release of owned panes and drop the sockets. A new process must
+open fresh connections. The app remembers the session label and whether
+the terminal was open per endpoint. Recovery uses terminal contents only
+from the current process's memory.
 
-[MainActivity.onStop](../android/app/src/main/java/io/github/r1x1/concertina/MainActivity.kt)
-guards the alerts flag during configuration changes, but always calls
-`model.pause()`. That makes every client release its panes and drop its sockets.
+## Terminal output
 
-During configuration replacement, detach the old view and cancel key repeats,
-composition and pending input. Keep the retained model and its connections
-through the handoff. Only the new, focused view can accept input. Ensure a
-real background transition or final teardown still releases control even if
-the replacement never becomes visible.
+If the selected output stream fails while control is healthy, the
+[stream recovery code](../core/jni/src/stream_recovery.rs) tries to resume
+from the last received byte. A known-expired token skips that request.
+Rejection falls back to a fresh snapshot on the same control connection.
+If the replacement fails before any output arrives, or control fails, the
+client uses normal reconnect backoff. Navigation cancels obsolete work.
 
-For genuine backgrounding, keep the current release and disconnect behavior.
-Even a short grace period with a live terminal can download a busy build log
-while the app is hidden. A new process needs fresh sockets. Restore the
-selected server first and preserve the user's other connected servers.
-
-## 3. Narrow the recovery when only terminal output failed
-
-Today a read failure on the selected data stream also discards the control
-connection. If control is healthy, try the existing [stream resume](../core/src/data.rs)
-once for the same server, session, pane and connection epoch. Keep the replica
-and resume from its byte offset. Skip a known-expired resume window. Fall back
-to a fresh snapshot if the token is rejected, or full recovery if control
-also fails. Cancel stale work on navigation. Measure bytes before adopting
-this path since a failed resume can still cost an extra request.
+This adds no polling or keepalives. A rejected resume can cost one extra
+request. The loopback tests count data tickets and control connections.
+They do not measure total bandwidth on a real network.
 
 ## What the user sees
 
-Block terminal taps, keyboard, paste, shortcuts and repeats immediately.
-Keep Workspace accessible. For a short wait, show a lock in place of input
-controls. After about 400 ms, expand the same area to explain the next step.
-
 | Situation | Presentation |
 | --- | --- |
-| Returning to the same pane | Dim only its last in-memory frame and label it as stale. |
-| Cold start or new session | Show the destination on an empty surface. Creating a session already uses the connected server. |
-| Waiting between attempts | Show the next retry time from the actor and offer **Retry now**. Hide the action during a handshake. |
-| No network | Wait for a route change without a timer or retry button. |
-| Session ended | Offer Workspace and stop retrying that session. |
-| Lost acknowledgment | Tell the user to check the pane before repeating a command. Never replay input or session creation. |
+| Returning to the same pane | A compact restoring bar expands after 400 ms. The previous frame is dimmed and timestamped. |
+| Waiting between attempts | The countdown uses the native retry deadline. Retry disappears during a handshake. |
+| No network | A static illustration and Workspace action replace the countdown. |
+| Reopening the app | The saved destination appears on an empty surface until the pane is ready. |
+| Creating a session | An empty screen identifies the server. Creation uses the connected server and is never replayed. |
+| Lost input acknowledgment | A warning remains on the affected pane after recovery until dismissed. The client never resends that input. |
+| Session ended | The client forgets that session and offers Workspace and New session. |
+| Connected | A controlled pane accepts input again. A pane controlled elsewhere keeps its read-only controls. |
 
-Expose the retry deadline and attempt state through the existing update
-channel. Count down locally and announce phase changes once. Enable typing
-only after the selected pane is current, its display is ready and control
-is confirmed. Keep a live read-only pane distinct from a disconnected one.
+During recovery the terminal preview has no input connection, mouse actions
+or toolbar. Workspace remains available for switching servers. The retry
+clock updates locally and only the heading announces phase changes.
 
 ## Verification
 
-Compare successful control connections, data resumes, full snapshots, bytes
-received while hidden and time until typing works. Exercise delayed startup,
-activity recreation, a quick app switch with heavy output, process restart,
-offline recovery, a pane that closed while away and session creation with a
-lost reply. Check for duplicate commands and accidental ownership changes on
-a second client. Use local counters without collecting terminal contents.
+Run `task test` and `task lint`. The native tests exercise delayed welcome,
+route changes, session loss, stream resumption and snapshot fallback.
+[Android testing](../android/TESTING.md) covers the device setup for the
+Compose and activity recreation tests. On a phone, also check light and dark
+themes, a process restart, rotation, switching apps during heavy output and
+recovery while another client owns the pane.

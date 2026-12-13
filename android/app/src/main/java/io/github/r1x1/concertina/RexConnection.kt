@@ -95,6 +95,7 @@ internal class RexConnection(application: Application, private val scope: Corout
             try {
                 displayedTarget=frame.target;displayedToken=frame.token
                 if(boundTarget==frame.target) boundView?.get()?.let {view->if(view.isAttachedToWindow) view.presentFrame(frame.screen,frame.token)}
+                if (state.value.connected && !state.value.restoringStream) lastUpdateMs = System.currentTimeMillis()
                 mutableTerminal.value=frame.screen
                 mutableDisplayLayout.value=TerminalDisplayLayout(frame.target,true,frame.screen.columns,frame.screen.rows,frame.screen.scroll.below>0)
             } finally {android.os.Trace.endSection()}
@@ -173,6 +174,62 @@ internal class RexConnection(application: Application, private val scope: Corout
     private val sessionOrder=SavedSessionOrder(preferences,savedEndpoint)
     private val navigation=workspace.navigation
     private var restoreWorkspace=true
+    internal var lastUpdateMs = 0L
+        private set
+    internal var endedSession: String? by mutableStateOf(null)
+        private set
+    internal val rememberedLabel get() = workspace.label
+    internal val reopenPane get() = workspace.focused && workspace.session.isNotBlank()
+    internal fun rememberFocus(focused: Boolean) { workspace.focused = focused }
+    internal var restoringPane by mutableStateOf(false)
+        private set
+    private var creationSerial = 0L
+    private var pendingCreation by mutableStateOf<Long?>(null)
+    internal val openingSession get() = pendingCreation != null
+
+    internal fun dismissUnconfirmedInput(current: AppState) {
+        val epoch = current.uncertainInput ?: return
+        command("dismiss_uncertain", "connectionEpoch" to epoch,
+            "session" to current.selectedSession, "block" to current.selectedBlock)
+    }
+
+    private fun updateRecovery(old: AppState, next: AppState) {
+        if (!next.connected || (pendingCreation == next.creationId &&
+            (next.screen != null || next.error.isNotBlank() || next.selectedBlock.isBlank()))) {
+            pendingCreation = null
+        }
+        if (next.connected && next.selectedSession.isNotBlank()) endedSession = null
+        if (next.connected && next.selectedSession.isBlank() && !next.creating &&
+            (!navigationRequest.pending || next.staleSession == navigationRequest.session)) {
+            val missing = next.staleSession.ifBlank {
+                workspace.session.takeIf { restoringPane && it.isNotBlank() && next.sessions.none { item -> item.id == it } }.orEmpty()
+            }
+            if (missing.isNotBlank() && endedSession == null) {
+                endedSession = old.sessions.firstOrNull { it.id == missing }?.label ?: workspace.label
+                workspace.forgetSession(missing)
+            }
+        }
+        if (next.connected && !next.creating && !navigationRequest.pending &&
+            (next.screen != null || endedSession != null || next.sessions.isEmpty() ||
+                next.error.isNotBlank() || next.awaitingPaneSelection ||
+                (next.selectedSession.isNotBlank() && next.selectedBlock.isBlank() && next.windows.none { it.visiblePanes().isNotEmpty() }))) {
+            restoringPane = false
+        }
+        if (next.restoringStream || !next.connected || openingSession) suspendInput()
+    }
+
+    private fun suspendInput() {
+        if (!boundInteractive) return
+        boundInteractive = false
+        boundView?.get()?.let { view ->
+            view.interactive = false
+            view.controlled = false
+            view.hideKeyboard()
+        }
+        cancelKeyRepeats()
+        keyboardRequest = ""
+        resizeJob?.cancel()
+    }
     private val activation=PaneActivation()
     private var navigationSerial = 0L
     private var keyEpoch by mutableStateOf(0L)
@@ -224,7 +281,15 @@ internal class RexConnection(application: Application, private val scope: Corout
         if(seen.length()>2048) {val keys=seen.keys().asSequence().toList();keys.take(keys.size-2048).forEach {seen.remove(it)}}
         preferences.edit {putString("activity_seen:$savedEndpoint",seen.toString())};command("activity_seen","items" to seen)
     }
-    fun retryNow() {if(foreground && savedEndpoint.isNotBlank()) {cancelKeyRepeats();resizeJob?.cancel();activation.resume();command("retry")}}
+    fun retryNow(scheduled: Boolean = false) {
+        if (!foreground || savedEndpoint.isBlank()) return
+        val current = state.value
+        if (scheduled && current.phase != "error" && current.retryAtMs <= System.currentTimeMillis()) return
+        cancelKeyRepeats()
+        resizeJob?.cancel()
+        activation.resume()
+        command("retry", "scheduled" to scheduled)
+    }
     fun networkChanged(change: NetworkChange) {
         if(foreground && (!change.available || change.reroute || !state.value.connected)) {cancelKeyRepeats();resizeJob?.cancel();command("network","online" to change.available,"force" to change.reroute)}
     }
@@ -282,6 +347,7 @@ internal class RexConnection(application: Application, private val scope: Corout
                                     activation.resume();cancelKeyRepeats();resetModifiers()
                                     navigationRequest=NavigationRequest();restoreWorkspace=true
                                 }
+                                updateRecovery(old, next)
                                 val endedSession=next.staleSession.takeIf {it.isNotBlank() && it!=old.staleSession}
                                 if(endedSession!=null) {
                                     workspace.forgetSession(endedSession)
@@ -382,6 +448,9 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     fun connect(server: String,online: Boolean?=null) {
         restoreWorkspace=true
+        restoringPane = reopenPane
+        endedSession = null
+        lastUpdateMs = 0L
         pendingTabOrder=null;pendingPaneOrder=null
         cancelDisplay();cancelKeyRepeats();resizeJob?.cancel();activation.navigate()
         resetModifiers()
@@ -459,12 +528,14 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     fun rememberCurrentTerminal() {
         val current=state.value
-        if(current.connected && !current.creating && !restoreWorkspace && !navigationRequest.pending && current.selectedBlock.isNotBlank())
+        if(current.connected && !current.creating && !restoreWorkspace && !navigationRequest.pending && current.selectedBlock.isNotBlank()) {
             workspace.remember(current.selectedSession,current.windows,current.selectedBlock)
+            current.sessions.firstOrNull { it.id == current.selectedSession }?.let { workspace.rememberLabel(it.label) }
+        }
     }
     fun openPreferredTerminal() {
         val current=state.value
-        if(!current.connected || current.creating || navigationRequest.pending) return
+        if(!current.connected || current.creating || navigationRequest.pending || endedSession != null || openingSession) return
         if(!restoreWorkspace && current.selectedSession.isNotBlank() && current.selectedBlock.isNotBlank()) return
         val target=workspace.target(current)
         restoreWorkspace=false
@@ -505,9 +576,16 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     fun createSession(label: String): Boolean {
         val name=label.trim()
-        if(!state.value.connected || state.value.creating || navigationRequest.pending || optionalSessionNameError(name)!=null) return false
+        if(openingSession || !state.value.connected || state.value.restoringStream || state.value.creating ||
+            navigationRequest.pending || optionalSessionNameError(name)!=null) return false
         activation.navigate();resizeJob?.cancel();cancelKeyRepeats()
-        return command("new_session", "label" to name, "windowsShell" to windowsShell.key)
+        val id = ++creationSerial
+        if (!command("new_session", "label" to name, "windowsShell" to windowsShell.key, "requestId" to id)) return false
+        pendingCreation = id
+        suspendInput()
+        restoreWorkspace = false
+        resetModifiers()
+        return true
     }
     fun createTab() {
         val current = state.value
@@ -581,7 +659,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     fun wheel(lines: Int,col: Int,row: Int,cw: Int,ch: Int) {
         val current=state.value
-        if(visible && current.connected && !current.creating && !navigationRequest.pending && current.screen!=null)
+        if(visible && foreground && !openingSession && current.connected && !current.restoringStream && !current.creating && !navigationRequest.pending && current.screen!=null)
             command("wheel","session" to current.selectedSession,"block" to current.selectedBlock,
                 "navigationId" to current.navigationId,"connectionEpoch" to current.connectionEpoch,
                 "lines" to lines,"col" to col,"row" to row,"cw" to cw,"ch" to ch,"columns" to lastSize.first,"rows" to lastSize.second)
@@ -601,7 +679,9 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
 
     fun pause() {
+        suspendInput()
         presentation.flush()
+        pendingCreation=null
         pendingTabOrder=null;pendingPaneOrder=null
         cancelDisplay();cancelKeyRepeats()
         navigationRequest = NavigationRequest()
@@ -609,13 +689,13 @@ internal class RexConnection(application: Application, private val scope: Corout
         setState(state.value.copy(controlled = false, phase = if (state.value.connected) "paused" else state.value.phase))
         command("pause")
     }
-    fun resume() {
+    fun resume(online: Boolean? = null) {
         if(foreground) return
         policyInput=null
         activation.resume()
         restoreWorkspace=true
         foreground=true
-        command("resume")
+        command("resume", "online" to (online != false))
     }
     fun toggleControl() { controlState = ModifierKeyState(latched = !controlModifier) }
     fun toggleAlt() { altState = ModifierKeyState(latched = !altModifier) }
@@ -640,7 +720,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun type(text: String) = sendInput(text)
 
     private fun sendInput(text: String, submit: Boolean = false, applyModifiers: Boolean = true) {
-        if (!visible || !foreground || !state.value.connected || !state.value.controlled || state.value.creating || navigationRequest.pending || text.isEmpty()) return
+        if (!visible || !foreground || openingSession || !state.value.connected || !state.value.controlled || state.value.creating || navigationRequest.pending || text.isEmpty()) return
         flushImeComposition()
         val hideKeyboard = submit && !controlModifier && !altModifier && !shiftModifier &&
             preferences.getBoolean(HIDE_KEYBOARD_AFTER_SENDING, false)
@@ -660,7 +740,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     fun scroll(lines: Int) {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"lines" to lines)}
     fun scrollToBottom() {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"bottom" to true)}
-    fun paste(text: String) { if (visible && state.value.controlled && !navigationRequest.pending) {flushImeComposition();command("paste", "text" to text,"session" to state.value.selectedSession,"block" to state.value.selectedBlock,"navigationId" to state.value.navigationId,"connectionEpoch" to state.value.connectionEpoch)} }
+    fun paste(text: String) { if (visible && foreground && !openingSession && state.value.connected && !state.value.creating && state.value.controlled && !navigationRequest.pending) {flushImeComposition();command("paste", "text" to text,"session" to state.value.selectedSession,"block" to state.value.selectedBlock,"navigationId" to state.value.navigationId,"connectionEpoch" to state.value.connectionEpoch)} }
     fun resize(columns: Int, rows: Int) {
         resize(columns, rows, settleMillis = 150)
     }

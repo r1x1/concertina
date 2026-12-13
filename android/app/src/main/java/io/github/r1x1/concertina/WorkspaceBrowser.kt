@@ -29,6 +29,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -298,7 +300,8 @@ internal fun mergeWorkspaceCatalog(
         val saved = model.serverStatuses[group.server.id]
         if (group.server.id == server.id && group.server.endpoint == server.endpoint) {
             val info = state.serverInfo.takeUnless { it == RexServerInfo() } ?: saved?.info ?: state.serverInfo
-            return ServerStatus(state.phase, state.error, info, state.identity.takeIf { state.connected }.orEmpty())
+            return ServerStatus(state.phase, state.error, info, state.identity.takeIf { state.connected }.orEmpty(),
+                state.retryAtMs, state.uncertainInput != null)
         }
         return saved
             ?: ServerStatus(if (sources.any { it.server == group.server }) "connected" else "disconnected")
@@ -313,13 +316,15 @@ internal fun mergeWorkspaceCatalog(
                 connection.copy(phase = "connecting")
             } else connection
             val connected = connection.connected
+            val retry = requested && model.networkAvailable != false &&
+                (displayStatus.phase == "error" || displayStatus.retryAtMs > System.currentTimeMillis())
             val canCreate = if (local) ready && !preview else connected
             val status = serverStatus[group.server.id to group.server.endpoint]
             val working = (local && state.workingBlocks.isNotEmpty()) ||
                 fullGroup.sessions.any { section -> section.tabs.any { tab -> tab.panes.any { it.activity == ActivityState.WORKING } } }
             ServerSectionHeader(
                 server = group.server, connection = displayStatus,
-                waitingForNetwork = model.networkAvailable == false && displayStatus.phase in listOf("connecting", "reconnecting"),
+                waitingForNetwork = requested && model.networkAvailable == false && !connected,
                 expanded = open, sessionCount = fullGroup.sessions.size,
                 activity = if (connected) status?.label.orEmpty().ifBlank { if (working) "Working" else "" } else "",
                 activityState = status?.state ?: ActivityState.WORKING,
@@ -327,9 +332,12 @@ internal fun mergeWorkspaceCatalog(
                 activityPulsing = status?.takeIf { it.label.isNotBlank() }?.let { it.busy && it.progress == null } ?: working,
                 onToggle = onToggle,
                 onNewSession = if (canCreate) ({ onNewSession(group.server) }) else null,
-                onConnect = if (displayStatus.phase in listOf("disconnected", "error")) {
-                    { model.connectServer(group.server.id, select = false) }
-                } else null,
+                onConnect = when {
+                    retry -> ({ model.retryServer(group.server.id) })
+                    !requested && displayStatus.phase in listOf("disconnected", "error") ->
+                        ({ model.connectServer(group.server.id, select = false) })
+                    else -> null
+                },
                 onEdit = onEditServer?.takeIf { visibleToUser && group.server.endpoint.isNotBlank() }?.let { edit ->
                     { edit(group.server.id) }
                 },
@@ -519,7 +527,31 @@ internal fun mergeWorkspaceCatalog(
                         Modifier.padding(start = 4.dp, end = WorkspaceOutlineEndPadding,
                             top = if (groupIndex == 0) 0.dp else 12.dp))
                 }
-                if (!open) continue
+                val locked = (!connected && !preview && model.connectionRequested(group.server.id)) ||
+                    (local && (client.openingSession || state.restoringStream))
+                if (locked && !search) {
+                    val label = when {
+                        local && client.openingSession -> "Shell"
+                        local -> sessionLabel.ifBlank { client.rememberedLabel }
+                        else -> ""
+                    }
+                    if (label.isNotBlank()) item(key = "$serverKey:locked") { LockedSession(label) }
+                    if (connectionFor(group).phase == "error" && model.networkAvailable != false) {
+                        item(key = "$serverKey:failure") {
+                            Column(Modifier.padding(horizontal = 20.dp)) {
+                                Text(connectionFor(group).error, style = SettingsType.detail)
+                                LocalNetworkPermissionAction(onGranted = { model.retryServer(group.server.id) })
+                            }
+                        }
+                    }
+                }
+                if (local && client.endedSession != null && !search && !locked) {
+                    item(key = "$serverKey:ended") {
+                        Text("${client.endedSession.orEmpty().ifBlank { "Session" }} has ended.",
+                            Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = SettingsType.detail)
+                    }
+                }
+                if (!open || locked) continue
                 val sessionAppearance = if (connected || (local && preview)) Modifier else DisconnectedSessionAppearance
                 for (section in group.sessions) {
                     val target = section.target
@@ -710,6 +742,17 @@ private val WorkspaceOutlineEndPadding = 8.dp
     }
 }
 
+@Composable private fun LockedSession(label: String) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) { disabled() }
+        .padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(painterResource(R.drawable.lucide_terminal), null, Modifier.size(18.dp), tint)
+        Text(label, Modifier.weight(1f), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.lucide_lock_keyhole), "Input paused", Modifier.size(16.dp), tint)
+    }
+}
+
 @Composable private fun ServerSectionHeader(
     server: ServerProfile,
     connection: ServerStatus,
@@ -796,7 +839,9 @@ private val WorkspaceOutlineEndPadding = 8.dp
                 val count = if (sessionCount == 1) "1 session" else "$sessionCount sessions"
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (connection.phase != "preview") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        CalmStatusDot(if (connection.connected) workspaceConnectedColor() else colors.onSurfaceVariant, pulsing = false, size = 6.dp)
+                        if (!waitingForNetwork && connection.phase in listOf("connecting", "reconnecting") && connection.retryAtMs == 0L) {
+                            OperationSpinner(color = colors.primary, size = 12.dp, indeterminateSemantics = true)
+                        } else CalmStatusDot(if (connection.connected) workspaceConnectedColor() else colors.onSurfaceVariant, pulsing = false, size = 6.dp)
                         Text(connectionLabel,
                             style = detail, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -821,9 +866,14 @@ private val WorkspaceOutlineEndPadding = 8.dp
             }
         }
         if (onConnect != null) {
+            val label = when {
+                connection.phase == "disconnected" -> "Connect"
+                connection.uncertainInput -> "Reconnect"
+                else -> "Retry now"
+            }
             TextButton(onClick = onConnect, modifier = Modifier.padding(end = 6.dp).heightIn(min = 48.dp)
-                .semantics { contentDescription = "Connect to ${server.label}" }) {
-                Text("Connect", style = LocalTextStyle.current.forWorkspaceSidebar())
+                .semantics { contentDescription = if (label == "Connect") "Connect to ${server.label}" else "$label · ${server.label}" }) {
+                Text(label, style = LocalTextStyle.current.forWorkspaceSidebar())
             }
         } else if (onNewSession != null && sessionCount == 0) {
             TextButton(onClick = onNewSession, modifier = Modifier.padding(end = 6.dp)

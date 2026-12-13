@@ -187,6 +187,8 @@ data class ServerStatus(
     val error: String = "",
     val info: RexServerInfo = RexServerInfo(),
     val identity: String = "",
+    val retryAtMs: Long = 0,
+    val uncertainInput: Boolean = false,
 ) {
     val version: String get() = info.version
     val connected: Boolean get()=phase=="connected"

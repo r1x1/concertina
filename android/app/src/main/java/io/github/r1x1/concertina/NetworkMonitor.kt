@@ -21,6 +21,7 @@ internal class NetworkRouteTracker {
 internal class NetworkMonitor(context: Context,private val onChange: (NetworkChange)->Unit) {
     private val manager=context.getSystemService(ConnectivityManager::class.java)
     private val tracker=NetworkRouteTracker()
+    fun availableNow(): Boolean? = try { manager.activeNetwork != null } catch (_: SecurityException) { null }
     @Volatile private var running=false
     @Volatile private var current: Network?=null
     private fun report(network: Network?,caps: NetworkCapabilities?) {
