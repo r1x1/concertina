@@ -39,7 +39,7 @@ class RemoteFilesContentTest {
         val row = ui.onNodeWithText("folder-33")
         val top = row.getUnclippedBoundsInRoot().top
         ui.runOnIdle { browser.filter("folder-5") }
-        ui.onNodeWithText("folder-5").assertIsDisplayed()
+        ui.onNodeWithText("folder-50").assertIsDisplayed()
         ui.onNodeWithContentDescription("Clear search").performClick()
         assertEquals(top, row.getUnclippedBoundsInRoot().top)
         row.performClick()

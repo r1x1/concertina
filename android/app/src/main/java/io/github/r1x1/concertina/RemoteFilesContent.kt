@@ -75,7 +75,7 @@ import androidx.compose.ui.unit.dp
             exit = fadeOut(tween(DismissMillis))) {
             FolderPlaceholder()
         }
-        if (!pending && listing != null) Box(Modifier.fillMaxSize().then(arrival)) {
+        if (!pending) Box(Modifier.fillMaxSize().then(arrival)) {
             when {
                 listing.failure != null -> FolderMessage(ChromeIcon.INFO, listing.failure, "Try again", browser::refresh)
                 entries.isEmpty() -> EmptyFolder(browser, listing)
