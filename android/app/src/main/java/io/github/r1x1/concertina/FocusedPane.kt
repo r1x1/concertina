@@ -3,13 +3,11 @@ package io.github.r1x1.concertina
 import android.net.Uri
 import android.view.View
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
@@ -92,6 +91,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     pickerSelection: SwipePickerSelection? = null,
     swipeIndicatorTop: Dp = 0.dp,
     onSaveFile: (String)->Unit = {},
+    motion: PaneSwipe? = null,
 ) {
     val layout by client.displayLayout.collectAsState()
     val palette = LocalTerminalPalette.current
@@ -106,7 +106,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     var openPicture by remember(client,session,block) {mutableStateOf<TerminalImage?>(null)}
     openPicture?.let {picture->TerminalPictureViewer(picture) {openPicture=null}}
     val scope = rememberCoroutineScope()
-    val swipe = remember(client, acceptInput, state.connectionEpoch) { PaneSwipe(scope) }
+    val swipe = motion ?: remember(client, acceptInput, state.connectionEpoch) { PaneSwipe(scope) }
     var pendingArrival by remember(client, acceptInput, state.connectionEpoch) { mutableStateOf<PaneArrival?>(null) }
     var arrived by remember(client, acceptInput, state.connectionEpoch) { mutableStateOf<SwipeNeighbor?>(null) }
     var pickerSerial by remember(client, acceptInput, state.connectionEpoch) { mutableStateOf(pickerSelection?.serial) }
@@ -114,7 +114,8 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     var width by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     TrackTerminalImeResize(mounted, controlled && acceptInput, client::cancelResizeForIme)
-    val tabThreshold = with(density) { 76.dp.toPx() }
+    val tabThreshold = with(density) { 56.dp.toPx() }
+    val edgeLimit = with(density) { 28.dp.toPx() }
     val sessionThreshold = with(density) { 108.dp.toPx() }
     val currentTab = remember(tabs, block) {
         tabs.firstOrNull { tab -> tab.panes.any { it.id == block } }
@@ -126,7 +127,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
             ?: adjacentSession(step)?.takeIf { it.crossesSession && it.session?.id?.let { id -> id != session } == true }
     }
     fun threshold(target: SwipeNeighbor) = if (target.crossesSession) sessionThreshold else tabThreshold
-    val canSwipe = acceptInput && width > 0 && (resolveNeighbor(1) != null || resolveNeighbor(-1) != null)
+    val canSwipe = acceptInput && width > 0 && currentTab != null
     fun cached(targetSession: String, id: String, scopedOnly: Boolean = false): TerminalScreen? =
         swipePreviewFrame(client.paneFrames, targetSession, id, state.selectedSession, scopedOnly)
             ?: swipeThumbnail(targetSession, id)
@@ -135,7 +136,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     val showingNeighbor = session == destinationSession && block == swipe.neighbor
     val showingOrigin = session == swipe.originSession && block == swipe.origin
     val swiping = swipeTarget != null && (showingNeighbor || showingOrigin)
-    val crossTab = swiping && swipe.crossesBoundary
+    val sessionChange = swiping && swipeTarget?.crossesSession == true
     val pendingPane = pendingArrival?.takeIf { it.session == session && it.target.pane.id == block }?.target
     LaunchedEffect(pickerSelection?.serial) {
         if (pickerSelection != null && pickerSelection.serial != pickerSerial) {
@@ -158,48 +159,28 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     }
     LaunchedEffect(arrived) {
         val shown = arrived ?: return@LaunchedEffect
-        delay(when { shown.crossesSession -> 750L; shown.crossesTab -> 650L; else -> 550L })
+        delay(when { shown.crossesSession -> 750L; shown.crossesTab -> 400L; else -> 550L })
         arrived = null
     }
-    val progress = if (crossTab && width > 0) (abs(swipe.offset) / width.toFloat()).coerceIn(0f, 1f) else 0f
-    val lift = if (crossTab) tabPullbackLift(swipe.offset, width.toFloat()) else 0f
-    val cardScale = 1f - (if (swipeTarget?.crossesSession == true) .14f else .10f) * lift
-    val cardRadius = ((if (swipeTarget?.crossesSession == true) 22f else 18f) * lift).dp
-    val outgoingAlpha = if (crossTab) 1f - 0.24f * progress else 1f
-    val incomingBorderColor by animateColorAsState(
-        targetValue = if (swipe.armed) colors.primary else colors.outline.copy(alpha = 0.65f),
-        animationSpec = tween(FeedbackMillis),
-        label = "TabCardBorder",
-    )
-
-    fun translation(isNeighbor: Boolean): Float {
-        val adjacent = if (swipe.offset < 0) width else -width
-        return if (isNeighbor) swipe.offset + adjacent else swipe.offset
-    }
-
-    fun cardModifier(isNeighbor: Boolean): Modifier {
-        val tx = if (swiping) translation(isNeighbor) else 0f
-        if (!crossTab) {
-            return Modifier.fillMaxSize().graphicsLayer { translationX = tx }
+    // Read drag position inside the layer so moving a page never remeasures the terminal.
+    fun cardModifier(isNeighbor: Boolean): Modifier = Modifier.fillMaxSize().graphicsLayer {
+        val progress = swipe.progress
+        val gap = if (sessionChange) 0f else 8.dp.toPx()
+        val signedTravel = swipe.direction * (size.width + gap)
+        translationX = when {
+            swiping -> signedTravel * ((if (isNeighbor) 1f else 0f) - progress)
+            swipe.target == null -> swipe.offset
+            else -> 0f
         }
-        val radius = cardRadius
-        val shape = RoundedCornerShape(radius)
-        val borderColor = if (isNeighbor) incomingBorderColor else colors.outline.copy(alpha = 0.55f)
-        val borderWidth = if (isNeighbor && swipe.armed) 1.5.dp else 1.dp
-        return Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                translationX = tx
-                scaleX = cardScale
-                scaleY = cardScale
-                alpha = if (isNeighbor) 1f else outgoingAlpha
-                this.shape = shape
-                clip = true
-            }
-            .border(borderWidth, borderColor.copy(alpha = borderColor.alpha * lift.coerceIn(0f, 1f)), shape)
+        val lift = if (sessionChange) sessionLift(progress) else 0f
+        scaleX = 1f - .12f * lift
+        scaleY = scaleX
+        alpha = if (isNeighbor) 1f else 1f - .28f * lift
+        shape = if (sessionChange) RoundedCornerShape((24f * lift).dp) else androidx.compose.ui.graphics.RectangleShape
+        clip = true
     }
 
-    fun commitNeighbor(target: SwipeNeighbor, step: Int, startDistance: Float, frame: TerminalScreen?) {
+    fun commitNeighbor(target: SwipeNeighbor, step: Int, startDistance: Float, frame: TerminalScreen?, velocity: Float = 0f) {
         val committed = when {
             onOpenSwipe != null -> onOpenSwipe(target)
             target.crossesSession -> false
@@ -211,13 +192,17 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
             return
         }
         if (width > 0) {
-            swipe.drag(block, currentTab, target, startDistance, width, threshold(target), session, swipeSession?.label.orEmpty())
-            swipe.settle(end = -step * width.toFloat(), frame = frame)
+            swipe.drag(block, currentTab, target, startDistance, width, threshold(target), session)
+            swipe.settle(end = -step * width.toFloat(), frame = frame, velocity = velocity)
         }
         pendingArrival = PaneArrival(target, target.session?.id ?: session, client.navigationRequest.id)
     }
 
-    val backdrop = if (crossTab) colors.surfaceContainerLowest else Color(palette.background)
+    val backdrop = when {
+        sessionChange -> Color(palette.background).copy(alpha = .75f).compositeOver(Color.Black)
+        swiping -> colors.surfaceContainerHigh
+        else -> Color(palette.background)
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -235,21 +220,9 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                 val snapshot = swipe.departingFrame.takeIf { showingNeighbor } ?: cached(otherSession, other, scopedOnly)
                 if (snapshot != null) {
                     FocusedPanePreview(snapshot, fontSize, otherPane?.program?.supportsHiddenCursorInput == true)
-                } else if (crossTab) {
+                } else {
                     val otherTab = if (showingNeighbor) swipe.originTab else swipeTarget?.tab
                     CrossTabCardPlaceholder(otherPane?.program ?: ProgramIdentity.Terminal, otherTab?.label.orEmpty())
-                } else {
-                    PaneIdentityPreview(state, other)
-                }
-                if (crossTab) {
-                    TabCardChromeOverlay(
-                        isIncoming = otherIsNeighbor,
-                        direction = swipe.direction,
-                        armed = swipe.armed,
-                        lift = lift,
-                        outgoingLabel = if (scopedOnly) swipe.originSessionLabel else swipe.originTab?.label.orEmpty(),
-                        sessionChange = scopedOnly,
-                    )
                 }
             }
         }
@@ -315,16 +288,15 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                                             width = width,
                                             threshold = threshold(candidate),
                                             sourceSession = session,
-                                            sourceSessionLabel = swipeSession?.label.orEmpty(),
                                         )
                                         if (thresholdCrossed) {
                                             if (!candidate.crossesSession) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                             else if (swipe.armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                                         }
-                                    } else if (swipe.neighbor.isNotEmpty()) {
-                                        swipe.cancel()
+                                    } else {
+                                        swipe.pullEdge(distance, width, edgeLimit)
                                     }
-                                } else if (swipe.neighbor.isNotEmpty()) {
+                                } else if (!swipe.committing && swipe.offset != 0f) {
                                     swipe.settle(0f)
                                 }
                             }
@@ -337,8 +309,8 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                                     swipe.settle(0f)
                                 } else {
                                     val step = paneSwipeStep(distance, velocity, threshold(candidate), deliberate = candidate.crossesSession)
-                                    if (step == 0) swipe.settle(0f)
-                                    else commitNeighbor(candidate, step, distance, view.screen)
+                                    if (step == 0) swipe.settle(0f, velocity = velocity)
+                                    else commitNeighbor(candidate, step, distance, view.screen, velocity)
                                 }
                             }
                             if (!client.bindTerminalView(block, view, acceptInput)) view.screen = frame
@@ -365,18 +337,8 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                         PanePreviewPlaceholder(ProgramIdentity.Loading, minimized = false)
                     }
                 }
-                if (crossTab) {
-                    TabCardChromeOverlay(
-                        isIncoming = showingNeighbor,
-                        direction = swipe.direction,
-                        armed = swipe.armed,
-                        lift = lift,
-                        outgoingLabel = if (swipeTarget?.crossesSession == true) swipe.originSessionLabel else swipe.originTab?.label.orEmpty(),
-                        sessionChange = swipeTarget?.crossesSession == true,
-                    )
-                }
                 AnimatedVisibility(
-                    visible = layout.below && !crossTab,
+                    visible = layout.below && !swiping,
                     modifier = Modifier.align(Alignment.BottomEnd),
                     enter = fadeIn(tween(FeedbackMillis)),
                     exit = fadeOut(tween(DismissMillis)),
@@ -405,10 +367,9 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         }
         val dragging = swiping && !swipe.committing
         val reveal = if (swipeTarget != null && dragging) {
-            val start = if (swipeTarget.crossesBoundary) 0f else with(density) { 12.dp.toPx() }
             // The session card resists more strongly, but its cue should be readable before arming.
             val revealDistance = threshold(swipeTarget) * if (swipeTarget.crossesSession) .40f else .65f
-            ((abs(swipe.offset) - start) / revealDistance.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            (abs(swipe.offset) / revealDistance.coerceAtLeast(1f)).coerceIn(0f, 1f)
         } else 1f
         key(swipe) {
             PaneSwitchOverlay(
@@ -423,59 +384,6 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                 armed = !dragging || swipe.armed,
                 reveal = reveal,
                 topInset = swipeIndicatorTop,
-            )
-        }
-    }
-}
-
-@Composable private fun BoxScope.TabCardChromeOverlay(
-    isIncoming: Boolean,
-    direction: Int,
-    armed: Boolean,
-    lift: Float,
-    outgoingLabel: String,
-    sessionChange: Boolean,
-) {
-    val colors = MaterialTheme.colorScheme
-    if (isIncoming && direction != 0) {
-        // Vertical accent strip along the approaching edge of the incoming tab card.
-        val edgeAlign = if (direction > 0) Alignment.CenterStart else Alignment.CenterEnd
-        val edgeColor by animateColorAsState(
-            targetValue = if (armed) colors.primary else colors.outline,
-            animationSpec = tween(FeedbackMillis),
-            label = "IncomingTabEdge",
-        )
-        Box(
-            Modifier
-                .align(edgeAlign)
-                .fillMaxHeight()
-                .width(3.dp)
-                .graphicsLayer { alpha = (lift * 1.4f).coerceIn(0f, 1f) }
-                .background(edgeColor),
-        )
-    } else if (!isIncoming && outgoingLabel.isNotBlank()) {
-        // Quiet outgoing tab chip tucked near the departing card's top-start corner.
-        val chipAlpha = (lift * 1.3f).coerceIn(0f, 0.85f)
-        val chipShape = RoundedCornerShape(9.dp)
-        Row(
-            Modifier
-                .align(Alignment.TopStart)
-                .padding(12.dp)
-                .graphicsLayer { alpha = chipAlpha }
-                .clip(chipShape)
-                .background(colors.surfaceContainerHigh.copy(alpha = 0.88f))
-                .border(0.8.dp, colors.outline.copy(alpha = 0.45f), chipShape)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            ChromeSymbol(if (sessionChange) ChromeIcon.SERVER else ChromeIcon.TAB, Modifier.size(13.dp), colors.onSurfaceVariant)
-            Text(
-                outgoingLabel,
-                style = SettingsType.detail.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -53,6 +53,9 @@ private data class SwitchFrame(val target: SwipeNeighbor, val phase: PaneSwitchP
         .graphicsLayerWithOutsets(12.dp) {
             this.alpha = alpha
             translationY = -8.dp.toPx() * (1f - alpha)
+            if (shown.target.crossesSession && shown.phase == PaneSwitchPhase.DRAGGING) {
+                translationX = shown.direction * 48.dp.toPx() * (1f - alpha)
+            }
         }) {
         PaneSwitchPill(shown.target, shown.phase, shown.direction, lastDirection, shown.armed)
     }

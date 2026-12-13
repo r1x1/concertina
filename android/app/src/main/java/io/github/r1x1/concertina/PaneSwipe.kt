@@ -1,6 +1,6 @@
 package io.github.r1x1.concertina
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
@@ -10,9 +10,12 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sign
+import kotlin.math.sqrt
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal const val TabNavigationMillis = 260
+internal const val TabNavigationMillis = 210
+internal const val SessionNavigationMillis = 320
 
 internal data class SwipePane(
     val id: String,
@@ -133,24 +136,36 @@ internal fun releasedSwipeNeighbor(
     else -> resolved
 }
 
-/** Gentle pre-threshold resistance gives tab boundaries a tangible physical edge. */
-internal fun tabSwipeVisualOffset(rawDistance: Float, width: Float, threshold: Float, resistance: Float = .78f): Float {
-    if (width <= 0f || rawDistance == 0f) return 0f
-    val mag = abs(rawDistance)
-    val t = threshold.coerceAtLeast(1f)
-    val eased = if (mag <= t) {
-        mag * resistance
-    } else {
-        t * resistance + (mag - t)
-    }
-    return (eased * sign(rawDistance)).coerceIn(-width, width)
+/** Tabs track the finger. A session edge resists until the deliberate pull threshold. */
+internal fun swipeOffset(distance: Float, width: Float, threshold: Float, session: Boolean): Float {
+    if (width <= 0f) return 0f
+    val resistance = if (session) minOf(abs(distance), threshold) * .5f else 0f
+    return (distance - sign(distance) * resistance).coerceIn(-width, width)
 }
 
-/** Bell curve (0 at rest, 1 at midpoint, 0 on full landing) for seamless card Z-pullback. */
-internal fun tabPullbackLift(offset: Float, width: Float): Float {
-    if (width <= 0f) return 0f
-    val progress = (abs(offset) / width).coerceIn(0f, 1f)
-    return sin(PI * progress).toFloat().coerceIn(0f, 1f)
+internal fun edgePull(distance: Float, limit: Float): Float =
+    if (limit <= 0f) 0f else limit * distance / (abs(distance) + 4f * limit)
+
+// Pull back early enough to see the session boundary before releasing.
+internal fun sessionLift(progress: Float): Float =
+    sin(PI * sqrt(progress.coerceIn(0f, 1f))).toFloat().coerceIn(0f, 1f)
+
+internal data class SwipeLanding(val millis: Int, val slope: Float)
+
+internal fun swipeLanding(remaining: Float, width: Float, velocity: Float, session: Boolean, returning: Boolean): SwipeLanding {
+    if (width <= 0f || abs(remaining) < 1f) return SwipeLanding(0, 0f)
+    val base = when {
+        returning -> NavigationMillis
+        session -> SessionNavigationMillis
+        else -> TabNavigationMillis
+    }
+    val fraction = (abs(remaining) / width).coerceAtMost(1f)
+    val travel = base * (.35f + .65f * sqrt(fraction))
+    val speed = (velocity * sign(remaining)).coerceAtLeast(0f)
+    val millis = if (speed > 0f) minOf(travel, 2000f * abs(remaining) / speed) else travel
+    val duration = millis.roundToInt().coerceAtLeast(if (session && !returning) 150 else 80)
+    // The first Bézier tangent preserves release velocity without overshooting the page.
+    return SwipeLanding(duration, (speed * duration / (1000f * abs(remaining))).coerceIn(0f, 3f))
 }
 
 internal class PaneSwipe(private val scope: CoroutineScope) {
@@ -160,15 +175,14 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
         private set
     var originSession by mutableStateOf("")
         private set
-    var originSessionLabel by mutableStateOf("")
+    var width by mutableIntStateOf(0)
         private set
+    val progress get() = if (width > 0) (abs(offset) / width).coerceIn(0f, 1f) else 0f
     var originTab by mutableStateOf<SwipeTab?>(null)
         private set
     var neighbor by mutableStateOf("")
         private set
     var target by mutableStateOf<SwipeNeighbor?>(null)
-        private set
-    var crossesBoundary by mutableStateOf(false)
         private set
     var armed by mutableStateOf(false)
         private set
@@ -189,28 +203,27 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
         width: Int,
         threshold: Float,
         sourceSession: String = "",
-        sourceSessionLabel: String = "",
     ): Boolean {
         settling?.cancel()
         origin = block
         originSession = sourceSession
-        originSessionLabel = sourceSessionLabel
+        this.width = width
         originTab = sourceTab
         neighbor = adjacent.pane.id
         target = adjacent
-        crossesBoundary = adjacent.crossesBoundary
         committing = false
         direction = if (distance < 0f) 1 else if (distance > 0f) -1 else 0
         departingFrame = null
-        val prevArmed = armed
-        val nextArmed = adjacent.crossesBoundary && abs(distance) >= threshold
-        armed = nextArmed
-        offset = if (adjacent.crossesBoundary) {
-            tabSwipeVisualOffset(distance, width.toFloat(), threshold, if (adjacent.crossesSession) .50f else .78f)
-        } else {
-            distance.coerceIn(-width.toFloat(), width.toFloat())
-        }
-        return adjacent.crossesBoundary && prevArmed != nextArmed
+        val wasArmed = armed
+        armed = abs(distance) >= threshold
+        offset = swipeOffset(distance, width.toFloat(), threshold, adjacent.crossesSession)
+        return armed && !wasArmed
+    }
+
+    fun pullEdge(distance: Float, width: Int, limit: Float) {
+        cancel()
+        this.width = width
+        offset = edgePull(distance, limit)
     }
 
     fun cancel() {
@@ -222,27 +235,26 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
     private fun clearTarget() {
         origin = ""
         originSession = ""
-        originSessionLabel = ""
         neighbor = ""
         originTab = null
         target = null
-        crossesBoundary = false
         armed = false
         committing = false
         direction = 0
         departingFrame = null
     }
 
-    fun settle(end: Float, frame: TerminalScreen? = null, durationMillis: Int = if (crossesBoundary) TabNavigationMillis else NavigationMillis) {
+    fun settle(end: Float, frame: TerminalScreen? = null, velocity: Float = 0f) {
         settling?.cancel()
         departingFrame = frame
         committing = end != 0f
-        if (end == 0f) armed = false
+        if (!committing) armed = false
+        val landing = swipeLanding(end - offset, width.toFloat(), velocity, target?.crossesSession == true, !committing)
         settling = scope.launch {
             animate(
                 initialValue = offset,
                 targetValue = end,
-                animationSpec = tween(durationMillis, easing = FastOutSlowInEasing),
+                animationSpec = tween(landing.millis, easing = CubicBezierEasing(.23f, .23f * landing.slope, .32f, 1f)),
             ) { value, _ -> offset = value }
             offset = 0f
             clearTarget()

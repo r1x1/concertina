@@ -103,8 +103,13 @@ private val SwitchPillWidth = 176.dp
         PaneSwitchPhase.PENDING -> "Switching to"
         PaneSwitchPhase.ARRIVED -> "Switched to"
     }
+    val pillWidth = when (level) {
+        SwitchLevel.PANE -> SwitchPillWidth
+        SwitchLevel.TAB -> if (density.fontScale > 1.3f) 244.dp else SwitchPillWidth
+        SwitchLevel.SESSION -> if (density.fontScale > 1.3f) 272.dp else 224.dp
+    }
     Surface(
-        modifier = Modifier.width(SwitchPillWidth).semantics(mergeDescendants = true) {
+        modifier = Modifier.width(pillWidth).semantics(mergeDescendants = true) {
             contentDescription = "$description ${changed.level.label.lowercase(Locale.ROOT)} ${changed.name}"
             stateDescription = (listOf(changed) + coordinates.filter { it.level != changed.level }).joinToString(", ") { it.description }
             if (phase == PaneSwitchPhase.ARRIVED) liveRegion = LiveRegionMode.Polite
@@ -112,13 +117,16 @@ private val SwitchPillWidth = 176.dp
         shape = RoundedCornerShape(14.dp), color = colors.surfaceContainerHigh,
         border = BorderStroke(1.dp, border), shadowElevation = 6.dp,
     ) {
+        if (level != SwitchLevel.PANE) {
+            NavigationPillContent(target, changed, accent, morphDirection, rtl)
+            return@Surface
+        }
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Absolute.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(accent.copy(alpha = .16f)),
                     contentAlignment = Alignment.Center) {
-                    if (level != SwitchLevel.SESSION) ProgramIcon(target.pane.program, Modifier.size(14.dp))
-                    else ChromeSymbol(level.icon, Modifier.size(14.dp), accent)
+                    ProgramIcon(target.pane.program, Modifier.size(14.dp))
                 }
                 SwitchValue(changed.name, morphDirection, Modifier.weight(1f)) { title ->
                     Text(title, style = SettingsType.paneTitle.copy(fontSize = 14.sp, lineHeight = 19.sp),
@@ -150,6 +158,40 @@ private val SwitchPillWidth = 176.dp
     }
 }
 
+@Composable private fun NavigationPillContent(
+    target: SwipeNeighbor,
+    changed: SwitchCoordinate,
+    accent: Color,
+    direction: Int,
+    rtl: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val session = changed.level == SwitchLevel.SESSION
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (session) ChromeSymbol(ChromeIcon.SERVER, Modifier.size(18.dp), accent)
+            else ProgramIcon(target.pane.program, Modifier.size(17.dp))
+            SwitchValue(changed.name, direction, Modifier.weight(1f, fill = false)) { name ->
+                Text(name, style = SettingsType.paneTitle.copy(fontSize = if (session) 16.sp else 14.sp, lineHeight = 20.sp),
+                    color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (session) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ProgramIcon(target.pane.program, Modifier.size(14.dp))
+                Text(target.tab.label, style = SettingsType.detail.copy(fontSize = 13.sp),
+                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val slots = minOf(changed.total, 7)
+            SwitchTrack(changed, accent, if (changed.total > 25) 64.dp else (slots * 10 + 2).dp, compactDots = true)
+            if (changed.total > 7) SwitchCount(changed.text, true, rtl)
+        }
+    }
+}
+
 @Composable private fun SwitchValue(value: String, direction: Int, modifier: Modifier = Modifier,
     content: @Composable (String) -> Unit) {
     val step = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -direction else direction
@@ -167,21 +209,22 @@ private val SwitchPillWidth = 176.dp
         color = if (active) colors.onSurface else colors.onSurfaceVariant, maxLines = 1, softWrap = false)
 }
 
-@Composable private fun SwitchTrack(tier: SwitchCoordinate, color: Color, width: Dp) {
+@Composable private fun SwitchTrack(tier: SwitchCoordinate, color: Color, width: Dp, compactDots: Boolean = false) {
     val track = paneSwitchTrack(tier.index, tier.total)
     val inactive = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .36f)
     Crossfade(track, Modifier.size(width, 4.dp), tween(FeedbackMillis), label = "Switch track") { shown ->
-        DrawSwitchTrack(shown, color, inactive)
+        DrawSwitchTrack(shown, color, inactive, compactDots)
     }
 }
 
-@Composable private fun DrawSwitchTrack(track: PaneSwitchTrack, color: Color, inactive: Color) {
+@Composable private fun DrawSwitchTrack(track: PaneSwitchTrack, color: Color, inactive: Color, compactDots: Boolean) {
     Canvas(Modifier.fillMaxSize()) {
         fun bead(x: Float, width: Float, height: Float, tint: Color) {
             val left = if (layoutDirection == LayoutDirection.Rtl) size.width - x - width else x
             drawRoundRect(tint, Offset(left, (size.height - height) / 2), Size(width, height), CornerRadius(height / 2))
         }
-        val ratio = size.width / 56.dp.toPx()
+        val naturalWidth = if (!compactDots) 56f else if (track.slots == 1) 10f else track.slots * 7f + 5f
+        val ratio = size.width / naturalWidth.dp.toPx()
         val fraction = track.fraction
         if (fraction != null) {
             val thumb = 10.dp.toPx().coerceAtMost(size.width)

@@ -18,8 +18,8 @@ class PaneSwipeTest {
         assertEquals(0, paneSwipeStep(-107f, -8_000f, 108f, deliberate = true))
         assertEquals(1, paneSwipeStep(-108f, 0f, 108f, deliberate = true))
         assertEquals(-1, paneSwipeStep(108f, 0f, 108f, deliberate = true))
-        assertEquals(-54f, tabSwipeVisualOffset(-108f, 390f, 108f, .50f), .01f)
-        assertEquals(-59.28f, tabSwipeVisualOffset(-76f, 390f, 76f), .01f)
+        assertEquals(-54f, swipeOffset(-108f, 390f, 108f, true), .01f)
+        assertEquals(-56f, swipeOffset(-56f, 390f, 56f, false), .01f)
     }
 
     @Test fun destinationPreviewNeverReusesAnEqualBlockIdFromAnotherSession() {
@@ -99,16 +99,25 @@ class PaneSwipeTest {
         assertTrue(across.crossesTab)
     }
 
-    @Test fun pullbackLiftAndVisualOffsetAreSmoothAndBounded() {
-        assertEquals(0f, tabPullbackLift(0f, 400f), 0.001f)
-        assertEquals(1f, tabPullbackLift(-200f, 400f), 0.001f)
-        assertEquals(1f, tabPullbackLift(200f, 400f), 0.001f)
-        assertEquals(0f, tabPullbackLift(-400f, 400f), 0.001f)
-        assertEquals(0f, tabPullbackLift(400f, 400f), 0.001f)
+    @Test fun onlySessionMotionPullsBackAndItReturnsToFullSize() {
+        assertEquals(0f, sessionLift(0f), .001f)
+        assertEquals(1f, sessionLift(.25f), .001f)
+        assertEquals(0f, sessionLift(1f), .001f)
+        assertEquals(0f, swipeOffset(-50f, 0f, 56f, false), .001f)
+        assertEquals(-400f, swipeOffset(-600f, 400f, 56f, false), .001f)
+        assertEquals(400f, swipeOffset(600f, 400f, 108f, true), .001f)
+        assertTrue(edgePull(10000f, 28f) in 0f..28f)
+        assertEquals(-edgePull(50f, 28f), edgePull(-50f, 28f), .001f)
+    }
 
-        val damped = tabSwipeVisualOffset(-50f, 400f, 76f)
-        assertTrue("Pre-threshold drag should feel slightly weighted", damped > -50f && damped < -30f)
-        assertEquals(-400f, tabSwipeVisualOffset(-600f, 400f, 76f), 0.001f)
-        assertEquals(400f, tabSwipeVisualOffset(600f, 400f, 76f), 0.001f)
+    @Test fun landingShortensForMomentumAndRemainingTravel() {
+        fun duration(px: Float, speed: Float = 0f, session: Boolean = false) =
+            swipeLanding(px, 400f, speed, session, false).millis
+        assertEquals(210, duration(400f))
+        assertEquals(320, duration(400f, session = true))
+        assertTrue(duration(60f) < duration(360f))
+        assertTrue(duration(-360f, -7000f) < duration(-360f))
+        assertEquals(duration(300f), duration(300f, -7000f))
+        assertEquals(0, duration(0f))
     }
 }

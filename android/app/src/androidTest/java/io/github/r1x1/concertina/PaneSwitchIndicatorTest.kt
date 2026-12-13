@@ -49,8 +49,9 @@ class PaneSwitchIndicatorTest {
         indicator.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
             "Session 128 of 240, Release monitoring, Tab 4 of 18, Services, Pane 9 of 24, Pane 9"))
         val bounds = indicator.getUnclippedBoundsInRoot()
-        assertEquals(176f, (bounds.right - bounds.left).value, .5f)
-        listOf("128/240", "4/18", "9/24").forEach { ui.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed() }
+        assertEquals(272f, (bounds.right - bounds.left).value, .5f)
+        listOf("128/240", "Services").forEach { ui.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed() }
+        listOf("4/18", "9/24").forEach { ui.onNodeWithText(it, useUnmergedTree = true).assertDoesNotExist() }
     }
 
     @Test fun directionChangesAndLongNamesKeepTheHeaderAndHierarchyInPlace() {

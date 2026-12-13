@@ -80,3 +80,21 @@ fun ExpandedPaneOverview() {
         }
     }
 }
+
+@PreviewTest
+@Preview(name = "switches", widthDp = 320)
+@Preview(name = "switches-large", widthDp = 320, fontScale = 1.6f)
+@Composable
+fun TerminalSwitchIndicators() {
+    val pane = SwipePane("logs", "Logs", ProgramIdentity.resolve(listOf("zsh")))
+    val tab = SwipeTab("deploy", "Deployment logs", 1, 4, listOf(pane))
+    val session = SwipeSession("ops", "Infrastructure", 1, 3)
+    val target = SwipeNeighbor(pane, tab, 0, crossesTab = true, session = session)
+    PreviewTheme {
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            PaneSwitchPill(target, PaneSwitchPhase.ARRIVED)
+            PaneSwitchPill(target.copy(crossesSession = true), PaneSwitchPhase.DRAGGING, direction = 1)
+        }
+    }
+}

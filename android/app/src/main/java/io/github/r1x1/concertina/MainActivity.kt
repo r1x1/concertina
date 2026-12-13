@@ -448,6 +448,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             )
                             return@pane
                         }
+                        val motionScope = rememberCoroutineScope()
+                        val motion = remember(client, terminalInteractive, state.connectionEpoch) { PaneSwipe(motionScope) }
                         val swipeTabs = remember(windows, state.programs, state.titles) {
                             buildSwipeTabs(windows, state)
                         }
@@ -497,6 +499,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             program = destination?.pane?.program ?: program,
                             sessionId = session,
                             direction = destination?.sessionStep ?: 0,
+                            motion = motion,
                             status = paneStatus,
                             phase = phase,
                             networkAvailable = model.networkAvailable,
@@ -581,6 +584,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                     }
                                 },
                                 onNotice = { model.notificationNotice = it },
+                                motion = motion,
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
                                 onOpenPane = ::focusPaneTarget,
                                 swipeSession = currentSwipeSession,

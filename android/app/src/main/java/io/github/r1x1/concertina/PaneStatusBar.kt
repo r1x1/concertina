@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -211,6 +212,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     onOverview: (() -> Unit)? = null,
     sessionId: String = "",
     direction: Int = 0,
+    motion: PaneSwipe? = null,
     menu: @Composable (Rect) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -225,7 +227,19 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     }
     val selectedIndex = remember(siblings, selectedId) { siblings.indexOfFirst { it.id == selectedId } }
     val showSwitcher = siblings.size > 1 && selectedIndex >= 0
-    val arrival = paneIdentityMotion(sessionId to selectedId, direction)
+    val target = motion?.target
+    val arrival = if (motion != null && target != null) {
+        val incoming = selectedId == target.pane.id && (target.session == null || target.session.id == sessionId)
+        Modifier.graphicsLayer {
+            val fraction = if (incoming) 1f - motion.progress else motion.progress
+            translationX = motion.direction * (if (incoming) 1 else -1) * fraction * 32.dp.toPx()
+            alpha = 1f - fraction * if (incoming) .9f else .55f
+            if (target.crossesSession) {
+                scaleX = 1f - .08f * sessionLift(motion.progress)
+                scaleY = scaleX
+            }
+        }
+    } else paneIdentityMotion(sessionId to selectedId, direction)
     val identity = if (onOverview == null) arrival else Modifier
         .clip(RoundedCornerShape(10.dp))
         .background(if (overviewExpanded) colors.primary.copy(alpha = .10f) else Color.Transparent)
