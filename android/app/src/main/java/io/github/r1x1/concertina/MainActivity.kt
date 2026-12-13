@@ -85,7 +85,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {super.onNewIntent(intent);consumeAlert(intent)}
     override fun onWindowFocusChanged(hasFocus: Boolean) {super.onWindowFocusChanged(hasFocus);model.windowFocusChanged(hasFocus)}
     override fun onStart(){super.onStart();BackgroundAlerts.foreground.value=true;model.resume()}
-    override fun onStop(){if(!isChangingConfigurations) BackgroundAlerts.foreground.value=false;model.pause();super.onStop()}
+    override fun onStop() {
+        model.activityStopped(isChangingConfigurations)
+        super.onStop()
+    }
 }
 
 @Composable internal fun ConcertinaTheme(dark: Boolean,theme: AppTheme,content: @Composable ()->Unit) {

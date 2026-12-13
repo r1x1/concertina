@@ -41,7 +41,7 @@ class WorkspaceConnectionTest {
                 .putStringSet("connected_servers", setOf(host.id))
                 .commit()
             try {
-                ActivityScenario.launch(MainActivity::class.java).use {
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     val progress = hasText("Connecting…") or hasText("Reconnecting · input paused")
                     ui.waitUntil(10_000) { ui.onAllNodes(progress).fetchSemanticsNodes().isNotEmpty() }
                     ui.onNode(progress).assertIsDisplayed()
@@ -51,6 +51,10 @@ class WorkspaceConnectionTest {
                     ui.onNodeWithText("Connect over Tailscale").assertDoesNotExist()
                     ui.onNodeWithText("Rex server URL").assertDoesNotExist()
                     assertNotNull("Saved connection should start automatically", server.takeRequest(5, TimeUnit.SECONDS))
+                    scenario.recreate()
+                    ui.waitForIdle()
+                    org.junit.Assert.assertNull("Recreation must keep the in-flight handshake",
+                        server.takeRequest(1_200, TimeUnit.MILLISECONDS))
                 }
                 preferences.edit().remove("connected_servers").commit()
                 ActivityScenario.launch(MainActivity::class.java).use {

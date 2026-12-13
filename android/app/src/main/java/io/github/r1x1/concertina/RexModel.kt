@@ -330,7 +330,15 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal val activeConnectionRequested: Boolean get() = connectionRequested(activeServerId)
     val connectedCount: Int get()=serverStatuses.values.count {it.connected}
 
-    init {viewModelScope.launch {NetworkSettings.observeConnectionChanges {changed->connections.filterKeys {it in desired}.values.filter {changed(it.savedEndpoint)}.forEach {it.retryNow()}}};preferences.registerOnSharedPreferenceChangeListener(alertsListener);desired.toList().forEach {id->connectServer(id,select=false)}}
+    init {
+        viewModelScope.launch {
+            NetworkSettings.observeConnectionChanges { changed ->
+                connections.filterKeys { it in desired }.values.filter { changed(it.savedEndpoint) }.forEach { it.retryNow() }
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(alertsListener)
+        desired.sortedBy { it != activeServerId }.forEach { id -> connectServer(id, select=false) }
+    }
 
     private fun connection(profile: ServerProfile): RexConnection = connections.getOrPut(profile.id) {
         RexConnection(getApplication(),viewModelScope,profile.endpoint,preferences).also {client->
@@ -525,7 +533,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             client.visible=true;activeServerId=id;activeClient=client
         }
         desired=desired+id;persist()
-        if(client.state.value.phase in listOf("disconnected","error","preview")) client.connect(profile.endpoint)
+        if(client.state.value.phase in listOf("disconnected","error","preview")) client.connect(profile.endpoint,networkAvailable)
         else if(foreground && client.state.value.phase=="paused") client.resume()
     }
     /** The legacy URL form also adds a new host without disconnecting existing ones. */
@@ -626,7 +634,39 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     fun updateTerminalTheme(value: TerminalPalette) {palette=value;connections.values.forEach {it.updateTerminalTheme(value)}}
     fun changeAppearance(value: Appearance) {appearance=value;preferences.edit {putString("appearance",value.name)}}
+    private var replacementTimeout: Job? = null
+
+    internal fun activityStopped(replacing: Boolean) {
+        replacementTimeout?.cancel()
+        if (!replacing) {
+            BackgroundAlerts.foreground.value = false
+            pause()
+            return
+        }
+        connections.values.forEach { it.detachInput() }
+        // A recreation can be interrupted before the replacement reaches onStart.
+        replacementTimeout = viewModelScope.launch {
+            delay(1_000)
+            BackgroundAlerts.foreground.value = false
+            pause()
+        }
+    }
+
     fun pause() {foreground=false;updateActivity();networkJob?.cancel();networkMonitor.stop();connections.values.forEach {it.pause()}}
-    fun resume() {foreground=true;networkMonitor.start();connections.values.forEach {it.syncAttentionSeen();it.resume()};tryOpenAlert();updateActivity();BackgroundAlerts.reconcile(getApplication())}
-    override fun onCleared() {if(publishesAlerts) BackgroundAlerts.workspaceFeeds.value=emptyMap();images.close();preferences.unregisterOnSharedPreferenceChangeListener(alertsListener);networkJob?.cancel();networkMonitor.stop();observers.values.forEach {it.cancel()};connections.values.forEach {it.close()}}
+    fun resume() {
+        replacementTimeout?.cancel()
+        replacementTimeout = null
+        foreground = true
+        networkMonitor.start()
+        connections.values.sortedBy { it !== activeClient }.forEach {
+            it.syncAttentionSeen()
+            it.resume()
+        }
+        tryOpenAlert()
+        updateActivity()
+        BackgroundAlerts.reconcile(getApplication())
+    }
+    override fun onCleared() {
+        if(replacementTimeout != null) BackgroundAlerts.foreground.value=false
+        if(publishesAlerts) BackgroundAlerts.workspaceFeeds.value=emptyMap();images.close();preferences.unregisterOnSharedPreferenceChangeListener(alertsListener);networkJob?.cancel();networkMonitor.stop();observers.values.forEach {it.cancel()};connections.values.forEach {it.close()}}
 }

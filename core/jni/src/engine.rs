@@ -698,7 +698,7 @@ impl Actor {
             let connected = self.control.is_some();
             let deadline = [
                 park_data_at,
-                self.retry.filter(|_|self.network_online && self.connect_task.is_none()),
+                self.retry.filter(|_|self.can_connect()),
                 activity_due.then_some(self.activity_refresh),
                 programs_due.then_some(self.program_refresh),
                 (programs_due && !self.program_pending.is_empty()).then_some(self.program_debounce),
@@ -734,6 +734,10 @@ impl Actor {
                     // Render a scroll on the next loop pass instead of the next 16 ms slot: the view is
                     // sliding locally and runs out of overscan rows while it waits for this frame.
                     if value["type"]=="scroll" {self.execute_command(value).await;if self.dirty {render_at=tokio::time::Instant::now();}continue;}
+                    if value["type"]=="detach_input" {
+                        self.commands.discard_input();
+                        continue;
+                    }
                     if value["type"]=="network" {
                         self.execute_command(value).await;
                     } else if matches!(value["type"].as_str(),Some("monitor"|"connect"|"disconnect"|"pause"|"retry")) {
@@ -913,7 +917,7 @@ impl Actor {
                         }
                     }
 
-                    if self.network_online && self.connect_task.is_none() && self.retry.is_some_and(|at|at<=now) && !self.paused {
+                    if self.can_connect() && self.retry.is_some_and(|at|at<=now) {
                         self.retry=None;
                         if let Some(endpoint)=self.endpoint.clone() {
                             let token=self.control_token.clone();
@@ -1124,6 +1128,11 @@ impl Actor {
         self.start_pane_catalog_if_needed();
     }
 
+    fn can_connect(&self) -> bool {
+        !self.paused && self.network_online && self.endpoint.is_some()
+            && self.control.is_none() && self.connect_task.is_none()
+    }
+
     async fn connected(&mut self,mut control: Control) -> Result<()> {
         let endpoint=self.endpoint.clone().context("server missing")?;
         let welcome = control.welcome();
@@ -1145,6 +1154,7 @@ impl Actor {
             self.server_version_reply = Some(Box::pin(reply.receive()));
         }
         self.control = Some(control);
+        self.retry = None;
         self.phase = "connected".into();self.connection_epoch=self.connection_epoch.wrapping_add(1);
         self.awaiting_pane_selection = false;
         self.program_refresh=tokio::time::Instant::now();
@@ -1687,6 +1697,7 @@ impl Actor {
                 let endpoint = Endpoint::new(&server, Duration::from_secs(10))?;
                 self.disconnect().await;
                 self.endpoint = Some(endpoint);
+                self.network_online = value["online"].as_bool().unwrap_or(self.network_online);
                 self.server = server;
                 self.selected_session.clear();
                 self.selected_block.clear();
@@ -1727,6 +1738,10 @@ impl Actor {
                     // Let active reads finish. Their old caches will fall out of scope.
                     self.program_reader = ReaderCache::default();
                     self.activity_reader = ReaderCache::default();
+                    return Ok(());
+                }
+                if network && self.network_online && value["force"] != true && self.connect_task.is_some() {
+                    // Validation of the same route is not a reason to restart a handshake.
                     return Ok(());
                 }
                 self.lose_connections();self.backoff=1;self.phase="reconnecting".into();
@@ -2317,6 +2332,8 @@ impl Actor {
                 self.publish();
             }
             "resume" => {
+                // onStart can race the initial handshake. Only a real pause needs a resume.
+                if !self.paused { return Ok(()); }
                 self.paused = false;
                 if self.endpoint.is_some() && self.control.is_none() {
                     self.retry = self.network_online.then(tokio::time::Instant::now);

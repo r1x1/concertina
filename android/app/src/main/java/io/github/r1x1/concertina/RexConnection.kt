@@ -380,7 +380,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         altState = ModifierKeyState()
         shiftState = ModifierKeyState()
     }
-    fun connect(server: String) {
+    fun connect(server: String,online: Boolean?=null) {
         restoreWorkspace=true
         pendingTabOrder=null;pendingPaneOrder=null
         cancelDisplay();cancelKeyRepeats();resizeJob?.cancel();activation.navigate()
@@ -391,7 +391,9 @@ internal class RexConnection(application: Application, private val scope: Corout
         paneFrames=emptyMap()
         lastSessionId=preferences.getString("last_session:$value","").orEmpty()
         preferences.edit { putString("endpoint", value) }
-        command("connect", "server" to value)
+        if(command("connect", "server" to value, "online" to (online != false))) {
+            setState(AppState(phase="connecting",endpoint=value))
+        }
     }
     fun disconnect() { pendingTabOrder=null;pendingPaneOrder=null;cancelDisplay();cancelKeyRepeats();resetModifiers(); navigationRequest = NavigationRequest(); command("disconnect") }
     fun preview() = command("preview")
@@ -585,6 +587,19 @@ internal class RexConnection(application: Application, private val scope: Corout
                 "lines" to lines,"col" to col,"row" to row,"cw" to cw,"ch" to ch,"columns" to lastSize.first,"rows" to lastSize.second)
     }
     fun releaseControl() { activation.release();resizeJob?.cancel();cancelKeyRepeats();resetModifiers();keyboardRequest=""; if(state.value.selectedBlock.isNotBlank()) command("release") }
+    internal fun detachInput() {
+        boundView?.get()?.let { view ->
+            view.interactive = false
+            view.controlled = false
+            unbindTerminalView(view)
+        }
+        cancelKeyRepeats()
+        resetModifiers()
+        keyboardRequest = ""
+        resizeJob?.cancel()
+        command("detach_input")
+    }
+
     fun pause() {
         presentation.flush()
         pendingTabOrder=null;pendingPaneOrder=null
@@ -594,7 +609,14 @@ internal class RexConnection(application: Application, private val scope: Corout
         setState(state.value.copy(controlled = false, phase = if (state.value.connected) "paused" else state.value.phase))
         command("pause")
     }
-    fun resume() { policyInput=null;if(!foreground) {activation.resume();restoreWorkspace=true};foreground = true; command("resume") }
+    fun resume() {
+        if(foreground) return
+        policyInput=null
+        activation.resume()
+        restoreWorkspace=true
+        foreground=true
+        command("resume")
+    }
     fun toggleControl() { controlState = ModifierKeyState(latched = !controlModifier) }
     fun toggleAlt() { altState = ModifierKeyState(latched = !altModifier) }
     fun toggleShift() { shiftState = ModifierKeyState(latched = !shiftModifier) }

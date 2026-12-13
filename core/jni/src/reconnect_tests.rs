@@ -27,7 +27,10 @@ async fn reconnect(
     let attach = attach.map(|(code, status)| (code.to_owned(), status));
     let peer = tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
-        #[allow(clippy::result_large_err, reason = "Tungstenite specifies the handshake callback error type")]
+        #[allow(
+            clippy::result_large_err,
+            reason = "Tungstenite specifies the handshake callback error type"
+        )]
         let mut ws = accept_hdr_async(socket, |request: &Request, mut response: Response| {
             response.headers_mut().insert(
                 "Sec-WebSocket-Protocol",
@@ -173,4 +176,47 @@ fn closing_the_viewed_session_preserves_control_even_when_its_view_disappears_fi
         assert_eq!(published["sessions"][0]["session_id"], LIVE);
         assert_eq!(published["staleSession"], DEAD);
     }
+}
+
+#[tokio::test]
+async fn startup_resume_and_validation_do_not_replace_a_pending_handshake() {
+    let shared = Arc::new(Mutex::new(Shared {
+        revision: 0,
+        json: String::new(),
+        pending_previews: BTreeMap::new(),
+        frame: None,
+        key: String::new(),
+        wire: crate::updates::WireBase::default(),
+        activity: Arc::default(),
+    }));
+    let mut actor = Actor::new(shared, Arc::new(crate::updates::Updates::default()));
+    actor
+        .command(json!({"type":"connect","server":"http://127.0.0.1:1234"}))
+        .await
+        .unwrap();
+    actor.retry = None;
+    actor.connect_task = Some(Box::pin(pending()));
+    for event in [
+        json!({"type":"resume"}),
+        json!({"type":"network","online":true}),
+    ] {
+        actor.command(event).await.unwrap();
+        assert_eq!(actor.phase, "connecting");
+        assert!(actor.connect_task.is_some());
+        assert!(actor.retry.is_none());
+        assert!(!actor.can_connect());
+    }
+    actor
+        .command(json!({"type":"network","online":true,"force":true}))
+        .await
+        .unwrap();
+    assert!(actor.connect_task.is_none());
+    assert!(actor.retry.is_some());
+    actor.command(json!({"type":"pause"})).await.unwrap();
+    assert!(!actor.can_connect());
+    actor.command(json!({"type":"resume"})).await.unwrap();
+    assert!(actor.can_connect());
+    let due = actor.retry.unwrap();
+    actor.command(json!({"type":"resume"})).await.unwrap();
+    assert_eq!(actor.retry, Some(due));
 }
