@@ -52,31 +52,55 @@ async fn reported(
     reported_path(reply["pwd"].as_str()?, windows)
 }
 
-pub(super) fn needs_reported_directory(process:&Value)->bool {
-    ["foreground","child"].into_iter().any(|source|process[source]["name"].as_str()
-        .is_some_and(|name|name.eq_ignore_ascii_case("wsl.exe")))
+pub(super) fn is_wsl(owner: &Value) -> bool {
+    owner["name"]
+        .as_str()
+        .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
 }
 
-pub(super) fn display(process: &Value, pwd: Option<&str>) -> String {
-    let reported_cwd;
-    let cwd = if needs_reported_directory(process) {
-        // The launcher exposes a Windows cwd even when the WSL shell is elsewhere.
-        reported_cwd = pwd.and_then(|p|reported_path(p,true));
-        reported_cwd
+pub(super) fn needs_reported_directory(process: &Value) -> bool {
+    is_wsl(&process["foreground"]) || is_wsl(&process["child"])
+}
+
+// Rex sees the Windows launcher's home. Only infer a Linux home when the
+// foreground shell's user@host:~/path agrees with the decoded directory.
+pub(super) fn abbreviate_wsl_home(cwd: &str, title: &str) -> Option<String> {
+    let (login, path) = title.split_once(':')?;
+    let (user, host) = login.split_once('@')?;
+    let relative = path.trim_start().strip_prefix('~')?.trim_end_matches('/');
+    if user.is_empty() || host.is_empty() || user.contains('/') {
+        return None;
+    }
+    if !relative.is_empty() && !relative.starts_with('/') {
+        return None;
+    }
+    let cwd = cwd.trim_end_matches('/');
+    let home = cwd.strip_suffix(relative)?;
+    (home.strip_prefix("/home/") == Some(user) || (user == "root" && home == "/root"))
+        .then(|| format_display_path(cwd, home))
+}
+
+pub(super) fn display(process: &Value, pwd: Option<&str>, title: &str) -> String {
+    let home = process["home"].as_str().unwrap_or_default();
+    if needs_reported_directory(process) {
+        let reported_cwd = pwd.and_then(|p| reported_path(p, true));
+        let cwd = reported_cwd
             .as_deref()
             .or_else(|| process_path(process, false))
+            .unwrap_or_default();
+        if !home.starts_with('/')
+            && let Some(path) = abbreviate_wsl_home(cwd, title)
+        {
+            return path;
+        }
+        return format_display_path(cwd, home);
+    }
+    let source = if process["foreground"].is_object() {
+        &process["foreground"]
     } else {
-        let source = if process["foreground"].is_object() {
-            &process["foreground"]
-        } else {
-            &process["child"]
-        };
-        source["cwd"].as_str()
+        &process["child"]
     };
-    format_display_path(
-        cwd.unwrap_or_default(),
-        process["home"].as_str().unwrap_or_default(),
-    )
+    format_display_path(source["cwd"].as_str().unwrap_or_default(), home)
 }
 
 fn format_display_path(cwd: &str, home: &str) -> String {
@@ -136,6 +160,29 @@ mod tests {
             format_display_path("/home/alice/code", "/home/al"),
             "/home/alice/code"
         );
+    }
+
+    #[test]
+    fn wsl_display_checks_the_shell_title_against_the_decoded_path() {
+        let mut process = json!({"home":r"C:\Users\Admin","child":{"name":"WSL.EXE"}});
+        for (pwd, title, expected) in [
+            ("/home/al", "al@pc:~", "~"),
+            ("/home/al/", "al@pc:~", "~"),
+            ("file://pc/home/al/a%20b", "al@pc:~/a b", "~/a b"),
+            ("/root/src", "root@pc: ~/src", "~/src"),
+            ("/home/alice/src", "al@pc:~/src", "/home/alice/src"),
+            ("/home/al/src", "al@pc:~/old", "/home/al/src"),
+            ("/home/al/src", "editor", "/home/al/src"),
+            ("/mnt/c/src", "al@pc:~/src", "/mnt/c/src"),
+        ] {
+            assert_eq!(
+                display(&process, Some(pwd), title),
+                expected,
+                "{pwd} {title}"
+            );
+        }
+        process["home"] = json!("/home/other");
+        assert_eq!(display(&process, Some("/home/al"), "al@pc:~"), "/home/al");
     }
 
     #[test]

@@ -1517,7 +1517,9 @@ impl Actor {
         }
         // A slow polling response must never replace a newer streamed title frame.
         for (id,event) in &self.title_events {
-            if same_process(&self.title_owners[id],&event["owner"]) {self.titles[id]=json!(display_title(event));}
+            if same_process(&self.title_owners[id],&event["owner"]) {
+                apply_streamed_title(&mut self.titles, &mut self.directories, id, event);
+            }
         }
     }
     fn program_event(&mut self, id: &str, name: &str, payload: &Value) {
@@ -1525,6 +1527,10 @@ impl Actor {
             w["blocks"].as_array().into_iter().flatten().any(|b|b["id"]==id)) {return;}
         match name {
             "progress_report" => {if crate::progress::update(&mut self.progress_reports,&self.selected_session,id,payload) {self.activity_dirty=true;}},
+            // Changing directory inside WSL leaves the Windows launcher unchanged.
+            "pwd_changed" if crate::shell_directory::is_wsl(&payload["owner"]) => {
+                self.program_pending.insert(id.to_owned());
+            }
             "process_changed" => {
                 let owner=json!({"pid":payload["foreground"]["pid"],"name":payload["foreground"]["name"]});
                 if !same_process(&self.title_owners[id],&owner) && self.progress_reports.remove(&crate::activity::pane_key(&self.selected_session,id)).is_some() {self.activity_dirty=true;}
@@ -1538,7 +1544,9 @@ impl Actor {
                 if self.progress_reports.contains_key(&crate::activity::pane_key(&self.selected_session,id)) {self.activity_dirty=true;}
                 if self.title_owners[id]["pid"].is_number() && !same_process(&self.title_owners[id],&payload["owner"]) {return;}
                 self.title_events.insert(id.into(),payload.clone());
-                if same_process(&self.title_owners[id],&payload["owner"]) {self.titles[id]=json!(display_title(payload));}
+                if same_process(&self.title_owners[id],&payload["owner"]) {
+                    apply_streamed_title(&mut self.titles, &mut self.directories, id, payload);
+                }
                 if crate::activity::apply_title(&mut self.activity,&self.selected_session,id,payload) {self.activity_dirty=true;}
             }
             "child_exited" => {if self.progress_reports.remove(&crate::activity::pane_key(&self.selected_session,id)).is_some() {self.activity_dirty=true;}self.program_pending.insert(id.to_owned());},
@@ -2926,7 +2934,17 @@ fn clear_ownership_error(error: &mut String) {
     if matches!(error.as_str(),"Take control before typing"|"Take control before typing or resizing") {error.clear();}
 }
 fn same_process(a: &Value,b: &Value) -> bool {a["pid"].is_number() && a["name"].is_string() && a["pid"]==b["pid"] && a["name"]==b["name"]}
-fn display_title(event: &Value) -> String {event["title"].as_str().unwrap_or("").chars().filter(|c|!c.is_control()).take(256).collect()}
+fn apply_streamed_title(titles: &mut Value, directories: &mut Value, id: &str, event: &Value) {
+    let title: String = event["title"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(256).collect();
+    // A shell can restore its title after a command without changing directory.
+    if crate::shell_directory::is_wsl(&event["owner"])
+        && let Some(cwd) = directories[id].as_str()
+        && let Some(path) = crate::shell_directory::abbreviate_wsl_home(cwd, &title)
+    {
+        directories[id] = json!(path);
+    }
+    titles[id] = json!(title);
+}
 fn program_working(process: &Value, status: &Value) -> bool {
     let foreground=&process["foreground"];
     foreground["pid"].is_number() && foreground["name"].is_string() &&
@@ -2980,9 +2998,10 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: R
             if let Ok(process)=process {
                 details["programs"][&id]=program_candidates(&process,&status,&title);
                 details["owners"][&id]=json!({"pid":process["foreground"]["pid"],"name":process["foreground"]["name"]});
-                details["titles"][&id]=json!(program_title(&process,&status,&title));
+                let title=program_title(&process,&status,&title);
                 let pwd=crate::shell_directory::needs_reported_directory(&process).then(||paths.next().unwrap().ok()).flatten();
-                details["directories"][&id]=json!(crate::shell_directory::display(&process,pwd.as_ref().and_then(|p|p["pwd"].as_str())));
+                details["directories"][&id]=json!(crate::shell_directory::display(&process,pwd.as_ref().and_then(|p|p["pwd"].as_str()),&title));
+                details["titles"][&id]=json!(title);
                 if program_working(&process,&status) { details["working"].as_array_mut().unwrap().push(json!(id)); }
             }
         }
@@ -3143,10 +3162,11 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
                         match process {
                             Ok(process)=>{
                                 let pwd=crate::shell_directory::needs_reported_directory(&process).then(||paths.next().unwrap().ok()).flatten();
-                                let directory=crate::shell_directory::display(&process,pwd.as_ref().and_then(|p|p["pwd"].as_str()));
+                                let title=program_title(&process,&Value::Null,&title);
+                                let directory=crate::shell_directory::display(&process,pwd.as_ref().and_then(|p|p["pwd"].as_str()),&title);
                                 item["programs"]=program_candidates(&process,&Value::Null,&Value::Null);
                                 item["directory"]=json!(directory);
-                                item["title"]=json!(program_title(&process,&Value::Null,&title));
+                                item["title"]=json!(title);
                             }
                             Err(error) if missing_terminal(&error)=>(),
                             Err(_)=>partial=true,
@@ -3523,6 +3543,29 @@ mod tests {
         assert_eq!(program_title(&process,&json!({}),&terminal),"Terminal task");
         assert_eq!(program_title(&process,&json!({}),&json!({"owner":{"pid":12,"name":"fish"},"title":"Old shell"})),"");
         assert_eq!(program_title(&json!({}),&status,&terminal),"");
+    }
+    #[test]
+    fn wsl_shell_title_can_arrive_after_the_directory() {
+        let session = Session::spawn().unwrap();
+        let mut actor = Actor::new(session.shared.clone(), session.updates.clone());
+        actor.windows = json!([{"blocks":[{"id":"a"}]}]);
+        let owner = json!({"pid":42,"name":"wsl.exe"});
+        let details = json!({"directories":{"a":"/home/al/src"},"titles":{"a":"editor"},"owners":{"a":owner}});
+        actor.apply_program_details(details.clone());
+        actor.program_event("a","title_changed",&json!({"owner":owner,"title":"al@pc:~/src"}));
+        assert_eq!(actor.directories["a"], "~/src");
+        actor.apply_program_details(details);
+        assert_eq!(actor.directories["a"], "~/src");
+    }
+    #[test]
+    fn wsl_directory_changes_refresh_the_pane_without_a_process_change() {
+        let session = Session::spawn().unwrap();
+        let mut actor = Actor::new(session.shared.clone(),session.updates.clone());
+        actor.windows = json!([{"blocks":[{"id":"a"}]}]);
+        actor.program_event("a","pwd_changed",&json!({"owner":{"name":"bash"},"pwd":"/tmp"}));
+        assert!(actor.program_pending.is_empty());
+        actor.program_event("a","pwd_changed",&json!({"owner":{"name":"wsl.exe"},"pwd":"/home/al"}));
+        assert!(actor.program_pending.contains("a"));
     }
     #[test]
     fn streamed_titles_survive_stale_polling_and_reject_previous_processes() {

@@ -208,9 +208,9 @@ impl Peer {
                                 else if method=="com.superlogical.terminal.process" {
                                     let block = request["payload"]["block_id"].as_str().unwrap();
                                     response["payload"] = match block {
-                                        "block:wsl" | "block:wsl-no-pwd" => json!({
+                                        "block:wsl" | "block:wsl-home" | "block:wsl-no-pwd" => json!({
                                             "home": r"C:\Users\Admin",
-                                            "foreground": {"name": "wsl.exe", "cwd": r"C:\Users\Admin"},
+                                            "foreground": {"pid": 42, "name": "wsl.exe", "cwd": r"C:\Users\Admin"},
                                         }),
                                         "block:windows" => json!({
                                             "home": r"C:\Users\Admin",
@@ -223,6 +223,14 @@ impl Peer {
                                 }
                                 else if method=="com.superlogical.terminal.pwd" && request["payload"]["block_id"]=="block:wsl" {
                                     response["payload"] = json!({"pwd": "file://wsl/home/me/a%20b"});
+                                }
+                                else if request["payload"]["block_id"]=="block:wsl-home" {
+                                    let owner = json!({"pid": 42, "name": "wsl.exe"});
+                                    response["payload"] = match method.as_str() {
+                                        "com.superlogical.terminal.pwd" => json!({"owner":owner,"pwd":"file://descent/home/anon/repos/concertina"}),
+                                        "com.superlogical.terminal.title" => json!({"owner":owner,"title":"anon@descent:~/repos/concertina"}),
+                                        _ => json!({}),
+                                    };
                                 }
                                 else if matches!(method.as_str(), "session.create" | "session.new_window" | "session.new_split") {
                                     creations.lock().unwrap().push(request);
@@ -332,6 +340,7 @@ async fn pane_header_displays_the_wsl_directory_reported_by_rex() {
     let peer = Peer::new(Duration::ZERO, false, false).await;
     let expected = [
         ("block:wsl", "/home/me/a b"),
+        ("block:wsl-home", "~/repos/concertina"),
         ("block:wsl-no-pwd", ""),
         ("block:windows", "~"),
         ("block:unix", "/work/block:unix"),
