@@ -309,6 +309,45 @@ class WorkspaceBrowserTest {
         ui.runOnIdle { assertEquals(1, rootBacks) }
     }
 
+    @Test fun sidebarRetainsTheSearchOnlyDuringItsExit() {
+        ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+        ui.onNodeWithText("Try preview").performClick()
+        val terminal = hasText("Terminal") and isSelected()
+        ui.waitUntil(10_000) { ui.onAllNodes(terminal).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(terminal).performClick()
+        val workspace = ui.onNodeWithContentDescription("Workspace browser")
+        workspace.performClick()
+        val search = ui.onNodeWithContentDescription("Search workspace")
+        search.performSemanticsAction(SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString("Term")) }
+        search.assertTextContains("Term")
+        ui.mainClock.autoAdvance = false
+        ui.onNode(terminal).performClick()
+        ui.mainClock.advanceTimeBy(NavigationMillis / 2L)
+        search.assertTextContains("Term")
+        ui.mainClock.autoAdvance = true
+        search.assertDoesNotExist()
+        workspace.performClick()
+        ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
+    }
+
+    @Test fun collapsingATabMovesTheFollowingTabAndCanBeReversed() {
+        val small = state.copy(windows = listOf(windows.first().copy(blocks = windows.first().blocks.take(2)), windows.last()))
+        show(current = { small }, sessions = targets.take(1), catalog = listOf(PaneCatalog.collect(mac, small)))
+        val tab = ui.onNodeWithText("Tab 1")
+        val next = ui.onNodeWithText("Tasks")
+        val start = next.fetchSemanticsNode().positionInRoot.y
+        ui.mainClock.autoAdvance = false
+        tab.performClick()
+        ui.mainClock.advanceTimeBy(FeedbackMillis / 2L)
+        val halfway = next.fetchSemanticsNode().positionInRoot.y
+        assertTrue(halfway < start && halfway > tab.fetchSemanticsNode().positionInRoot.y)
+        ui.onNodeWithText("Pane 1").assertIsNotEnabled()
+        tab.performClick()
+        ui.mainClock.autoAdvance = true
+        ui.onNodeWithText("Pane 1").assertIsEnabled()
+        assertEquals(start, next.fetchSemanticsNode().positionInRoot.y, 1f)
+    }
+
     @Test fun backClearsSidebarSearchBeforeClosingTheDrawer() {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()

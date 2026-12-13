@@ -1,5 +1,11 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -120,6 +126,14 @@ private fun workspacePaneInfo(
     )
 }
 
+@Composable internal fun WorkspacePaneBranch(expanded: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically(tween(FeedbackMillis), expandFrom = Alignment.Top) + fadeIn(tween(FeedbackMillis)),
+        exit = shrinkVertically(tween(FeedbackMillis), shrinkTowards = Alignment.Top) + fadeOut(tween(DismissMillis)),
+    ) { content() }
+}
+
 @Composable internal fun WorkspaceTab(
     tab: BrowserTabGroup,
     window: WindowItem?,
@@ -204,24 +218,26 @@ private fun workspacePaneInfo(
                 anchor = tabMenuPress.anchor,
             )
         }
-        if (!expanded || separatePanes) return@Column
-        if (tab.panes.isEmpty()) {
-            Text("No panes", Modifier.padding(start = 40.dp, top = 4.dp, bottom = 8.dp),
-                style = SettingsType.detail.forWorkspaceSidebar(), color = colors.onSurfaceVariant)
-        } else {
-            Column(Modifier.fillMaxWidth().semantics { contentDescription = "Panes in $title" }) {
-                for (target in tab.panes) key(target.pane.block) {
-                    val info = workspacePaneInfo(target, window, state, selected, badges, activity)
-                    WorkspaceCatalogPane(
-                        target, info, modifier = Modifier.padding(start = 36.dp),
-                        enabled = window == null || ready || preview,
-                        onOpen = { onOpen(target) },
-                        menu = if (window != null && canLongPress) ({ open, dismiss, anchor ->
-                            PaneActions(client, state, window, target, info.title, info.placement, open, dismiss,
-                                { onReorderPanes(target.pane.block) }, { rename = it }, { dock = target.pane.block },
-                                onClose, anchor)
-                        }) else null,
-                    )
+        if (separatePanes || reordering) return@Column
+        WorkspacePaneBranch(expanded) {
+            if (tab.panes.isEmpty()) {
+                Text("No panes", Modifier.padding(start = 40.dp, top = 4.dp, bottom = 8.dp),
+                    style = SettingsType.detail.forWorkspaceSidebar(), color = colors.onSurfaceVariant)
+            } else {
+                Column(Modifier.fillMaxWidth().semantics { contentDescription = "Panes in $title" }) {
+                    for (target in tab.panes) key(target.pane.block) {
+                        val info = workspacePaneInfo(target, window, state, selected, badges, activity)
+                        WorkspaceCatalogPane(
+                            target, info, modifier = Modifier.padding(start = 36.dp),
+                            enabled = expanded && (window == null || ready || preview),
+                            onOpen = { onOpen(target) },
+                            menu = if (expanded && window != null && canLongPress) ({ open, dismiss, anchor ->
+                                PaneActions(client, state, window, target, info.title, info.placement, open, dismiss,
+                                    { onReorderPanes(target.pane.block) }, { rename = it }, { dock = target.pane.block },
+                                    onClose, anchor)
+                            }) else null,
+                        )
+                    }
                 }
             }
         }

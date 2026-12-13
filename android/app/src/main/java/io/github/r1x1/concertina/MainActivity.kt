@@ -622,8 +622,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         })
                     },
                 ) { compact ->
+                    // Keep the filtered rows in the departing drawer even after clearing the next search.
+                    var lastQuery by remember { mutableStateOf(browserQuery) }
+                    if (browsing) SideEffect { lastQuery = browserQuery }
                     browserState.SaveableStateProvider("workspaceBrowser") {
-                        WorkspaceBrowser(model,client,state,windows,session,selected,sessionLabel,ready,browserQuery,onBrowserQuery,
+                        WorkspaceBrowser(model,client,state,windows,session,selected,sessionLabel,ready,
+                            if (browsing) browserQuery else lastQuery, onBrowserQuery,
                             onPane=::openPane,onOpenCatalog={ target ->
                                 model.openCatalogPane(target).also { if (it && sidebarOverPane) onBrowserQuery("") }
                             },onSelectSession=model::selectSessionTarget,

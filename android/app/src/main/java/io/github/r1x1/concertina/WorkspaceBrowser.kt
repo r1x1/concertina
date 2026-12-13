@@ -704,7 +704,15 @@ internal fun mergeWorkspaceCatalog(
             state = list,
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
-            items(outline, key = { it.key }, contentType = { it.contentType }) { it.content(this) }
+            items(outline, key = { it.key }, contentType = { it.contentType }) { row ->
+                // Keep the reorder handle's own translation in charge while dragging.
+                if (activeOrder != null) row.content(this)
+                else Box(Modifier.animateItem(
+                    fadeInSpec = tween(FeedbackMillis),
+                    placementSpec = tween(FeedbackMillis),
+                    fadeOutSpec = tween(DismissMillis),
+                )) { row.content(this@items) }
+            }
         }
     }
 }
