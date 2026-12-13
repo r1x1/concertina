@@ -25,9 +25,10 @@ class FileHandlingTest {
 
     @Test fun readingAndCodeHaveDistinctSizesAndLogsCanWrapIndependently() {
         val defaults=FileHandling()
-        assertEquals(14,defaults.codeSize)
-        assertEquals(17,defaults.documentSize(false))
-        assertEquals(19,defaults.documentSize(true))
+        assertEquals(12,defaults.codeSize)
+        assertEquals(12,defaults.readingSize)
+        assertEquals(12,defaults.documentSize(false))
+        assertEquals(14,defaults.documentSize(true))
         assertEquals(26,defaults.copy(readingSize=26).documentSize(true))
         assertTrue(defaults.wrap(TextMode.PROSE))
         assertTrue(defaults.wrap(TextMode.CODE))

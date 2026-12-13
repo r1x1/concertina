@@ -1,10 +1,21 @@
 package io.github.r1x1.concertina
 
 import android.content.SharedPreferences
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.core.content.edit
 
 internal val LocalFileHandling=compositionLocalOf {FileHandling()}
+internal val LocalChangeFileHandling=compositionLocalOf<(FileHandling)->Unit> {{}}
+
+@Composable internal fun ProvideFileHandling(model: RexModel,content: @Composable ()->Unit) {
+    CompositionLocalProvider(LocalFileHandling provides model.fileHandling,
+        LocalChangeFileHandling provides model::changeFileHandling,content=content)
+}
+
+internal val ViewerTextSizes=12..26
+internal fun documentSizeOffset(slides: Boolean)=if(slides) 2 else 0
 
 internal enum class SourceFormat(val label: String,vararg val modes: TextMode) {
     HTML("HTML",TextMode.HTML),
@@ -34,15 +45,15 @@ internal enum class TableHeader(val label: String) {
     }
 }
 
-/** App-wide starting values. Adjustments made inside a preview stay with that file. */
+/** Viewer defaults. The Aa controls also update the saved text sizes. */
 internal data class FileHandling(
     val javaScript: Boolean=true,
     val sourceFormats: Set<SourceFormat> = emptySet(),
     val wrapText: Boolean=true,
     val wrapLogs: Boolean=false,
     val lineNumbers: Boolean=true,
-    val codeSize: Int=14,
-    val readingSize: Int=17,
+    val codeSize: Int=ViewerTextSizes.first,
+    val readingSize: Int=ViewerTextSizes.first,
     val imageBackground: ImageBackground=ImageBackground.AUTO,
     val animateImages: Boolean=true,
     val autoplay: Boolean=false,
@@ -55,7 +66,7 @@ internal data class FileHandling(
 
     fun openSource(mode: TextMode,line: Int?)=line!=null || sourceFormats.any {mode in it.modes}
     fun wrap(mode: TextMode)=if(mode==TextMode.LOG) wrapLogs else wrapText
-    fun documentSize(slides: Boolean)=if(slides) (readingSize+2).coerceAtMost(26) else readingSize
+    fun documentSize(slides: Boolean)=(readingSize+documentSizeOffset(slides)).coerceAtMost(ViewerTextSizes.last)
 
     fun save(preferences: SharedPreferences) {
         preferences.edit {
@@ -88,8 +99,8 @@ internal data class FileHandling(
                 wrapText=preferences.getBoolean("file_wrap_text",defaults.wrapText),
                 wrapLogs=preferences.getBoolean("file_wrap_logs",defaults.wrapLogs),
                 lineNumbers=preferences.getBoolean("file_line_numbers",defaults.lineNumbers),
-                codeSize=preferences.getInt("file_code_size",defaults.codeSize).coerceIn(12,26),
-                readingSize=preferences.getInt("file_reading_size",defaults.readingSize).coerceIn(13,26),
+                codeSize=preferences.getInt("file_code_size",defaults.codeSize).coerceIn(ViewerTextSizes),
+                readingSize=preferences.getInt("file_reading_size",defaults.readingSize).coerceIn(ViewerTextSizes),
                 imageBackground=ImageBackground.entries.find {it.name==background} ?: defaults.imageBackground,
                 animateImages=preferences.getBoolean("file_animate_images",defaults.animateImages),
                 autoplay=preferences.getBoolean("file_autoplay",defaults.autoplay),

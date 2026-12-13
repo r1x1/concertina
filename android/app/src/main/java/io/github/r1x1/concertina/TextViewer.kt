@@ -79,7 +79,8 @@ internal sealed interface StructuredDocument
 }
 
 @Composable internal fun SourceReader(file: ViewerFile,text: ReadableText,syntax: SourceSyntax,preview: (()->Unit)?=null) {
-    val prose=syntax.mode==TextMode.PROSE && file.target.line==null
+    val plainText=syntax.mode==TextMode.PROSE
+    val prose=plainText && file.target.line==null
     val index=text.index
     val initial=file.target.line?.let(index::rowForLine)
     val list=rememberLazyListState(initialFirstVisibleItemIndex=((initial ?: 0)-3).coerceAtLeast(0))
@@ -93,7 +94,8 @@ internal sealed interface StructuredDocument
     val options=LocalFileHandling.current
     var wrap by rememberSaveable {mutableStateOf(options.wrap(syntax.mode))}
     var numbers by rememberSaveable {mutableStateOf(!prose && options.lineNumbers)}
-    var fontSize by rememberSaveable {mutableIntStateOf(if(prose) options.readingSize else options.codeSize)}
+    val change=LocalChangeFileHandling.current
+    val fontSize=if(plainText) options.readingSize else options.codeSize
     var searching by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var matches by remember(text) {mutableStateOf(TextMatches.Empty)}
@@ -183,7 +185,9 @@ internal sealed interface StructuredDocument
                 ChromeButton(ChromeIcon.WRAP,if(wrap) "Turn off line wrapping" else "Wrap long lines",
                     modifier=Modifier.background(if(wrap) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                         RoundedCornerShape(12.dp))) {wrap=!wrap}
-                ReadingOptions(fontSize,{fontSize=it},{goTo(1)},{goTo(index.lineCount)}) {
+                ReadingOptions(fontSize,{size->
+                    change(if(plainText) options.copy(readingSize=size) else options.copy(codeSize=size))
+                },{goTo(1)},{goTo(index.lineCount)}) {
                     DropdownMenuItem(text={Text("Line numbers")},trailingIcon={Checkbox(numbers,onCheckedChange=null)},
                         onClick={numbers=!numbers})
                 }
@@ -221,7 +225,7 @@ internal sealed interface StructuredDocument
 }
 
 @Composable internal fun ReadingOptions(
-    size: Int,resize: (Int)->Unit,top: ()->Unit,bottom: ()->Unit,minimum: Int=12,extra: @Composable ()->Unit={},
+    size: Int,resize: (Int)->Unit,top: ()->Unit,bottom: ()->Unit,minimum: Int=ViewerTextSizes.first,extra: @Composable ()->Unit={},
 ) {
     var expanded by remember {mutableStateOf(false)}
     Box {
@@ -231,7 +235,7 @@ internal sealed interface StructuredDocument
             Row(Modifier.padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 ChromeButton(ChromeIcon.MINUS,"Smaller text",size>minimum) {resize(size-1)}
                 Text("Text size · $size",style=SettingsType.paneDetail,modifier=Modifier.widthIn(min=100.dp),textAlign=TextAlign.Center)
-                ChromeButton(ChromeIcon.ADD,"Larger text",size<26) {resize(size+1)}
+                ChromeButton(ChromeIcon.ADD,"Larger text",size<ViewerTextSizes.last) {resize(size+1)}
             }
             extra()
             HorizontalDivider()

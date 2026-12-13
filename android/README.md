@@ -49,7 +49,10 @@ removes the directory entry before display, and closes any remaining file handle
 If you cancel partway through, the app removes the partial file. Tap **File details** to copy the path.
 If the transfer fails, check the path and server shown in the dialog and retry.
 
-Use **Settings → File handling** to choose how files open. Changes in a viewer last for that preview.
+Use **Settings → File handling** to choose how files open. Text and code both
+start at size 12. The **Aa** controls save your reading size separately from your code and log size.
+Word uses the reading size. PowerPoint shows slides two steps larger, up to size 26.
+Other changes in a viewer last for that preview.
 **Open as source** lets you start HTML, Markdown, SVG, JSON, CSV or TSV in the text viewer. Links
 to specific lines always open as source. You can also set text sizes, wrapping, line numbers,
 image backgrounds and animation, playback, PDF thumbnails, table headers and ZIP sorting.

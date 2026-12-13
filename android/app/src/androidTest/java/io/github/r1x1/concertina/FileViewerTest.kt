@@ -536,7 +536,12 @@ class FileViewerTest {
             val size=file.length()
             PreviewArchive.open(file).use {archive->
                 assertTrue(file.delete())
-                ui.setContent {MaterialTheme {FileViewer(target,archive,1f,size,size,{})}}
+                val settings=mutableStateOf(FileHandling())
+                ui.setContent {MaterialTheme {
+                    CompositionLocalProvider(LocalFileHandling provides settings.value,LocalChangeFileHandling provides {settings.value=it}) {
+                        FileViewer(target,archive,1f,size,size) {}
+                    }
+                }}
                 ui.onNodeWithText("Survey").assertIsDisplayed()
                 val options=ui.onNodeWithContentDescription("Reading options")
                 val center=options.fetchSemanticsNode().boundsInRoot.center
@@ -544,7 +549,8 @@ class FileViewerTest {
                 assertEquals(ui.onNodeWithContentDescription("Go to slide").fetchSemanticsNode().boundsInRoot.center.y,center.y,1f)
                 options.performClick()
                 ui.onNodeWithContentDescription("Larger text").performClick()
-                ui.onNodeWithText("Text size · 20").assertIsDisplayed()
+                ui.onNodeWithText("Text size · 15").assertIsDisplayed()
+                ui.runOnIdle {assertEquals(13,settings.value.readingSize)}
                 ui.onNodeWithText("Go to end").performClick()
                 ui.onNodeWithText("2 / 2").assertIsDisplayed()
                 ui.onNodeWithContentDescription("Browse slides").performClick()

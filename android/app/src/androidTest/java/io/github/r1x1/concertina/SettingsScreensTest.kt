@@ -142,6 +142,40 @@ class SettingsScreensTest {
         }
     }
 
+    @Test fun viewerSizesPersistSeparatelyAcrossFilesAndSettingsReloads() {
+        val server=ServerProfile.create("Desktop","http://127.0.0.1")
+        val text=indexedText("First line\nSecond line")
+        var target by mutableStateOf(FileDownloadTarget(server,"session","pane","/tmp/notes.txt"))
+        ui.setContent {MaterialTheme {
+            key(target) {
+                ProvideFileHandling(model) {FileViewer(target,text,1f,22,22) {}}
+            }
+        }}
+        fun checkSize(size: Int) {
+            ui.onNodeWithContentDescription("Reading options").performClick()
+            ui.onNodeWithText("Text size · $size").assertIsDisplayed()
+        }
+        checkSize(12)
+        ui.onNodeWithContentDescription("Smaller text").assertIsNotEnabled()
+        repeat(2) {ui.onNodeWithContentDescription("Larger text").performClick()}
+        ui.onNodeWithText("Text size · 14").assertIsDisplayed()
+        ui.runOnIdle {target=target.copy(path="/tmp/Main.kt")}
+        checkSize(12)
+        ui.onNodeWithContentDescription("Larger text").performClick()
+        ui.runOnIdle {
+            model=RexModel(app,preferences)
+            store.put("settings",model)
+            target=target.copy(path="/tmp/other.txt",line=2)
+        }
+        checkSize(14)
+        repeat(2) {ui.onNodeWithContentDescription("Smaller text").performClick()}
+        ui.runOnIdle {
+            Assert.assertEquals(FileHandling(codeSize=13,readingSize=12),FileHandling.load(app.getSharedPreferences(preferences,0)))
+            target=target.copy(path="/tmp/events.log",line=null)
+        }
+        checkSize(13)
+    }
+
     @Test fun fileDefaultsRoundTripAndResetOnlyAfterConfirmation() {
         val custom=FileHandling(javaScript=false,sourceFormats=setOf(SourceFormat.MARKDOWN,SourceFormat.JSON),
             wrapText=false,wrapLogs=true,lineNumbers=false,codeSize=16,readingSize=20,

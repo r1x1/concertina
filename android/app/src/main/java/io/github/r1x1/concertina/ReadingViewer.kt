@@ -55,8 +55,9 @@ private suspend fun OfficeReading.find(query: String)=buildList {
     var search by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var index by remember {mutableIntStateOf(0)}
-    val options=LocalFileHandling.current
-    var size by remember {mutableIntStateOf(options.documentSize(book.slides))}
+    val settings=LocalFileHandling.current
+    val change=LocalChangeFileHandling.current
+    val size=settings.documentSize(book.slides)
     val filter=query
     val results=key(filter) {
         produceState<List<ReadingResult>?>(null) {
@@ -129,7 +130,7 @@ private suspend fun OfficeReading.find(query: String)=buildList {
                                     for(i in 0 until table.columns) SelectionContainer {
                                         Text(mark(AnnotatedString(values.getOrNull(i).orEmpty()),filter),
                                             Modifier.width(cellWidth).padding(horizontal=9.dp,vertical=8.dp),
-                                            style=SettingsType.body.copy(fontSize=(size-2).sp,lineHeight=(size*1.35f).sp),
+                                            style=SettingsType.body.copy(fontSize=(size-2).coerceAtLeast(ViewerTextSizes.first).sp,lineHeight=(size*1.35f).sp),
                                             fontWeight=if(block.index==0) FontWeight.SemiBold else FontWeight.Normal)
                                     }
                                 }
@@ -141,7 +142,8 @@ private suspend fun OfficeReading.find(query: String)=buildList {
         }
         val paginated=book.slides && book.pages.size>1
         val options: @Composable ()->Unit={
-            ReadingOptions(size,{size=it},minimum=13,
+            val offset=documentSizeOffset(book.slides)
+            ReadingOptions(size,{change(settings.copy(readingSize=it-offset))},minimum=ViewerTextSizes.first+offset,
                 top={if(paginated) pager.requestScrollToPage(0) else firstPage.requestScrollToItem(0)},
                 bottom={if(paginated) pager.requestScrollToPage(book.pages.lastIndex)
                     else firstPage.requestScrollToItem(book.pages.first().lastIndex.coerceAtLeast(0))})

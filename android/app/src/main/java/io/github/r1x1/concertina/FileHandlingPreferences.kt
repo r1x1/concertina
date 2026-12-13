@@ -96,9 +96,9 @@ private enum class FileDialog(val title: String) {
                     }
                 }
                 FileDialog.SIZES -> {
-                    SizeSample("Code and logs",options.codeSize,12,"val total = 42",code=true) {change(options.copy(codeSize=it))}
+                    SizeSample("Code and logs",options.codeSize,"val total = 42",code=true) {change(options.copy(codeSize=it))}
                     HorizontalDivider(Modifier.padding(vertical=16.dp))
-                    SizeSample("Plain text, Word and PowerPoint",options.readingSize,13,"The quick brown fox",code=false) {
+                    SizeSample("Plain text, Word and PowerPoint",options.readingSize,"The quick brown fox",code=false) {
                         change(options.copy(readingSize=it))
                     }
                 }
@@ -148,7 +148,7 @@ private enum class FileDialog(val title: String) {
     }
 }
 
-@Composable private fun SizeSample(title: String,size: Int,minimum: Int,sample: String,code: Boolean,resize: (Int)->Unit) {
+@Composable private fun SizeSample(title: String,size: Int,sample: String,code: Boolean,resize: (Int)->Unit) {
     Text(title,style=SettingsType.section,color=MaterialTheme.colorScheme.primary)
     Surface(Modifier.fillMaxWidth().padding(vertical=8.dp),shape=MaterialTheme.shapes.medium,
         color=MaterialTheme.colorScheme.surface) {
@@ -157,8 +157,8 @@ private enum class FileDialog(val title: String) {
     }
     val type=if(code) "code" else "reading"
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
-        ChromeButton(ChromeIcon.MINUS,"Smaller $type text",size>minimum) {resize(size-1)}
+        ChromeButton(ChromeIcon.MINUS,"Smaller $type text",size>ViewerTextSizes.first) {resize(size-1)}
         Text(size.toString(),style=SettingsType.paneTitle)
-        ChromeButton(ChromeIcon.ADD,"Larger $type text",size<26) {resize(size+1)}
+        ChromeButton(ChromeIcon.ADD,"Larger $type text",size<ViewerTextSizes.last) {resize(size+1)}
     }
 }
