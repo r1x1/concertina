@@ -1,4 +1,4 @@
-"""Exercise Go Task release orchestration with stubbed build and GitHub commands."""
+"""Exercise Go Task release orchestration with stubbed build, Git and GitHub commands."""
 
 import json
 import os
@@ -10,10 +10,11 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SHA = subprocess.check_output(["git", "rev-parse", "--short=10", "HEAD"], cwd=ROOT, text=True).strip()
+SHA = "0123456789"
 APK = f"android/dist/concertina-release-{SHA}.apk"
 DOWNLOAD_URL = f"https://github.com/r1x1/concertina/releases/download/development/concertina-release-{SHA}.apk"
 SIGN = f"sign {APK}"
+PUSH = "git push"
 LOOKUP = (
     'gh api repos/r1x1/concertina/releases?per_page=100 --paginate'
     ' --jq .[] | select(.tag_name == "development") | .id'
@@ -35,6 +36,15 @@ class ReleaseTaskTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             bin_dir = Path(directory)
             log = bin_dir / "calls"
+            git = bin_dir / "git"
+            git.write_text(r'''#!/bin/sh
+case "$*" in
+    'rev-parse --short=10 HEAD') echo "$RELEASE_TEST_SHA" ;;
+    push) echo "git push" >> "$RELEASE_TEST_LOG"
+          test "$RELEASE_TEST_FAIL" != push ;;
+    *) exit 2 ;;
+esac
+''')
             gh = bin_dir / "gh"
             gh.write_text(r'''#!/bin/sh
 test "$GH_PAGER" = cat || { echo "GitHub paging is enabled" >&2; exit 1; }
@@ -73,6 +83,7 @@ else
 fi
 test "$step" != "$RELEASE_TEST_FAIL"
 ''')
+            git.chmod(0o755)
             gh.chmod(0o755)
             mise.chmod(0o755)
             result = subprocess.run(
@@ -83,6 +94,7 @@ test "$step" != "$RELEASE_TEST_FAIL"
                     "GH_PAGER": "less",
                     "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
                     "RELEASE_TEST_LOG": str(log),
+                    "RELEASE_TEST_SHA": SHA,
                     "RELEASE_TEST_FAIL": fail,
                     "RELEASE_TEST_ID": "42" if existing else "",
                     "RELEASE_TEST_ASSETS": json.dumps(asset_pages),
@@ -94,10 +106,10 @@ test "$step" != "$RELEASE_TEST_FAIL"
             )
             return result, log.read_text().splitlines() if log.exists() else []
 
-    def test_release_uploads_revision_apk_after_build_and_signing(self):
+    def test_release_pushes_after_signing_and_before_upload(self):
         result, calls = self.run_task()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, ["build", SIGN, LOOKUP, ASSETS, UPLOAD])
+        self.assertEqual(calls, ["build", SIGN, PUSH, LOOKUP, ASSETS, UPLOAD])
         self.assertTrue(result.stdout.rstrip().endswith(DOWNLOAD_URL), result.stdout)
 
     def test_cleanup_removes_only_superseded_release_apks_across_pages(self):
@@ -108,23 +120,24 @@ test "$step" != "$RELEASE_TEST_FAIL"
         ]
         result, calls = self.run_task(asset_pages=pages)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, ["build", SIGN, LOOKUP, ASSETS, UPLOAD, DELETE + "1", DELETE + "3"])
+        self.assertEqual(calls, ["build", SIGN, PUSH, LOOKUP, ASSETS, UPLOAD, DELETE + "1", DELETE + "3"])
 
     def test_release_creates_development_prerelease_with_apk_if_missing(self):
         result, calls = self.run_task(existing=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, ["build", SIGN, LOOKUP, CREATE])
+        self.assertEqual(calls, ["build", SIGN, PUSH, LOOKUP, CREATE])
         self.assertTrue(result.stdout.rstrip().endswith(DOWNLOAD_URL), result.stdout)
 
     def test_failed_step_stops_release(self):
         for step, expected in (
             ("build", ["build"]),
             ("sign", ["build", SIGN]),
-            ("api", ["build", SIGN, LOOKUP]),
-            ("create", ["build", SIGN, LOOKUP, CREATE]),
-            ("list", ["build", SIGN, LOOKUP, ASSETS]),
-            ("delete", ["build", SIGN, LOOKUP, ASSETS, UPLOAD, DELETE + "1"]),
-            ("upload", ["build", SIGN, LOOKUP, ASSETS, UPLOAD]),
+            ("push", ["build", SIGN, PUSH]),
+            ("api", ["build", SIGN, PUSH, LOOKUP]),
+            ("create", ["build", SIGN, PUSH, LOOKUP, CREATE]),
+            ("list", ["build", SIGN, PUSH, LOOKUP, ASSETS]),
+            ("delete", ["build", SIGN, PUSH, LOOKUP, ASSETS, UPLOAD, DELETE + "1"]),
+            ("upload", ["build", SIGN, PUSH, LOOKUP, ASSETS, UPLOAD]),
         ):
             with self.subTest(step=step):
                 result, calls = self.run_task(
@@ -135,7 +148,7 @@ test "$step" != "$RELEASE_TEST_FAIL"
                 self.assertEqual(calls, expected, result.stderr)
                 self.assertNotIn(DOWNLOAD_URL, result.stdout)
 
-    def test_local_release_skips_github(self):
+    def test_local_release_skips_push_and_github(self):
         result, calls = self.run_task("release:local")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls, ["build", SIGN])

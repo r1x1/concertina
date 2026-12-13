@@ -31,7 +31,9 @@ About displays the source revision and UTC build date. Set `SOURCE_DATE_EPOCH` t
 
 ## Publish the development APK
 
-Install the GitHub CLI (`gh`) and authenticate with write access to `r1x1/concertina`. Run `task release` to build, sign, verify and upload `concertina-release-<sha>.apk`. The task creates the `development` prerelease if it is missing. GitHub creates the tag from the default branch if the tag is also missing. After uploading the new APK, the task removes older Concertina release APKs from the prerelease, including the legacy `concertina-release.apk`. Rebuilding the same commit replaces its asset.
+Install the GitHub CLI (`gh`) and authenticate with write access to `r1x1/concertina`. Commit your changes before running `task release`. The task builds, signs and verifies `concertina-release-<sha>.apk`, then runs `git push` using your Git configuration. If the push fails, the task stops before uploading the APK.
+
+The task creates the `development` prerelease if it is missing. GitHub creates the tag from the default branch if the tag is also missing. After uploading the new APK, the task removes older Concertina release APKs from the prerelease, including the legacy `concertina-release.apk`. Rebuilding the same commit replaces its asset.
 
 ## Rust probe without Android or Ghostty
 

@@ -44,7 +44,7 @@ tasks:
     desc: Build the unsigned ARM64 release APK from source
     cmds: ['{{.GRADLE}} :app:assembleRelease']
   release:
-    desc: Build and upload the signed APK to the GitHub development release
+    desc: Build the signed APK, push commits and upload to the GitHub development release
     vars: &release_vars
       BUILD_SHA:
         sh: git rev-parse --short=10 HEAD
@@ -54,6 +54,7 @@ tasks:
       RELEASE_TAG: development
     cmds:
       - task: release:local
+      - git push
       - 'GH_PAGER=cat {{.PY}} scripts/release.py publish "{{.RELEASE_APK}}"'
   release:local:
     desc: Build, sign and verify a local release APK
