@@ -123,11 +123,11 @@ internal class ViewerAction(val icon: ChromeIcon,val label: String,val enabled: 
 
 @Composable internal fun ViewerHeader(
     file: ViewerFile,detail: String,overlay: Boolean=false,onDetails: ()->Unit={},
-    mode: ViewerAction?=null,tool: ViewerAction?=null,compactDetail: String?=null,
+    mode: ViewerAction?=null,tool: ViewerAction?=null,compactDetail: String?=null,detailsAction: ViewerAction?=null,
 ) {
     var info by remember {mutableStateOf(false)}
     ViewerTitle(file.name,detail,overlay,file.close,mode,tool,"File details",compactDetail) {onDetails();info=true}
-    if(info) FileDetails(file,detail) {info=false}
+    if(info) FileDetails(file,detail,detailsAction) {info=false}
 }
 
 /** Keep the main tool next to Details, even when a mode or overview is available. */
@@ -173,15 +173,25 @@ internal class ViewerAction(val icon: ChromeIcon,val label: String,val enabled: 
     }
 }
 
-@Composable private fun FileDetails(file: ViewerFile,detail: String,close: ()->Unit) {
+@Composable private fun FileDetails(file: ViewerFile,detail: String,action: ViewerAction?,close: ()->Unit) {
     val context=LocalContext.current
     AlertDialog(onDismissRequest=close,title={Text("File details",style=SettingsType.title)},text={
-        SelectionContainer {
-            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text(file.name,style=SettingsType.paneTitle)
-                Text(listOf(detail,file.size).filter {it.isNotBlank()}.distinct().joinToString(" · "),style=SettingsType.detail)
-                Text(file.target.server.label,style=SettingsType.section,color=MaterialTheme.colorScheme.primary)
-                Text(file.target.path,style=SettingsType.paneDetail.copy(fontFamily=MonoUi))
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            SelectionContainer {
+                Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(file.name,style=SettingsType.paneTitle)
+                    Text(listOf(detail,file.size).filter {it.isNotBlank()}.distinct().joinToString(" · "),style=SettingsType.detail)
+                    Text(file.target.server.label,style=SettingsType.section,color=MaterialTheme.colorScheme.primary)
+                    Text(file.target.path,style=SettingsType.paneDetail.copy(fontFamily=MonoUi))
+                }
+            }
+            if(action!=null) {
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(onClick={close();action.click()},enabled=action.enabled) {
+                    ChromeSymbol(action.icon,color=LocalContentColor.current)
+                    Spacer(Modifier.width(8.dp))
+                    Text(action.label)
+                }
             }
         }
     },confirmButton={TextButton(onClick=close) {Text("Done")}},dismissButton={

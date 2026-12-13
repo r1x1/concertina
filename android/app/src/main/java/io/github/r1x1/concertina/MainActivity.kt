@@ -98,7 +98,9 @@ class MainActivity : ComponentActivity() {
 private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, FN_MENU, FN_MACROS, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, NETWORK, SSH }
 
 @Composable internal fun ConcertinaApp(model: RexModel) {
-    FloatingNoticeLayer { ConcertinaContent(model) }
+    CompositionLocalProvider(LocalFileHandling provides model.fileHandling) {
+        FloatingNoticeLayer { ConcertinaContent(model) }
+    }
 }
 
 @Composable private fun ConcertinaContent(model: RexModel) {

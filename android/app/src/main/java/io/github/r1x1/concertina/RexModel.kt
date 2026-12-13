@@ -71,6 +71,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var pendingImageTarget: ImageTarget?=null
     internal val images=ImageUploads(application,viewModelScope)
     internal val downloads=FileDownloads(application,viewModelScope)
+    internal var fileHandling by mutableStateOf(FileHandling.load(preferences))
+        private set
+    internal fun changeFileHandling(value: FileHandling) {
+        fileHandling=value
+        value.save(preferences)
+    }
     internal fun imageTarget(): ImageTarget? {
         val client=activeClient;val state=client.state.value
         if(!foreground || !state.connected || !state.controlled || state.creating || client.navigationRequest.pending || state.selectedBlock.isBlank()) return null

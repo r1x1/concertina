@@ -3,6 +3,7 @@ package io.github.r1x1.concertina
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.pdf.PdfDocument
+import android.webkit.WebView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -15,6 +16,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -277,18 +280,45 @@ class FileViewerTest {
         }
     }
 
-    @Test fun leavingAnInteractivePageResetsScriptsAndSourceStillWorks() {
+    @Test fun htmlRunsScriptsByDefaultAndRespectsFileHandlingAfterReloadAndSource() {
         val target=FileDownloadTarget(server,"session","pane","/tmp/index.html")
-        val text=indexedText("<p>Hello</p>")
-        ui.setContent {MaterialTheme {FileViewer(target,text,1f,12L,12L,{})}}
-        val scripts=ui.onNodeWithContentDescription("Run JavaScript")
-        scripts.assertIsOff().performClick()
-        ui.onNodeWithText("Run scripts").performClick()
-        scripts.assertIsOn()
+        val text=indexedText("<title>Static</title><script>document.title='Interactive'</script>")
+        val preferences=mutableStateOf(FileHandling())
+        ui.setContent {MaterialTheme {
+            CompositionLocalProvider(LocalFileHandling provides preferences.value) {
+                key(preferences.value) {FileViewer(target,text,1f,12L,12L) {}}
+            }
+        }}
+        fun loaded(expected: String) {
+            ui.waitUntil(15_000) {
+                ui.onAllNodes(hasContentDescription("Find on page") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            onView(isAssignableFrom(WebView::class.java)).check {view,error->
+                if(error!=null) throw error
+                val page=view as WebView
+                assertEquals(expected,page.title)
+                assertEquals(preferences.value.javaScript,page.settings.javaScriptEnabled)
+                assertTrue(page.settings.blockNetworkLoads)
+                assertFalse(page.settings.allowFileAccess)
+                assertFalse(page.settings.domStorageEnabled)
+            }
+        }
+        loaded("Interactive")
+        ui.onNodeWithContentDescription("Run JavaScript").assertDoesNotExist()
+        ui.onNodeWithText("JavaScript").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Reload page").assertDoesNotExist()
+        ui.onNodeWithContentDescription("File details").performClick()
+        ui.onNodeWithText("Reload page").performClick()
+        loaded("Interactive")
         ui.onNodeWithContentDescription("View source").performClick()
-        ui.onNodeWithText("<p>Hello</p>").assertIsDisplayed()
+        ui.onNodeWithText(text.source).assertIsDisplayed()
         ui.onNodeWithContentDescription("Show preview").performClick()
-        scripts.assertIsOff()
+        loaded("Interactive")
+        ui.runOnIdle {preferences.value=FileHandling(javaScript=false)}
+        loaded("Static")
+        ui.onNodeWithContentDescription("View source").performClick()
+        ui.onNodeWithContentDescription("Show preview").performClick()
+        loaded("Static")
     }
 
     @Test fun jsonUsesOriginalNumbersPathsAndExpandableChildren() {

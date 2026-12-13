@@ -5,7 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WebDocumentTest {
-    @Test fun webPolicyPrecedesContentAndOnlyHtmlCanOptIntoScripts() {
+    @Test fun onlyHtmlRunsScriptsByDefaultAndThePreferenceCanDisableIt() {
+        val defaults=FileHandling()
+        for(mode in TextMode.entries) {
+            assertEquals(mode==TextMode.HTML,defaults.scriptsFor(mode))
+            assertFalse(defaults.copy(javaScript=false).scriptsFor(mode))
+        }
+    }
+
+    @Test fun webPolicyPrecedesContentAndOnlyHtmlAllowsScripts() {
         val raw="<script>window.x=42</script>\n中文 # %"
         val page=webDocument(raw,TextMode.HTML,false,false)
         assertTrue(page.indexOf("script-src 'none'") in 0 until page.indexOf("<script>"))

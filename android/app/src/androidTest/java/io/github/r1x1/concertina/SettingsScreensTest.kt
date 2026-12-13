@@ -115,13 +115,31 @@ class SettingsScreensTest {
     @Test fun settingsIndexShowsCurrentDestinations() {
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {PreferencesForTest(model)}}
         ui.onNodeWithText("Settings").assertIsDisplayed()
-        listOf("Display","Keyboard","Network","SSH keys","Background alerts","About").forEach {
+        listOf("Display","Keyboard","File handling","Network","SSH keys","Background alerts","About").forEach {
             ui.onNodeWithText(it).assertIsDisplayed()
         }
         listOf("Tabs by window width","Panes by orientation","Compact top bar","Experimental","Port forwarding").forEach {
             ui.onNodeWithText(it).assertDoesNotExist()
         }
         ui.onNodeWithContentDescription("Close settings").assertIsDisplayed()
+    }
+
+    @Test fun fileHandlingSavesJavaScriptAcrossSettingsVisits() {
+        var page by mutableStateOf(PreferencesPage.INDEX)
+        ui.setContent {ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
+            PreferencesForTest(model,page=page,onPage={page=it})
+        }}
+        ui.onNodeWithText("File handling").performClick()
+        val scripts=ui.onNode(hasText("Run JavaScript") and isToggleable())
+        scripts.assertIsOn().performClick().assertIsOff()
+        ui.onNodeWithContentDescription("Back to settings").performClick()
+        ui.onNodeWithText("File handling").performClick()
+        scripts.assertIsOff()
+        ui.runOnIdle {
+            val reopened=RexModel(app,preferences)
+            store.put("reopened",reopened)
+            Assert.assertFalse(reopened.fileHandling.javaScript)
+        }
     }
 
     @Test fun headerAndSystemBackReturnToTheSameSettingsPage() {

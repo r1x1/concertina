@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 internal enum class PreferencesPage(val title: String) {
-    INDEX("Settings"), DISPLAY("Display"), KEYBOARD("Keyboard");
+    INDEX("Settings"), DISPLAY("Display"), KEYBOARD("Keyboard"), FILES("File handling");
 
     val depth get() = if (this == INDEX) 0 else 1
 }
@@ -43,18 +43,20 @@ internal enum class PreferencesPage(val title: String) {
         when(page) {
             PreferencesPage.INDEX->PreferencesIndex(
                 onDisplay={onPage(PreferencesPage.DISPLAY)},onKeyboard={onPage(PreferencesPage.KEYBOARD)},
-                onNetwork=onNetwork,onSshKeys=onSshKeys,onAlerts=onAlerts,onAbout=onAbout)
+                onFiles={onPage(PreferencesPage.FILES)},onNetwork=onNetwork,onSshKeys=onSshKeys,onAlerts=onAlerts,onAbout=onAbout)
+            PreferencesPage.FILES->FileHandlingPreferences(model.fileHandling,model::changeFileHandling)
             PreferencesPage.DISPLAY->DisplayPreferences(model,onAppearance,onFont)
             PreferencesPage.KEYBOARD->KeyboardPreferences(model,onToolbar,onControlItems,onFnMenu,onFnMacros)
         }
     }
 }
 
-@Composable private fun PreferencesIndex(onDisplay: ()->Unit,onKeyboard: ()->Unit,onNetwork: ()->Unit,
+@Composable private fun PreferencesIndex(onDisplay: ()->Unit,onKeyboard: ()->Unit,onFiles: ()->Unit,onNetwork: ()->Unit,
     onSshKeys: ()->Unit,onAlerts: ()->Unit,onAbout: ()->Unit) {
     val entries=listOf(
         Triple("Display",SettingsGlyph.DISPLAY,onDisplay),
         Triple("Keyboard",SettingsGlyph.KEYBOARD,onKeyboard),
+        Triple(PreferencesPage.FILES.title,SettingsGlyph.FILES,onFiles),
         Triple("Network",SettingsGlyph.NETWORK,onNetwork),
         Triple("SSH keys",SettingsGlyph.KEY,onSshKeys),
         Triple("Background alerts",SettingsGlyph.ALERTS,onAlerts),

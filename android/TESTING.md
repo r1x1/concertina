@@ -24,7 +24,7 @@ For a manual check, print absolute paths in a test pane and open them on the pho
 
 1. Fling a zoomed picture, brake with a tap, then return to fit and swipe to dismiss. Tap an inline Codex image and verify that scrolling or a hardware mouse click doesn’t open it.
 2. Check the first video frame, captions, scrubbing, rotation and audio playback. Background the app and check that playback stops.
-3. Open a self-contained HTML file. Confirm that embedded JavaScript only runs after consent, and that switching to source and back restores scroll position with scripts off.
+3. Open a self-contained HTML file. Check that embedded JavaScript runs by default, **File details → Reload page** restarts the page, and switching to source and back restores the scroll position. Disable **Settings → File handling → Run JavaScript**, restart the app and check that scripts stay off.
 4. Follow a source range, copy it, and search across blocks in a log with over 100,000 lines. Check the last entry and the line numbers.
 5. Cancel a download, close an open preview and retry an unavailable path. No save picker should open until you explicitly choose to save.
 

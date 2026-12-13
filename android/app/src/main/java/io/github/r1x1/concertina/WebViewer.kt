@@ -5,7 +5,6 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams
 import android.webkit.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,9 +14,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -33,8 +29,7 @@ import kotlinx.coroutines.*
     var darkCanvas by rememberSaveable(systemDark) {mutableStateOf(systemDark)}
     var savedX by rememberSaveable {mutableIntStateOf(0)}
     var savedY by rememberSaveable {mutableIntStateOf(0)}
-    var scripts by remember {mutableStateOf(false)}
-    var confirm by remember {mutableStateOf(false)}
+    val scripts=LocalFileHandling.current.scriptsFor(syntax.mode)
     var find by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var matches by remember {mutableIntStateOf(0)}
@@ -44,6 +39,14 @@ import kotlinx.coroutines.*
     var blocked by remember {mutableStateOf(false)}
     var failed by remember {mutableStateOf(false)}
     var reload by remember {mutableIntStateOf(0)}
+    fun reloadPage() {
+        ready=false
+        failed=false
+        blocked=false
+        savedX=0
+        savedY=0
+        reload++
+    }
     val payload by key(text,systemDark,scripts,reload) {
         produceState<String?>(null) {
             try {
@@ -72,22 +75,24 @@ import kotlinx.coroutines.*
             ViewerFind(query,{query=it},count,{query="";find=false},matches>0,{web?.findNext(it>0)},"Find on page")
         } else {
             val mode=ViewerAction.source {
-                // Never retain WebView history, form contents or script permission.
+                // Restore only the position when switching back from source.
                 savedX=web?.scrollX ?: 0
                 savedY=web?.scrollY ?: 0
                 source()
             }
             val tool=if(svg) ViewerAction.background(darkCanvas) {darkCanvas=!darkCanvas}
                 else ViewerAction.search("Find on page",ready) {find=true}
-            ViewerHeader(file,if(html) "HTML · Offline" else syntax.name,mode=mode,tool=tool,
-                compactDetail=if(html) "Offline" else null)
+            val status=if(scripts) "Offline" else "Scripts off"
+            ViewerHeader(file,if(html) "HTML · $status" else syntax.name,mode=mode,tool=tool,
+                compactDetail=if(html) status else null,
+                detailsAction=if(html) ViewerAction(ChromeIcon.REFRESH,"Reload page",click=::reloadPage) else null)
         }
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(),contentAlignment=Alignment.Center) {
             val data=payload
             when {
                 failed -> Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Text("Couldn’t display this page.",style=SettingsType.body)
-                    FilledTonalButton(onClick={failed=false;ready=false;reload++}) {Text("Try again")}
+                    FilledTonalButton(onClick=::reloadPage) {Text("Try again")}
                     TextButton(onClick=source) {Text("View source")}
                 }
                 data==null -> CircularProgressIndicator()
@@ -148,28 +153,11 @@ import kotlinx.coroutines.*
                 ChromeButton(ChromeIcon.CLOSE,"Dismiss message") {blocked=false}
             }
         }
-        if(html && !find && !failed) {
-            ViewerFooter {
-                ChromeButton(ChromeIcon.REFRESH,"Reload page") {ready=false;blocked=false;reload++}
-                Spacer(Modifier.weight(1f))
-                Row(Modifier.heightIn(min=48.dp).toggleable(scripts,role=Role.Switch) {enable->
-                    if(enable) confirm=true else {ready=false;scripts=false}
-                }.semantics {contentDescription="Run JavaScript"}.padding(horizontal=6.dp),
-                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Text("JavaScript",style=SettingsType.paneDetail)
-                    Switch(scripts,onCheckedChange=null)
-                }
-            }
-        }
     }
-    if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Run scripts for this preview?")},
-        text={Text("Only run code from a file you trust. The page will reload. Scripts turn off when you leave the preview.")},
-        confirmButton={TextButton(onClick={confirm=false;ready=false;scripts=true}) {Text("Run scripts")}},
-        dismissButton={TextButton(onClick={confirm=false}) {Text("Cancel")}})
 }
 
 /** No app bridge, remote resources, file/content URIs, persistent DOM storage or external intents.
- * loadData gives the document an opaque origin. Embedded scripts require a separate user action. */
+ * loadData gives the document an opaque origin. Only HTML can enable embedded scripts. */
 @SuppressLint("SetJavaScriptEnabled")
 @Suppress("DEPRECATION")
 internal fun WebView.configurePreviewPage(
