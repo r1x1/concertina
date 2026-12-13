@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -277,6 +278,22 @@ class FileViewerTest {
                 ui.onNodeWithContentDescription("Next result").performClick()
                 loaded("Final observation")
             }
+        }
+    }
+
+    @Test fun largeSvgRendersThroughTheEndOfTheFile() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/large.svg")
+        val svg="""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+            <!--${"x".repeat(3*1024*1024)}-->
+            <rect width="100" height="100" fill="#00ff00"/>
+        </svg>"""
+        val text=indexedText(svg)
+        val size=svg.length.toLong()
+        ui.setContent {MaterialTheme {FileViewer(target,text,1f,size,size) {}}}
+        ui.waitUntil(15_000) {
+            val pixels=ui.onNode(isDialog()).captureToImage().toPixelMap()
+            val center=pixels[pixels.width/2,pixels.height/2]
+            center.green>.9f && center.red<.1f && center.blue<.1f
         }
     }
 

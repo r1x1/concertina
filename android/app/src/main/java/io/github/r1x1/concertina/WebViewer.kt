@@ -51,7 +51,10 @@ import kotlinx.coroutines.*
     val payload by key(text,systemDark,scripts,reload) {
         produceState<String?>(null) {
             try {
-                value=withContext(Dispatchers.Default) {webDocument(text.source,syntax.mode,systemDark,scripts).webPayload()}
+                value=withContext(Dispatchers.Default) {
+                    val document=webDocument(text.source,syntax.mode,systemDark,scripts)
+                    if(svg) document else document.webPayload()
+                }
             } catch(canceled: CancellationException) {throw canceled}
             catch(error: Exception) {failed=true}
         }
@@ -123,7 +126,10 @@ import kotlinx.coroutines.*
                                     onFailure={failed=true})
                                 setFindListener {active,total,done->if(done) {matches=total;result=active}}
                                 web=this
-                                loadData(data,"text/html","base64")
+                                // The SVG is already embedded in the page. Encoding the whole
+                                // page as a data URL can exceed Chromium's 2 MiB navigation limit.
+                                if(svg) loadDataWithBaseURL("about:blank",data,"text/html","utf-8",null)
+                                else loadData(data,"text/html","base64")
                             }
                         } catch(error: RuntimeException) {
                             failed=true
@@ -158,7 +164,7 @@ import kotlinx.coroutines.*
 }
 
 /** No app bridge, remote resources, file/content URIs, persistent DOM storage or external intents.
- * loadData gives the document an opaque origin. Only HTML can enable embedded scripts. */
+ * Both data: and about:blank keep the document origin opaque. Only HTML can enable embedded scripts. */
 @SuppressLint("SetJavaScriptEnabled")
 @Suppress("DEPRECATION")
 internal fun WebView.configurePreviewPage(
