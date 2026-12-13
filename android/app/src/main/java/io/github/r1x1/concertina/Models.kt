@@ -139,6 +139,8 @@ private fun argb(rgb: Int): Int = rgb or (0xff shl 24)
 internal fun <T> JSONArray?.objects(map: (Any) -> T): List<T> = if (this == null) emptyList() else (0 until length()).map { map(get(it)) }
 
 object TerminalInput {
+    // Ctrl+/ shares the terminal control byte for Ctrl+_.
+    internal const val CTRL_SLASH = "\u001f"
     // Shift+Enter has no legacy encoding (it would be a plain \r). The engine
     // turns this kitty sequence into a real Shift+Enter key event, which Rex
     // then encodes for whatever keyboard mode the program enabled.
@@ -166,8 +168,12 @@ object TerminalInput {
             val i=plain.indexOf(c)
             when {i>=0->upper[i];c in 'a'..'z'->c.uppercaseChar();else->c}
         }.joinToString("") else text
-        val input=if(control && shifted.length==1 && shifted[0].code in 0x40..0x7f)
-            ((shifted[0].code and 0x1f).toChar()).toString() else shifted
+        val input = when {
+            !control || shifted.length != 1 -> shifted
+            shifted == "/" -> CTRL_SLASH
+            shifted[0].code in 0x40..0x7f -> (shifted[0].code and 0x1f).toChar().toString()
+            else -> shifted
+        }
         return if(alt) "\u001b$input" else input
     }
     fun key(name: String, control: Boolean=false, alt: Boolean=false, shift: Boolean=false): String {

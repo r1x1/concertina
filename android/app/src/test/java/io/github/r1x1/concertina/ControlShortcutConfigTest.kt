@@ -12,6 +12,15 @@ class ControlShortcutConfigTest {
         assertEquals("\u0000L",ControlShortcutConfig.decode("Space + Shift + L"))
         assertEquals("\u001bl",ControlShortcutConfig.decode("[ + L"))
     }
+    @Test fun recorderSavesCtrlSlashAndKeepsPlainSlashInLaterSteps() {
+        val key = RecordedControlKey(ControlKeyRecorder.token('/'))
+        val item = ControlKeyRecorder.item("", listOf(key))
+        assertEquals(ControlShortcut("^/", "/"), item)
+        assertEquals(listOf(key), ControlKeyRecorder.decode(item.keys))
+        assertEquals("\u001f", ControlShortcutConfig.decode(item.keys))
+        assertEquals("\u001f", ControlShortcutConfig.decode("Ctrl + /"))
+        assertEquals("\u0000/\u001f", ControlShortcutConfig.decode("Space + / + Ctrl + /"))
+    }
     @Test fun labelsAndSequencesRoundTripAndDefaultsStayCompatible() {
         val items=ControlShortcutConfig.parse("L\nWorkspace = Space + L\nSpace + Ctrl + L")
         assertEquals(listOf("^L","Workspace","^Space ^L"),items.map {it.label})

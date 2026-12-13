@@ -93,6 +93,7 @@ internal object ControlShortcutConfig {
                 else if(shift && named.isNotEmpty()) TerminalInput.key(lower,shift=true) else base
             } else when {
                 base==" "->"\u0000"
+                token=="/"->TerminalInput.CTRL_SLASH
                 token.length==1 && token[0]=='?'->"\u007f"
                 token.length==1 && token[0].uppercaseChar().code in 64..95->((token[0].uppercaseChar().code and 31).toChar()).toString()
                 named.isNotEmpty() && lower !in listOf("plus","equals")->TerminalInput.key(when(lower) {

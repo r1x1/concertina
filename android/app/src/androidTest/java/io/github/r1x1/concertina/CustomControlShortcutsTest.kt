@@ -46,6 +46,21 @@ class CustomControlShortcutsTest {
         ui.onNodeWithContentDescription("Control shortcut Key 13").performClick()
         ui.runOnIdle {assertEquals(listOf("n"),sent)}
     }
+    @Test fun typingSlashRecordsAndSavesCtrlSlash() {
+        var items by mutableStateOf(ControlShortcutConfig.parse("c"))
+        ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+            ControlShortcutsSheet(items, { text ->
+                items = ControlShortcutConfig.parse(text)
+                null
+            }, {})
+        } }
+        ui.onNodeWithContentDescription("Add Ctrl shortcut").performClick()
+        ui.onNodeWithText("Press keys").performTextInput("/")
+        ui.onNodeWithText("Ctrl+/").assertExists()
+        ui.onNodeWithText("Save").assertIsEnabled().performClick()
+        ui.onNodeWithContentDescription("Edit Ctrl shortcut ^/").assertIsDisplayed()
+        ui.runOnIdle { assertEquals("\u001f", ControlShortcutConfig.decode(items.last().keys)) }
+    }
     @Test fun oneSaveKeepsTheRecordingAfterSystemBack() {
         var items by mutableStateOf(ControlShortcutConfig.defaults)
         var visible by mutableStateOf(true)
