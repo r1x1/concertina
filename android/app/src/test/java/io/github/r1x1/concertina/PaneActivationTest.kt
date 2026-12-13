@@ -9,6 +9,7 @@ class PaneActivationTest {
     @Test fun waitsForNavigationSnapshotAndPhoneSize() {
         val a=PaneActivation()
         assertFalse(a.shouldTake(ready,NavigationRequest(block="b",id=2),true,size))
+        assertFalse(a.shouldTake(ready.copy(restoringStream=true),request,true,size))
         assertFalse(a.shouldTake(ready.copy(screen=null),request,true,size))
         assertFalse(a.shouldTake(ready,request,true,0 to 0))
         assertTrue(a.shouldTake(ready,request,true,size))

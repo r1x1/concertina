@@ -67,6 +67,10 @@ data class AppState(
     val selectedSession: String = "", val selectedBlock: String = "", val controlled: Boolean = false,
     val screen: TerminalScreen? = null, val creating: Boolean = false, val navigationId: Long = 0,val tabMoveId: Long=0,val paneMoveId: Long=0,val connectionEpoch: Long=0,val otherOwner: Boolean=false,val attentionCount: Int=0,
     internal val staleSession: String = "",
+    internal val restoringStream: Boolean = false,
+    internal val retryAtMs: Long = 0,
+    internal val uncertainInput: Long? = null,
+    internal val creationId: Long = 0,
     internal val cachedPrograms: Set<String> = emptySet(),
     internal val awaitingPaneSelection: Boolean = false,
 ) {
@@ -88,6 +92,10 @@ data class AppState(
                 programs = root.optJSONObject("programs")?.let { programs -> programs.keys().asSequence().associateWith { id ->
                     ProgramIdentity.resolve(programs.optJSONArray(id).objects { it as String })
                 } } ?: emptyMap(),
+                restoringStream=root.optBoolean("restoringStream"),
+                retryAtMs=root.optLong("retryAtMs"),
+                uncertainInput=root.optLong("uncertainInput").takeUnless { root.isNull("uncertainInput") },
+                creationId=root.optLong("creationId"),
                 staleSession=root.optString("staleSession"), awaitingPaneSelection=root.optBoolean("awaitingPaneSelection"),
                 mirrorWaiting=root.optJSONArray("mirrorWaiting").objects {it as String}.toSet(),
                 previewFrames = root.optJSONObject("previews")?.let { frames -> frames.keys().asSequence().associateWith { TerminalScreen.parse(frames.getJSONObject(it)) } } ?: emptyMap(),

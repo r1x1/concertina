@@ -9,7 +9,7 @@ internal class PaneActivation {
     fun resume() {generation++}
     fun release() {viewing=true}
     fun shouldTake(state: AppState,request: NavigationRequest,active: Boolean,size: Pair<Int,Int>): Boolean {
-        if(!active || viewing || !state.connected || state.creating || request.pending ||
+        if(!active || viewing || !state.connected || state.restoringStream || state.creating || request.pending ||
             state.selectedSession.isBlank() || state.selectedBlock.isBlank()) return false
         val key="$generation:${request.id}:${state.selectedSession}:${state.selectedBlock}"
         if(state.controlled) {

@@ -36,6 +36,7 @@ pub struct Data {
     trace: Trace,
 }
 pub struct Resume {
+    expires: std::time::Instant,
     token: [u8; 16],
     received: u64,
     nonce: u64,
@@ -43,6 +44,7 @@ pub struct Resume {
 }
 impl Resume {
     pub async fn connect(self, endpoint: &Endpoint) -> Result<Data> {
+        ensure!(std::time::Instant::now() < self.expires, "data resume window expired");
         let mut message = vec![2];
         message.extend(self.token);
         message.extend(self.received.to_le_bytes());
@@ -86,6 +88,7 @@ impl Data {
     }
     pub fn disconnect(self) -> Resume {
         let state = Resume {
+            expires: std::time::Instant::now() + std::time::Duration::from_millis(self.resume_ms.into()),
             token: self.token,
             received: self.received,
             nonce: self.nonce,

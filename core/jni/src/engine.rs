@@ -436,6 +436,9 @@ struct RecentClose {
     expires: tokio::time::Instant,
 }
 
+#[path = "stream_recovery.rs"]
+mod stream_recovery;
+
 struct Actor {
     latest_navigation: Arc<AtomicU64>,
     shared: Arc<Mutex<Shared>>,
@@ -460,6 +463,9 @@ struct Actor {
     replica: Option<Replica>,
     control_token: Option<String>,
     data_resume: Option<Resume>,
+    stream_recovery: Option<stream_recovery::StreamRecovery>,
+    awaiting_snapshot: bool,
+    repaired_stream: bool,
     phase: String,
     identity: String,
     server_version: ServerVersion,
@@ -489,6 +495,8 @@ struct Actor {
     creating: bool,
     paused: bool,
     retry: Option<tokio::time::Instant>,
+    uncertain_input: Option<Target>,
+    creation_id: u64,
     backoff: u64,
     dirty: bool,
     preview_task: Option<PreviewTask>,
@@ -549,6 +557,9 @@ impl Actor {
             replica: None,
             control_token: None,
             data_resume: None,
+            stream_recovery: None,
+            awaiting_snapshot: false,
+            repaired_stream: false,
             phase: "disconnected".into(),
             identity: String::new(),
             server_version: ServerVersion::default(),
@@ -577,6 +588,8 @@ impl Actor {
             creating: false,
             paused: false,
             retry: None,
+            uncertain_input: None,
+            creation_id: 0,
             backoff: 1,
             dirty: false,
             preview_task: None,
@@ -620,12 +633,20 @@ impl Actor {
         }
         let resume = self.program_resume.as_ref().filter(|watch| watch.target == self.input_target());
         let supports_program_resume = self.supports_program_resume();
+        let retry_at_ms = self.retry.and_then(|due| {
+            let delay = due.checked_duration_since(tokio::time::Instant::now())?;
+            let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+            Some((wall + delay).as_millis() as u64)
+        });
+        let uncertain = self.uncertain_input.as_ref().filter(|input|
+            input.session == self.selected_session && input.block == self.selected_block
+        ).map(|input| input.connection);
         if let Ok(mut shared) = self.shared.lock() {
             shared.activity=self.activity_snapshot.clone();
             shared.revision += 1;
             shared.frame=self.screen.clone();
             shared.key=format!("{}:{}",self.selected_session,self.selected_block);
-            shared.json=json!({"phase":self.phase,"endpoint":self.server,
+            let mut metadata=json!({"phase":self.phase,"endpoint":self.server,
                 "terminalProgress":crate::progress::selected(&self.progress_reports,&self.selected_session),"identity":self.identity,"error":self.error,"notice":self.notice,"clipboard":self.clipboard,"sessions":self.sessions,
                 "mirrorWaiting":self.mirror_waiting,"windows":self.windows,"selectedSession":self.selected_session,"staleSession":self.stale_session,
                 "awaitingPaneSelection":self.awaiting_pane_selection,
@@ -634,7 +655,12 @@ impl Actor {
                 "supportsUndoClose":self.phase=="connected" && self.supports_undo_close,
                 "recentClose":self.recent_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "undoClose":self.recent_close.as_ref().filter(|_|self.supports_undo_close).map(|close|json!({"serial":close.serial,"tab":close.tab})),
-                "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled,"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog_open.then_some(&self.pane_catalog),"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityInitialized":self.activity_initialized,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count}).to_string();
+                "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled && !self.restoring_stream(),"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog_open.then_some(&self.pane_catalog),"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityInitialized":self.activity_initialized,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count});
+            metadata["restoringStream"] = json!(self.restoring_stream());
+            metadata["retryAtMs"] = json!(retry_at_ms);
+            metadata["uncertainInput"] = json!(uncertain);
+            metadata["creationId"] = json!(self.creation_id);
+            shared.json = metadata.to_string();
             shared
                 .pending_previews
                 .extend(std::mem::take(&mut self.preview_updates));
@@ -670,6 +696,7 @@ impl Actor {
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         heartbeat.tick().await;
         loop {
+            self.drop_stale_recovery();
             // RPC replies can carry earlier events; consume those before reading the socket again.
             if let Some(event)=self.control.as_mut().and_then(|c|c.events.pop_front()) {
                 if let Err(error)=self.event(event).await {self.recover(error);}
@@ -734,6 +761,7 @@ impl Actor {
                     // Render a scroll on the next loop pass instead of the next 16 ms slot: the view is
                     // sliding locally and runs out of overscan rows while it waits for this frame.
                     if value["type"]=="scroll" {self.execute_command(value).await;if self.dirty {render_at=tokio::time::Instant::now();}continue;}
+                    if is_input(&value) && self.restoring_stream() { continue; }
                     if value["type"]=="detach_input" {
                         self.commands.discard_input();
                         continue;
@@ -754,7 +782,7 @@ impl Actor {
                                 self.notice="Input rejected; queued input was not resent".into();
                                 let _=self.commands.push(json!({"type":"refresh"}),&self.input_target());self.publish();
                             }
-                        } else if ack.target.connection==self.connection_epoch {self.recover(error);self.notice="Request outcome is uncertain; input was not resent".into();self.publish();}
+                        } else if ack.target.connection==self.connection_epoch {self.uncertain_input=Some(ack.target);self.recover(error);self.notice="Request outcome is uncertain; input was not resent".into();self.publish();}
                     }
                 },
                 result=async {match &mut self.server_version_reply {
@@ -788,19 +816,25 @@ impl Actor {
                         Err(e)=>self.recover(e),
                     }
                 },
+                result=async {match &mut self.stream_recovery {
+                    Some(work)=>(&mut work.task).await, None=>pending().await
+                }}=>{
+                    if let Err(error)=self.finish_stream_recovery(result).await {self.recover(error);}
+                },
                 chunk=async {match &mut self.data{Some(d)=>d.read().await,None=>pending().await}}=>{
                     match chunk {
                         Ok(chunk)=>{
                             let result=self.replica.as_mut().context("terminal replica missing").and_then(|r|r.feed(&chunk));
                             if let Err(e)=result {
                                 self.error=format!("Terminal state could not be decoded: {e}");
-                                self.data=None;self.replica=None;self.data_resume=None;self.phase="error".into();self.controlled=false;self.publish();
+                                self.cancel_stream_recovery();self.data=None;self.replica=None;self.data_resume=None;self.phase="error".into();self.controlled=false;self.publish();
                             } else {
+                                self.repaired_stream=false;
                                 self.dirty=true;
                                 self.update_apcs();
                             }
                         }
-                        Err(e)=>self.recover(e),
+                        Err(e)=>self.stream_failed(e),
                     }
                 },
                 event = self.mirror.next(), if self.visible && active && self.control.is_some() => {
@@ -922,6 +956,8 @@ impl Actor {
                         if let Some(endpoint)=self.endpoint.clone() {
                             let token=self.control_token.clone();
                             let monitoring=self.monitoring;
+                            // Clear the countdown once, without per-second JNI updates.
+                            self.publish();
                             self.connect_task=Some(Box::pin(async move {
                                 if monitoring {Control::connect(endpoint,token.as_deref(),Trace::default()).await}
                                 else {Control::connect_workspace(endpoint,token.as_deref()).await}
@@ -957,7 +993,12 @@ impl Actor {
                         self.dirty=false;animation_at=None;
                         if let Some(replica)=self.replica.as_mut().filter(|r|r.ready()) {
                             match replica.terminal().and_then(|t|if t.render_ready()? {t.frame().map(Some)} else {Ok(None)}) {
-                                Ok(Some(frame))=>{animation_at=frame.next_image_delay_ms.map(|ms|now+Duration::from_millis(ms));self.screen=Some(Arc::new(frame));self.publish_frame();}
+                                Ok(Some(frame))=>{
+                                    animation_at=frame.next_image_delay_ms.map(|ms|now+Duration::from_millis(ms));
+                                    self.screen=Some(Arc::new(frame));
+                                    if std::mem::take(&mut self.awaiting_snapshot) {self.publish();}
+                                    else {self.publish_frame();}
+                                }
                                 Ok(None)=>{self.dirty=true;}
                                 Err(e)=>{self.error=e.to_string();self.publish();}
                             }
@@ -965,12 +1006,8 @@ impl Actor {
                     }
                 },
                 _=async {if active && connected {heartbeat.tick().await;}else{pending::<()>().await;}}=>{
-                    let result=async {
-                        if let Some(c)=&mut self.control{c.ping().await?;}
-                        if let Some(d)=&mut self.data{d.ping().await?;}
-                        Ok::<(),anyhow::Error>(())
-                    }.await;
-                    if let Err(e)=result{self.recover(e);}
+                    if let Some(c)=&mut self.control && let Err(e)=c.ping().await {self.recover(e);}
+                    else if let Some(d)=&mut self.data && let Err(e)=d.ping().await {self.stream_failed(e);}
                 },
             }
         }
@@ -982,6 +1019,7 @@ impl Actor {
         }
     }
     async fn disconnect(&mut self) {
+        self.cancel_stream_recovery();
         self.program_resume = None;
         self.server_version = ServerVersion::default();
         self.server_version_reply = None;
@@ -1008,6 +1046,7 @@ impl Actor {
         self.programs = json!({});
         self.directories = json!({});self.titles=json!({});self.working=json!([]);self.title_owners=json!({});self.title_events.clear();self.process_events.clear();
         self.retry = None;
+        self.uncertain_input = None;
         self.control_token = None;
         self.data_resume = None;
         if let Some(mut d) = self.data.take() {
@@ -1020,6 +1059,10 @@ impl Actor {
         self.owned_blocks.clear();
     }
     fn lose_connections(&mut self) {
+        if let Some(ack) = self.input_acks.front() {
+            self.uncertain_input = Some(ack.target.clone());
+        }
+        self.cancel_stream_recovery();
         self.program_resume = None;
         self.server_version = ServerVersion::default();
         self.server_version_reply = None;
@@ -1062,6 +1105,7 @@ impl Actor {
         self.publish();
     }
     fn clear_ended_session(&mut self, session: String) {
+        self.cancel_stream_recovery();
         if self.selected_session == session { self.recent_close = None; }
         self.owned_blocks.clear();
         self.stale_session = session;
@@ -1201,6 +1245,7 @@ impl Actor {
                         Trace::default(),
                     )
                     .await?;
+                    self.awaiting_snapshot = self.screen.is_some();
                     self.replica = Some(Replica::new(data.nonce));
                     Some(data)
                 };
@@ -1227,6 +1272,7 @@ impl Actor {
         }
         let data=Data::open(endpoint,self.control.as_mut().context("no connection")?,
             &self.selected_session,&self.selected_block,Trace::default()).await?;
+        self.awaiting_snapshot = self.screen.is_some();
         self.replica=Some(Replica::new(data.nonce));
         self.data=Some(data);
         Ok(())
@@ -1331,6 +1377,7 @@ impl Actor {
         self.progress_reports.retain(|_,r|r["session"]!=self.selected_session || r["block"].as_str().is_some_and(|id|live.contains(id)));
         if self.progress_reports.len()!=before {self.activity_dirty=true;}
         if !self.selected_block.is_empty() && !selected_exists {
+            self.cancel_stream_recovery();
             self.data = None;
             self.data_resume = None;
             self.replica = None;
@@ -1537,7 +1584,7 @@ impl Actor {
         let message=error.to_string();
         if message.contains("timed out") || message.contains("WebSocket") {
             self.recover(error);
-            if input {self.notice="Request outcome is uncertain; input was not resent".into();self.publish();}
+            if input {self.uncertain_input=Some(self.input_target());self.notice="Request outcome is uncertain; input was not resent".into();self.publish();}
         } else if !superseded {self.error=message;self.publish();}
     }
     async fn execute_command(&mut self,value:Value) {
@@ -1546,15 +1593,18 @@ impl Actor {
         // paste and release retain their original ordering and target checks.
         if matches!(value["type"].as_str(),Some("block"|"session"|"take"|"resize")) &&
             navigation.is_some_and(|id|id<self.latest_navigation.load(Ordering::Acquire)) {return;}
+        let creation = if value["type"] == "new_session" { value["requestId"].as_u64() } else { None };
         let tab_move=if value["type"]=="move_tab" {value["requestId"].as_u64()} else {None};
         let pane_move=if value["type"]=="move_pane" {value["requestId"].as_u64()} else {None};
         if let Err(error)=self.command(value).await {self.command_error(error,navigation,false);}
         // Acknowledge failures too, so an optimistic order can roll back without retrying a mutation.
+        if let Some(id)=creation {self.creation_id=id;self.publish();}
         if let Some(id)=tab_move {self.tab_move_id=id;self.publish();}
         if let Some(id)=pane_move {self.pane_move_id=id;self.publish();}
     }
     async fn send_input(&mut self,value:Value)->Result<()> {
         ensure!(!self.monitoring,"Background monitor is read-only");
+        if self.restoring_stream() { return Ok(()); }
         if value["type"]=="wheel" && value["mirror"]==true {
             return self.send_mirror_wheel(&value).await;
         }
@@ -1725,6 +1775,14 @@ impl Actor {
                 self.sessions = json!([]);
                 self.publish();
             }
+            "dismiss_uncertain" => {
+                if self.uncertain_input.as_ref().is_some_and(|input|
+                    value["connectionEpoch"] == input.connection && value["session"] == input.session
+                        && value["block"] == input.block) {
+                    self.uncertain_input = None;
+                    self.publish();
+                }
+            }
             "retry" | "network" => {
                 let network=value["type"]=="network";
                 if network {self.network_online=value["online"].as_bool().unwrap_or(true);}
@@ -1734,6 +1792,10 @@ impl Actor {
                 // failure: keep the existing channels, ownership and in-flight input.
                 // Actual I/O failure still goes through recover(); availability then
                 // controls when a replacement handshake can start.
+                if network && !self.network_online && self.stream_recovery.is_some() {
+                    self.recover(anyhow::anyhow!("Waiting for network"));
+                    return Ok(());
+                }
                 if network && self.phase=="connected" {
                     // Let active reads finish. Their old caches will fall out of scope.
                     self.program_reader = ReaderCache::default();
@@ -2315,6 +2377,7 @@ impl Actor {
                 if let Err(e) = result {
                     // A lost reply does not prove the server did not type the text.
                     // Reconnect, but never automatically replay input or paste.
+                    if kind != "resize" { self.uncertain_input = Some(self.input_target()); }
                     self.recover(e);
                     self.notice = "Request outcome is uncertain; input was not resent".into();
                     self.publish();
@@ -2468,6 +2531,7 @@ impl Actor {
     }
 
     async fn open_block_stream(&mut self, block: String, keep_tiled: bool) -> Result<()> {
+        self.cancel_stream_recovery();
         let minimized = minimized_pane(&self.windows, &self.selected_block).is_some();
         let window=pane_window(&self.windows,&self.selected_block);
         let floating=window.is_some_and(|w|pane_layout(w).any(|p|p["id"]==self.selected_block && p["floating"]==true));

@@ -566,7 +566,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         "navigationId" to current.navigationId,"columns" to lastSize.first,"rows" to lastSize.second)
     fun takeControl(showKeyboard: Boolean=true) {
         val current=state.value
-        if(visible && current.connected && !current.creating && !navigationRequest.pending && current.selectedBlock.isNotBlank()) {
+        if(visible && current.connected && !current.restoringStream && !current.creating && !navigationRequest.pending && current.selectedBlock.isNotBlank()) {
             if(showKeyboard) keyboardRequest=current.selectedBlock
             sendTake(current)
         }

@@ -20,6 +20,8 @@ struct Peer {
     view_gate: Arc<Semaphore>,
     data_closes: Arc<AtomicUsize>,
     resume_offset: Arc<AtomicUsize>,
+    resume_gate: Arc<Semaphore>,
+    reject_resume: Arc<std::sync::atomic::AtomicBool>,
     mirror_gate: Arc<Semaphore>,
     mirror_disconnect: Arc<Semaphore>,
     writes: Arc<Mutex<Vec<String>>>,
@@ -65,6 +67,10 @@ impl Peer {
         let closed=data_closes.clone();
         let resume_offset=Arc::new(AtomicUsize::new(0));
         let resumed=resume_offset.clone();
+        let resume_gate = Arc::new(Semaphore::new(1));
+        let resume_permits = resume_gate.clone();
+        let reject_resume = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let rejected = reject_resume.clone();
         let mirror_gate=Arc::new(Semaphore::new(0));
         let mirror_disconnect=Arc::new(Semaphore::new(0));
         let ticket_gate=mirror_gate.clone();
@@ -105,6 +111,8 @@ impl Peer {
                 let view_replies=view_replies.clone();
                 let closed=closed.clone();
                 let resumed=resumed.clone();
+                let resume_gate = resume_permits.clone();
+                let reject_stream = rejected.clone();
                 let ticket_gate=ticket_gate.clone();
                 let close_mirror=close_mirror.clone();
                 let views = views.clone();
@@ -122,10 +130,16 @@ impl Peer {
                         let mirror=tiled && !resume && hello.get(1)==Some(&1);
                         let mut welcome=vec![0;32];welcome[0]=0x81;welcome[1..17].fill(1);
                         welcome[20..24].copy_from_slice(&60000u32.to_le_bytes());welcome[24..32].copy_from_slice(&NONCE.to_le_bytes());
-                        ws.send(Message::Binary(welcome.into())).await.unwrap();
                         if resume {
                             resumed.store(u64::from_le_bytes(hello[17..25].try_into().unwrap()) as usize,Ordering::SeqCst);
-                        } else if slow_snapshot {
+                            let _permit = resume_gate.acquire().await.unwrap();
+                            if reject_stream.load(Ordering::SeqCst) {
+                                let _ = ws.send(Message::Binary(vec![0x82, 1].into())).await;
+                                return;
+                            }
+                        }
+                        if ws.send(Message::Binary(welcome.into())).await.is_err() {return;}
+                        if slow_snapshot && !resume {
                             let mut end=10;
                             loop {
                                 let tag=u16::from_le_bytes(SNAPSHOT[end..end+2].try_into().unwrap());
@@ -135,7 +149,7 @@ impl Peer {
                             ws.send(Message::Binary(SNAPSHOT[..end].to_vec().into())).await.unwrap();
                             let permit=history_gate.acquire().await.unwrap();permit.forget();
                             if ws.send(Message::Binary(SNAPSHOT[end..].to_vec().into())).await.is_err() {return;}
-                        } else {ws.send(Message::Binary(SNAPSHOT.to_vec().into())).await.unwrap();}
+                        } else if !resume {ws.send(Message::Binary(SNAPSHOT.to_vec().into())).await.unwrap();}
                         if mirror {
                             tokio::select! {
                                 permit=close_mirror.acquire() => {permit.unwrap().forget();let _=ws.close(None).await;},
@@ -145,7 +159,7 @@ impl Peer {
                         }
                         let mut rx=rx.lock().await;
                         loop {tokio::select! {
-                            data=rx.recv()=>{let Some(data)=data else{break;};if ws.send(Message::Binary(data.into())).await.is_err(){break;}},
+                            data=rx.recv()=>{let Some(data)=data else{break;};if data.is_empty(){break;} if ws.send(Message::Binary(data.into())).await.is_err(){break;}},
                             msg=ws.next()=>if !matches!(msg,Some(Ok(msg)) if !msg.is_close()){break;}
                         }}
                         closed.fetch_add(1,Ordering::SeqCst);
@@ -236,7 +250,7 @@ impl Peer {
         Self {
             endpoint,
             gate,
-            snapshot_gate,view_gate,data_closes,resume_offset,
+            snapshot_gate,view_gate,data_closes,resume_offset,resume_gate,reject_resume,
             mirror_gate,
             mirror_disconnect,
             writes,
@@ -540,12 +554,19 @@ async fn connection_loss_discards_queued_input_and_stale_bindings_cannot_send() 
         .await;
         let state: Value = serde_json::from_str(&shared.lock().unwrap().json).unwrap();
         assert!(state["notice"].as_str().unwrap().contains("not resent"));
+        assert_eq!(state["uncertainInput"], 1);
+        assert!(state["retryAtMs"].is_u64());
         assert_eq!(*peer.writes.lock().unwrap(), ["uncertain"]);
         until(|| {
             let v: Value = serde_json::from_str(&shared.lock().unwrap().json).unwrap();
             v["phase"] == "connected" && v["connectionEpoch"] == 2
         })
         .await;
+        let state: Value = serde_json::from_str(&shared.lock().unwrap().json).unwrap();
+        assert_eq!(state["uncertainInput"], 1);
+        assert!(state["retryAtMs"].is_null());
+        tx.send(json!({"type":"dismiss_uncertain","session":"session:test","block":"block:test","connectionEpoch":1})).await.unwrap();
+        until(|| serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap()["uncertainInput"].is_null()).await;
         tx.send(json!({"type":"input","text":"stale-after-reconnect","connectionEpoch":1}))
             .await
             .unwrap();
@@ -888,4 +909,49 @@ async fn activity_refresh_reuses_the_passive_reader_and_full_scans_refresh_topol
     assert_eq!(methods.iter().filter(|m| m.as_str() == "client.set_label").count(), 1);
     assert_eq!(methods.iter().filter(|m| m.as_str() == "session.attach_all").count(), 2);
     assert!(!methods.iter().any(|m| matches!(m.as_str(), "session.attach" | "data.connect")));
+}
+
+#[tokio::test]
+async fn stream_repair_keeps_control_pauses_input_and_only_requests_a_snapshot_after_rejection() {
+    for reject in [false, true] {
+        let peer = Peer::new(Duration::ZERO, false, false).await;
+        let hold = peer.resume_gate.acquire().await.unwrap();
+        peer.reject_resume.store(reject, Ordering::SeqCst);
+        let (actor, shared) = peer.actor(8, true).await;
+        let (tx, rx) = mpsc::channel(16);
+        let state = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap();
+        tokio::join!(actor.run(rx), async {
+            peer.output.send(vec![]).await.unwrap();
+            until(|| peer.resume_offset.load(Ordering::SeqCst) == SNAPSHOT.len()).await;
+            assert_eq!(state()["restoringStream"], true);
+            assert_eq!(state()["controlled"], false);
+            let revision = shared.lock().unwrap().revision;
+            input(&tx, "paused").await;
+            tx.send(json!({"type":"activity_seen","items":{}})).await.unwrap();
+            until(|| shared.lock().unwrap().revision > revision).await;
+            drop(hold);
+            until(|| state()["restoringStream"] == false).await;
+            assert_eq!(state()["controlled"], true);
+            assert_eq!(state()["connectionEpoch"], 1);
+            assert!(peer.writes.lock().unwrap().is_empty());
+            let tickets = peer.methods.lock().unwrap().iter().filter(|m| *m == "data.connect").count();
+            assert_eq!(tickets, if reject {2} else {1});
+            peer.output.send(b"\r\nREADY_AGAIN\r\n".to_vec()).await.unwrap();
+            until(|| shared.lock().unwrap().frame.as_ref().is_some_and(|f| f.text().contains("READY_AGAIN"))).await;
+            shutdown(&tx).await;
+        });
+    }
+}
+
+#[tokio::test]
+async fn stream_repair_is_bound_to_the_original_navigation() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let (mut actor, _) = peer.actor(8, true).await;
+    actor.stream_failed(anyhow::anyhow!("data lost"));
+    assert!(actor.restoring_stream());
+    actor.navigation_id += 1;
+    actor.drop_stale_recovery();
+    assert!(!actor.restoring_stream());
+    assert!(actor.control.is_some());
+    assert!(actor.data.is_none());
 }
