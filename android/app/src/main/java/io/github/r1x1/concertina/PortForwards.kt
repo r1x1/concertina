@@ -19,7 +19,9 @@ internal data class PortForward(
 }
 internal data class ForwardServer(val profile: ServerProfile,val session: String,val connected: Boolean)
 internal data class ForwardConflict(val id: String,val owner: String?)
-internal data class ForwardLinkNotice(val id: String,val title: String,val url: String="",val error: String="")
+internal data class ForwardLinkNotice(
+    val id: String,val title: String,val url: String="",val error: String="",val autoOpen: Boolean=false
+)
 
 internal fun connectedForwardServer(servers: List<ForwardServer>,serverId: String,endpoint: String): ForwardServer? =
     servers.firstOrNull {
@@ -153,7 +155,8 @@ internal object PortForwards {
     fun forgetServer(context: Context,serverId: String) {items.filter {it.serverId==serverId}.map {it.id}.forEach {remove(context,it)}}
     fun ready(item: PortForward) {
         val link=pendingLinks.remove(item.id) ?: return
-        linkNotice=ForwardLinkNotice(item.id,"${item.server} · ${item.port} → ${item.boundPort}",link.forwarded(item.address))
+        linkNotice=ForwardLinkNotice(item.id,"${item.server} · ${item.port} → ${item.boundPort}",
+            link.forwarded(item.address),autoOpen=true)
     }
     fun failed(item: PortForward) {
         if(pendingLinks.remove(item.id)!=null) {

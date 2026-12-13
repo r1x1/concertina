@@ -1,12 +1,15 @@
 package io.github.r1x1.concertina
 
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +29,63 @@ import java.io.File
 
 class ForwardNoticeUiTest {
     @get:Rule val ui=createComposeRule()
+
+    @Test fun tappedLinkOpensOnceWhenReadyAndReusesTheActiveForward() {
+        val server=ServerProfile.create("Test","https://forward.example","link-test")
+        val launches=mutableListOf<Intent>()
+        val generation=mutableStateOf(0)
+        val original=PortForwards.items.toList()
+        try {
+            ui.setContent {
+                val parent=LocalContext.current
+                val context=remember(parent) {
+                    object : ContextWrapper(parent) {
+                        override fun startActivity(intent: Intent) { launches+=intent }
+                        override fun startForegroundService(intent: Intent)=ComponentName(packageName,"FakeForwardService")
+                    }
+                }
+                CompositionLocalProvider(LocalContext provides context) {
+                    key(generation.value) { MaterialTheme { ForwardLinkUi() } }
+                }
+            }
+            ui.runOnIdle {
+                PortForwards.items.clear()
+                PortForwards.openLink(server,"s",LoopbackLink.parse("https://localhost:4321/a%2Fb?q=a%20b#part")!!)
+            }
+            ui.onNodeWithText("Open port").performClick()
+            val active=ui.runOnIdle {
+                assertTrue(launches.isEmpty())
+                val forward=PortForwards.items.single()
+                assertEquals("connecting",forward.phase)
+                forward.copy(phase="active",address="127.0.0.1:50432").also {
+                    PortForwards.update(it)
+                    PortForwards.ready(it)
+                }
+            }
+            ui.runOnIdle {
+                assertEquals(Intent.ACTION_VIEW,launches.single().action)
+                assertEquals("https://127.0.0.1:50432/a%2Fb?q=a%20b#part",launches.single().dataString)
+                PortForwards.ready(active)
+                generation.value++
+            }
+            ui.runOnIdle {
+                assertEquals(1,launches.size)
+                PortForwards.openLink(server,"s",LoopbackLink.parse("http://localhost:4321/next")!!)
+            }
+            ui.runOnIdle {
+                assertEquals(2,launches.size)
+                assertEquals("http://127.0.0.1:50432/next",launches.last().dataString)
+            }
+        } finally {
+            ui.runOnIdle {
+                PortForwards.cancelApproval()
+                PortForwards.dismissLinkNotice()
+                PortForwards.items.clear()
+                PortForwards.items.addAll(original)
+                PortForwards.persist()
+            }
+        }
+    }
 
     @Test fun portConflictActionsHaveSeparateTouchTargets() {
         val owner=PortForward("dialog-owner","Studio Mac","127.0.0.1",4321,"active",localPort=4321)

@@ -12,6 +12,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 
 @Composable internal fun ForwardLinkUi(modifier: Modifier=Modifier) {
     val context=LocalContext.current
@@ -27,6 +29,17 @@ import androidx.compose.ui.unit.dp
             dismissButton={TextButton(onClick=PortForwards::cancelApproval) {Text("Cancel")}})
     }
     val message=PortForwards.linkNotice
+    if (message?.autoOpen == true) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(message, lifecycle) {
+            lifecycle.withResumed {
+                if (PortForwards.linkNotice == message) {
+                    PortForwards.linkNotice = message.copy(autoOpen = false)
+                    PortForwards.openBrowser(context, message.url)
+                }
+            }
+        }
+    }
     if (message != null) FloatingNotice(
         message,
         timeout = if (message.url.isBlank() && message.error.isBlank()) null else 10_000L,

@@ -58,6 +58,8 @@ Uploads require Rex API revision 11 or later. Files must be nonempty and at most
 
 ## Forward a port
 
-Connect to a server with a session and Rex API revision 14 or later. Tap a localhost link in the terminal or open **Workspace → ⋮ → Port forwarding → +**. Enter the remote port. Under **Advanced**, set the phone port to `0` to use any available port. Leaving it blank requests the same port as the remote service.
+Connect to a server with a session and Rex API revision 14 or later. Tap a localhost link in the terminal and confirm with **Open port**. The link opens in your browser as soon as the forward is ready. If the forward is already active, the link opens immediately.
 
-Confirm with **Open port**. Other apps on the phone can reach the listener. Use services with their own authentication. Forwarding can continue in the background, so tap **Stop** in **Port forwarding** when finished.
+To forward a port manually, open **Workspace → ⋮ → Port forwarding → +** and enter the remote port. Under **Advanced**, set the phone port to `0` to use any available port. Leaving it blank requests the same port as the remote service. Confirm with **Open port**.
+
+Other apps on the phone can reach the listener. Use services with their own authentication. Forwarding can continue in the background, so tap **Stop** in **Port forwarding** when finished.
