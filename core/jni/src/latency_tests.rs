@@ -19,6 +19,8 @@ struct Peer {
     snapshot_gate: Arc<Semaphore>,
     view_gate: Arc<Semaphore>,
     data_closes: Arc<AtomicUsize>,
+    close_block: Arc<Semaphore>,
+    missing_method: Arc<Mutex<Option<&'static str>>>,
     resume_offset: Arc<AtomicUsize>,
     resume_gate: Arc<Semaphore>,
     reject_resume: Arc<std::sync::atomic::AtomicBool>,
@@ -65,6 +67,10 @@ impl Peer {
         let view_replies=view_gate.clone();
         let data_closes=Arc::new(AtomicUsize::new(0));
         let closed=data_closes.clone();
+        let close_block = Arc::new(Semaphore::new(0));
+        let exits = close_block.clone();
+        let missing_method = Arc::new(Mutex::new(None));
+        let missing = missing_method.clone();
         let resume_offset=Arc::new(AtomicUsize::new(0));
         let resumed=resume_offset.clone();
         let resume_gate = Arc::new(Semaphore::new(1));
@@ -110,6 +116,8 @@ impl Peer {
                 let history_gate=history_gate.clone();
                 let view_replies=view_replies.clone();
                 let closed=closed.clone();
+                let exits = exits.clone();
+                let missing = missing.clone();
                 let resumed=resumed.clone();
                 let resume_gate = resume_permits.clone();
                 let reject_stream = rejected.clone();
@@ -159,6 +167,13 @@ impl Peer {
                         }
                         let mut rx=rx.lock().await;
                         loop {tokio::select! {
+                            permit = exits.acquire() => {
+                                permit.unwrap().forget();
+                                let _ = ws.close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
+                                    code: 4000.into(), reason: "block closed".into(),
+                                })).await;
+                                break;
+                            },
                             data=rx.recv()=>{
                                 let Some(data)=data else{break;};
                                 if data.is_empty() || ws.send(Message::Binary(data.into())).await.is_err(){break;}
@@ -231,6 +246,9 @@ impl Peer {
                                     response["payload"]=if method=="session.attach" {json!({"view":view})}
                                         else {views.lock().unwrap().pop_front().unwrap_or(view)};
                                 }
+                                if missing.lock().unwrap().take_if(|name| *name == method).is_some() {
+                                    response["error"] = json!({"code":"not_found","message":"gone","status":404});
+                                }
                                 let gate=gate.clone();
                                 let view_replies=view_replies.clone();
                                 let ticket_gate=ticket_gate.clone();
@@ -254,6 +272,8 @@ impl Peer {
             endpoint,
             gate,
             snapshot_gate,view_gate,data_closes,resume_offset,resume_gate,reject_resume,
+            close_block,
+            missing_method,
             mirror_gate,
             mirror_disconnect,
             writes,
@@ -957,4 +977,172 @@ async fn stream_repair_is_bound_to_the_original_navigation() {
     assert!(!actor.restoring_stream());
     assert!(actor.control.is_some());
     assert!(actor.data.is_none());
+}
+
+fn terminal_view(blocks: &[&str]) -> Value {
+    let blocks: Vec<_> = blocks.iter().map(|id| json!({
+        "block_id":id, "creator_name":"com.superlogical.terminal", "owner":"client:test"
+    })).collect();
+    json!({"windows":[{"window_id":"w","layers":[{"kind":"tiled","blocks":blocks}]}]})
+}
+
+#[tokio::test]
+async fn shell_exit_before_the_control_event_switches_panes_without_recovery() {
+    let before = terminal_view(&["left", "block:test", "right"]);
+    let next = terminal_view(&["left", "right"]);
+    let peer = Peer::with_views(Duration::ZERO, false, false, false, false, false,
+        vec![before.clone(), next]).await;
+    let hold = peer.view_gate.acquire().await.unwrap();
+    let (mut actor, shared) = peer.actor(1, false).await;
+    actor.set_view(&before);
+    let target = actor.input_target();
+    let (tx, rx) = mpsc::channel(16);
+    let state = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap();
+    tokio::join!(actor.run(rx), async {
+        // Keep the EOF acknowledgement in flight as the terminal goes away.
+        input(&tx, "\u{4}").await;
+        until(|| !peer.writes.lock().unwrap().is_empty()).await;
+        let mut queued = json!({"type":"input", "text":"never send to the neighbour"});
+        target.bind(&mut queued);
+        tx.send(queued).await.unwrap();
+        peer.close_block.add_permits(1);
+        until(|| peer.methods.lock().unwrap().iter().any(|m| m == "session.view")).await;
+        let assert_connected = || {
+            let value = state();
+            assert_eq!(value["phase"], "connected");
+            assert_eq!(value["connectionEpoch"], 1);
+            assert_eq!(value["restoringStream"], false);
+            assert_eq!(value["error"], "");
+            assert!(value["retryAtMs"].is_null() && value["uncertainInput"].is_null());
+            assert_eq!(peer.resume_offset.load(Ordering::SeqCst), 0);
+        };
+        assert_connected();
+        drop(hold);
+        until(|| state()["selectedBlock"] == "right" && shared.lock().unwrap().frame.is_some()).await;
+        assert_connected();
+        peer.gate.add_permits(1);
+        until(|| peer.acknowledged.load(Ordering::SeqCst) == 1).await;
+        assert_eq!(&*peer.writes.lock().unwrap(), &["\u{4}"]);
+        shutdown(&tx).await;
+    });
+}
+
+#[tokio::test]
+async fn local_and_remote_closes_keep_the_same_neighbour_and_ignore_duplicate_events() {
+    for local in [true, false] {
+        let before = terminal_view(&["first", "second", "block:test"]);
+        let after = terminal_view(&["first", "second"]);
+        let mut views = vec![after.clone(); 3];
+        if local { views.insert(0, before.clone()); }
+        let peer = Peer::with_views(Duration::ZERO, false, false, false, false, false, views).await;
+        let (mut actor, _) = peer.actor(1, false).await;
+        actor.set_view(&before);
+        let event = json!({"payload":{"type":"session_event","payload":{
+            "session_id":"session:test","event":{"type":"block_closed"}}}});
+        if local {
+            actor.command(json!({"type":"close_pane","session":"session:test","id":"block:test"})).await.unwrap();
+        } else {
+            actor.event(event.clone()).await.unwrap();
+        }
+        assert_eq!(actor.selected_block, "second");
+        actor.event(event).await.unwrap();
+        assert_eq!(actor.selected_block, "second");
+        assert_eq!(actor.recent_close.is_some(), local);
+        assert!(actor.controlled && actor.error.is_empty() && !actor.restoring_stream());
+        assert_eq!(peer.methods.lock().unwrap().iter().filter(|m| *m == "data.connect").count(), 2);
+    }
+}
+
+#[tokio::test]
+async fn missing_terminal_during_resize_leaves_an_empty_session_connected() {
+    let peer = Peer::with_views(Duration::ZERO, false, false, false, false, false,
+        vec![json!({"windows":[]})]).await;
+    let (mut actor, shared) = peer.actor(1, false).await;
+    actor.set_view(&terminal_view(&["block:test"]));
+    *peer.missing_method.lock().unwrap() = Some("com.superlogical.terminal.resize");
+    actor.execute_command(json!({"type":"resize","columns":90,"rows":30})).await;
+    assert_eq!(actor.selected_session, "session:test");
+    assert!(actor.selected_block.is_empty() && actor.data.is_none() && !actor.controlled);
+    assert!(actor.control.is_some() && actor.retry.is_none() && actor.error.is_empty());
+    assert!(shared.lock().unwrap().frame.is_none());
+}
+
+#[tokio::test]
+async fn close_during_ticket_replacement_keeps_the_session_connected() {
+    let peer = Peer::with_views(Duration::ZERO, false, false, false, false, false,
+        vec![json!({"windows":[]})]).await;
+    let (mut actor, shared) = peer.actor(1, false).await;
+    actor.set_view(&terminal_view(&["block:test"]));
+    peer.reject_resume.store(true, Ordering::SeqCst);
+    *peer.missing_method.lock().unwrap() = Some("data.connect");
+    let (tx, rx) = mpsc::channel(16);
+    let state = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap();
+    tokio::join!(actor.run(rx), async {
+        peer.output.send(vec![]).await.unwrap();
+        until(|| state()["selectedBlock"] == "").await;
+        let value = state();
+        assert_eq!(value["selectedSession"], "session:test");
+        assert_eq!(value["phase"], "connected");
+        assert_eq!(value["connectionEpoch"], 1);
+        assert_eq!(value["restoringStream"], false);
+        assert_eq!(value["error"], "");
+        shutdown(&tx).await;
+    });
+}
+
+#[test]
+fn closing_a_tab_skips_empty_tabs_and_minimized_panes() {
+    let old = json!([{"id":"a","blocks":[{"id":"keep"}]},
+        {"id":"b","blocks":[{"id":"first"},{"id":"closed"}]}]);
+    let next = json!([old[0], {"id":"empty","blocks":[]},
+        {"id":"next","blocks":[{"id":"hidden"},{"id":"visible"},{"id":"last"}],
+        "layout":[{"id":"hidden","minimized":true}]}]);
+    assert_eq!(neighbour_after_close(&old, "closed", &next).as_deref(), Some("visible"));
+    assert_eq!(neighbour_after_close(&old, "closed", &json!([old[0]])).as_deref(), Some("keep"));
+    assert_eq!(neighbour_after_close(&old, "closed", &json!([])), None);
+}
+
+#[tokio::test]
+async fn disappearing_split_does_not_interrupt_the_focused_pane() {
+    let peer = Peer::with_options(Duration::ZERO, false, false, false, false, true).await;
+    let (mut actor, shared) = peer.actor(1, false).await;
+    actor.refresh_view().await.unwrap();
+    *peer.missing_method.lock().unwrap() = Some("data.connect");
+    peer.mirror_gate.add_permits(1);
+    let (tx, rx) = mpsc::channel(16);
+    let state = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap();
+    tokio::join!(actor.run(rx), async {
+        tx.send(json!({"type":"mirror","session":"session:test","window":"window:test",
+            "panes":[{"block":"block:mirror","columns":40,"rows":20}]})).await.unwrap();
+        until(|| state()["windows"][0]["blocks"].as_array().unwrap().len() == 1).await;
+        let value = state();
+        assert_eq!(value["selectedBlock"], "block:test");
+        assert_eq!(value["controlled"], true);
+        assert_eq!(value["connectionEpoch"], 1);
+        assert_eq!(value["mirrorWaiting"], json!([]));
+        assert_eq!(value["error"], "");
+        input(&tx, "still here").await;
+        until(|| !peer.writes.lock().unwrap().is_empty()).await;
+        shutdown(&tx).await;
+    });
+}
+
+#[tokio::test]
+async fn session_ending_during_refresh_or_departure_keeps_the_connection() {
+    for leaving in [false, true] {
+        let peer = Peer::new(Duration::ZERO, false, false).await;
+        let (mut actor, _) = peer.actor(1, false).await;
+        if leaving {
+            *peer.missing_method.lock().unwrap() = Some("session.detach");
+            actor.execute_command(json!({"type":"session","id":"next","navigationId":1})).await;
+            assert_eq!(actor.selected_session, "next");
+        } else {
+            *peer.missing_method.lock().unwrap() = Some("session.view");
+            actor.execute_command(json!({"type":"refresh"})).await;
+            assert_eq!(actor.stale_session, "session:test");
+            assert!(actor.selected_session.is_empty());
+        }
+        assert_eq!(actor.phase, "connected");
+        assert!(actor.error.is_empty() && actor.retry.is_none());
+    }
 }

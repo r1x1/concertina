@@ -333,8 +333,14 @@ impl Mirror {
         .await
     }
 
-    pub fn handle(&mut self, event: Event, endpoint: &Endpoint) {
+    /// Return a removed block to the workspace instead of retrying its stream.
+    pub fn handle(&mut self, event: Event, endpoint: &Endpoint) -> Option<String> {
         match event {
+            Event::Data(index, Err(error)) | Event::Job(index, Err(error))
+                if concertina_core::data::block_closed(&error) || crate::engine::missing_terminal(&error) =>
+            {
+                return Some(self.slots.remove(index).want.block);
+            }
             Event::Job(index, result) => {
                 let slot = &mut self.slots[index];
                 slot.job = None;
@@ -379,6 +385,7 @@ impl Mirror {
                 }
             }
         }
+        None
     }
 
     pub fn waiting(&self) -> impl Iterator<Item = &str> {

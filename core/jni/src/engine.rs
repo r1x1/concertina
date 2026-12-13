@@ -2,8 +2,8 @@
 use anyhow::{Context, Result, ensure};
 use futures_util::{Stream, StreamExt, stream};
 use concertina_core::{
-    control::{Control, PROGRAM_RESUME_API_REVISION, Trace, UNDO_CLOSE_API_REVISION},
-    data::{Data, Resume},
+    control::{Control, PROGRAM_RESUME_API_REVISION, RpcError, Trace, UNDO_CLOSE_API_REVISION},
+    data::{Data, Resume, block_closed},
     ghostty::{Frame, Replica, Terminal},
     transport::Endpoint,
 };
@@ -174,6 +174,25 @@ fn visible_target(windows: &Value, block: String) -> String {
     visible_terminal(window)
         .or_else(|| windows.as_array()?.iter().find_map(visible_terminal))
         .unwrap_or_default().to_owned()
+}
+
+// Prefer the next pane in the same tab, then the previous one. If the
+// whole tab went away, start at the first pane in the neighbouring tab.
+fn neighbour_after_close(previous: &Value, selected: &str, windows: &Value) -> Option<String> {
+    let (tab, old) = previous.as_array()?.iter().enumerate().find(|(_, window)| {
+        window["blocks"].as_array().is_some_and(|blocks| blocks.iter().any(|b| b["id"] == selected))
+    })?;
+    let pane = old["blocks"].as_array()?.iter().position(|b| b["id"] == selected)?;
+    let tabs = windows.as_array()?;
+    let start = tabs.iter().position(|w| w["id"] == old["id"]).unwrap_or(tab.min(tabs.len()));
+    tabs[start..].iter().chain(tabs[..start].iter().rev()).find_map(|window| {
+        let panes = window["blocks"].as_array()?;
+        let index = if window["id"] == old["id"] { pane.min(panes.len()) } else { 0 };
+        panes[index..].iter().chain(panes[..index].iter().rev())
+            .filter_map(|b| b["id"].as_str())
+            .find(|id| !pane_layout(window).any(|p| p["id"] == *id && p["minimized"] == true))
+            .map(str::to_owned)
+    })
 }
 
 fn view_has_visible_terminal(view: &Value, tab: &str, block: &str) -> bool {
@@ -706,7 +725,10 @@ impl Actor {
                 && self.commands.ready(self.input_acks.len(),self.input_limit,self.server_version_reply.is_none()) {
                 if let Some(value)=self.commands.pop(self.batch_text) {
                     if is_input(&value) {
-                        if let Err(error)=self.send_input(value).await {self.command_error(error,None,true);}
+                        if let Err(error) = self.send_input(value).await {
+                            if selected_terminal_gone(&error) {self.handle_stream_error(error).await;}
+                            else {self.command_error(error,None,true);}
+                        }
                     } else {self.execute_command(value).await;}
                 }
                 continue;
@@ -748,7 +770,7 @@ impl Actor {
                                 && self.stream_recovery.is_none() {
                                 self.awaiting_snapshot = true;
                                 self.publish();
-                                if let Err(error)=self.restore_visible_stream().await {self.recover(error);}
+                                if let Err(error)=self.restore_visible_stream().await {self.handle_stream_error(error).await;}
                             }
                             self.dirty=true;render_at=tokio::time::Instant::now();
                         }
@@ -781,7 +803,9 @@ impl Actor {
                     let ack=self.input_acks.pop_front().unwrap();
                     if let Err(error)=result {
                         if error.downcast_ref::<concertina_core::control::RpcError>().is_some() {
-                            if ack.target==self.input_target() && self.controlled {
+                            if ack.target==self.input_target() && missing_terminal(&error) {
+                                self.handle_stream_error(error).await;
+                            } else if ack.target==self.input_target() && self.controlled {
                                 self.commands.discard_input();self.controlled=false;self.error=error.to_string();
                                 self.notice="Input rejected; queued input was not resent".into();
                                 let _=self.commands.push(json!({"type":"refresh"}),&self.input_target());self.publish();
@@ -812,7 +836,7 @@ impl Actor {
                 },
                 result=async {match &mut self.connect_task {Some(task)=>task.await,None=>pending().await}}=>{
                     self.connect_task=None;
-                    match result {Ok(control)=>if let Err(error)=self.connected(control).await {self.recover(error);},Err(error)=>self.recover(error)}
+                    match result {Ok(control)=>if let Err(error)=self.connected(control).await {self.handle_stream_error(error).await;},Err(error)=>self.recover(error)}
                 },
                 message=async {match &mut self.control{Some(c)=>c.next_message().await,None=>pending().await}}=>{
                     match message {
@@ -823,7 +847,7 @@ impl Actor {
                 result=async {match &mut self.stream_recovery {
                     Some(work)=>(&mut work.task).await, None=>pending().await
                 }}=>{
-                    if let Err(error)=self.finish_stream_recovery(result).await {self.recover(error);}
+                    if let Err(error)=self.finish_stream_recovery(result).await {self.handle_stream_error(error).await;}
                 },
                 chunk=async {match &mut self.data{Some(d)=>d.read().await,None=>pending().await}}=>{
                     match chunk {
@@ -838,13 +862,17 @@ impl Actor {
                                 self.update_apcs();
                             }
                         }
+                        Err(e) if block_closed(&e)=>self.handle_stream_error(e).await,
                         Err(e)=>self.stream_failed(e),
                     }
                 },
                 event = self.mirror.next(), if self.visible && active && self.control.is_some() => {
                     if let Some(endpoint) = self.endpoint.as_ref() {
-                        self.mirror.handle(event, endpoint);
-                        self.publish_mirror_status();
+                        if let Some(block) = self.mirror.handle(event, endpoint) {
+                            self.refresh_after_stream_close(Some(block)).await;
+                        } else {
+                            self.publish_mirror_status();
+                        }
                     }
                 },
                 _ = async { if let Some(at) = mirror_retry { tokio::time::sleep_until(at).await; } else { pending::<()>().await; }} => {},
@@ -862,6 +890,11 @@ impl Actor {
                     }
                 },
                 chunk=async {match &mut self.retained_floating {Some(p)=>p.data.read().await,None=>pending().await}}=>{
+                    if chunk.as_ref().is_err_and(block_closed) {
+                        let pane = self.retained_floating.take().unwrap();
+                        self.refresh_after_stream_close(Some(pane.block)).await;
+                        continue;
+                    }
                     let keep=if let (Ok(bytes),Some(pane))=(chunk,self.retained_floating.as_mut()) {
                         let ok=pane.replica.feed(&bytes).is_ok();
                         // Inactive terminals must not replay clipboard writes or old
@@ -1112,6 +1145,7 @@ impl Actor {
         self.cancel_stream_recovery();
         if self.selected_session == session { self.recent_close = None; }
         self.owned_blocks.clear();
+        self.input_acks.retain(|ack| ack.target.session != session);
         self.stale_session = session;
         self.selected_session.clear();
         self.selected_block.clear();
@@ -1236,7 +1270,10 @@ impl Actor {
                 let block = self.selected_block.clone();
                 let mut recovered = None;
                 if resumed && let Some(state) = self.data_resume.take() {
-                    recovered = state.connect(&endpoint).await.ok();
+                    recovered = match state.connect(&endpoint).await {
+                        Err(error) if block_closed(&error) => return Err(error),
+                        result => result.ok(),
+                    };
                 }
                 self.data = if let Some(data) = recovered {
                     Some(data)
@@ -1269,12 +1306,17 @@ impl Actor {
     }
     async fn restore_visible_stream(&mut self) -> Result<()> {
         let endpoint=self.endpoint.as_ref().context("no endpoint")?;
-        if let Some(state)=self.data_resume.take()
-            && let Ok(data)=state.connect(endpoint).await {
-            self.data=Some(data);
-            self.awaiting_snapshot = self.screen.is_none();
-            self.publish();
-            return Ok(());
+        if let Some(state) = self.data_resume.take() {
+            match state.connect(endpoint).await {
+                Ok(data) => {
+                    self.data = Some(data);
+                    self.awaiting_snapshot = self.screen.is_none();
+                    self.publish();
+                    return Ok(());
+                }
+                Err(error) if block_closed(&error) => return Err(error),
+                Err(_) => {}
+            }
         }
         let data=Data::open(endpoint,self.control.as_mut().context("no connection")?,
             &self.selected_session,&self.selected_block,Trace::default()).await?;
@@ -1284,6 +1326,11 @@ impl Actor {
     }
 
     fn set_view(&mut self, view: &Value) {
+        self.set_live_view(view, &[]);
+    }
+
+    // A final stream close can arrive while the control view still lists the pane.
+    fn set_live_view(&mut self, view: &Value, closed: &[String]) -> Option<String> {
         self.stale_session.clear();
         self.other_owner=false;
         let client = self
@@ -1300,9 +1347,10 @@ impl Actor {
             let mut layout=Vec::new();
             let mut splits=Vec::new();
             for (index,layer) in window["layers"].as_array().into_iter().flatten().enumerate() {
-                let ids=layer["blocks"].as_array().into_iter().flatten()
-                    .filter(|b|b["creator_name"]=="com.superlogical.terminal")
-                    .filter_map(|b|b["block_id"].as_str()).collect();
+                let terminals = layer["blocks"].as_array().into_iter().flatten().filter(|b|
+                    b["creator_name"] == "com.superlogical.terminal" &&
+                    !closed.iter().any(|id| b["block_id"] == *id));
+                let ids = terminals.clone().filter_map(|b| b["block_id"].as_str()).collect();
                 let start=layout.len();
                 collect_pane_layout(&layer["layout"],&ids,index,layer["kind"]!="tiled",0,&mut layout);
                 if layer["kind"]=="floating" && layer["layer_id"].is_string() {
@@ -1316,10 +1364,7 @@ impl Actor {
                     }
                 }
                 if layer["kind"]=="tiled" {collect_splits(&layer["layout"],&ids,0,&mut splits);}
-                for block in layer["blocks"].as_array().into_iter().flatten() {
-                    if block["creator_name"] != "com.superlogical.terminal" {
-                        continue;
-                    }
+                for block in terminals {
                     let id = block["block_id"].as_str().unwrap_or("");
                     if !id.is_empty() && !client.is_empty() && block["owner"].as_str() == Some(client) {
                         self.owned_blocks.insert(id.to_owned());
@@ -1372,7 +1417,7 @@ impl Actor {
             self.process_events.retain(|id,_|live.contains(id));
             self.title_events.retain(|id,_|live.contains(id));
         }
-        self.windows = next;
+        let old_windows = std::mem::replace(&mut self.windows, next);
         if self.retained_floating.as_ref().is_some_and(|p|!live.contains(&p.block)) {self.retained_floating=None;}
         self.mirror.retain(|block| live.contains(block) && !minimized.contains(block));
         if !minimized.is_empty() {
@@ -1382,23 +1427,30 @@ impl Actor {
         self.progress_reports.retain(|_,r|r["session"]!=self.selected_session || r["block"].as_str().is_some_and(|id|live.contains(id)));
         if self.progress_reports.len()!=before {self.activity_dirty=true;}
         if !self.selected_block.is_empty() && !selected_exists {
+            let neighbour = neighbour_after_close(&old_windows, &self.selected_block, &self.windows);
             self.cancel_stream_recovery();
+            self.commands.discard_input();
+            self.input_acks.retain(|ack| ack.target.block != self.selected_block || ack.target.session != self.selected_session);
             self.data = None;
             self.data_resume = None;
             self.replica = None;
             self.screen = None;
             self.selected_block.clear();
             self.controlled = false;
+            self.error.clear();
             self.notice = "That terminal has closed".into();
+            return neighbour;
         }
+        None
     }
     async fn refresh_view(&mut self) -> Result<()> {
-        self.reconcile_view(None).await
+        self.reconcile_view(None, None).await
     }
-    async fn reconcile_view(&mut self, mut initial: Option<Value>) -> Result<()> {
+    async fn reconcile_view(&mut self, mut initial: Option<Value>, closed: Option<String>) -> Result<()> {
         if self.selected_session.is_empty() {
             return Ok(());
         }
+        let mut closed: Vec<_> = closed.into_iter().collect();
         let mut switched_pane = false;
         const MAX_VIEW_ATTEMPTS: usize = 3;
         for attempt in 1..=MAX_VIEW_ATTEMPTS {
@@ -1407,27 +1459,42 @@ impl Actor {
                 None => self.control.as_mut().context("not connected")?
                     .call("session.view", json!({"session_id":self.selected_session})).await?,
             };
-            self.set_view(&view);
+            let neighbour = self.set_live_view(&view, &closed);
             if self.retained_floating.as_ref().is_some_and(|pane| minimized_pane(&self.windows, &pane.block).is_some()) {
                 self.close_retained_floating().await;
             }
-            if minimized_pane(&self.windows, &self.selected_block).is_none() { break; }
+            let minimized = minimized_pane(&self.windows, &self.selected_block).is_some();
+            if !minimized && neighbour.is_none() {
+                if !switched_pane || !self.controlled { break; }
+                match self.focus_selected().await {
+                    Ok(()) => break,
+                    Err(error) if block_closed(&error) || missing_terminal(&error) => {
+                        closed.push(self.selected_block.clone());
+                        if attempt == MAX_VIEW_ATTEMPTS { self.set_live_view(&view, &closed); }
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
             if attempt == MAX_VIEW_ATTEMPTS {
-                self.open_block_stream(String::new(), false).await?;
-                self.awaiting_pane_selection = true;
-                self.error = "Floating panes are changing on another client. Choose a pane to continue.".into();
-                switched_pane = false;
+                if minimized {
+                    self.open_block_stream(String::new(), false).await?;
+                    self.awaiting_pane_selection = true;
+                    self.error = "Floating panes are changing on another client. Choose a pane to continue.".into();
+                }
                 break;
             }
-            let block = visible_target(&self.windows, self.selected_block.clone());
-            self.open_block_stream(block, true).await?;
-            switched_pane = true;
+            let block = neighbour.unwrap_or_else(|| visible_target(&self.windows, self.selected_block.clone()));
+            match self.open_block_stream(block, minimized).await {
+                Ok(()) => switched_pane = true,
+                Err(error) if block_closed(&error) || missing_terminal(&error) => {
+                    closed.push(self.selected_block.clone());
+                }
+                Err(error) => return Err(error),
+            }
             if self.selected_block.is_empty() { break; }
         }
         self.publish();
-        if switched_pane && self.controlled {
-            self.focus_selected().await?;
-        }
         Ok(())
     }
     fn apply_program_details(&mut self, details: Value) {
@@ -1550,7 +1617,7 @@ impl Actor {
                 inner["type"].as_str(),
                 Some("session_view_changed" | "block_owner_changed" | "block_closed")
             ) && event["payload"]["session_id"] == self.selected_session {
-                self.refresh_close_view().await?;
+                self.refresh_close_view(None).await?;
             }
         }
         self.publish();
@@ -1601,7 +1668,19 @@ impl Actor {
         let creation = if value["type"] == "new_session" { value["requestId"].as_u64() } else { None };
         let tab_move=if value["type"]=="move_tab" {value["requestId"].as_u64()} else {None};
         let pane_move=if value["type"]=="move_pane" {value["requestId"].as_u64()} else {None};
-        if let Err(error)=self.command(value).await {self.command_error(error,navigation,false);}
+        if let Err(error) = self.command(value).await {
+            // The target can disappear while opening its first frame, taking
+            // control, or sending a deferred resize. Never replay the command.
+            if missing_session_view(&error) {
+                self.creating = false;
+                if let Err(error) = self.finish_ended_session().await { self.recover(error); }
+            } else if selected_terminal_gone(&error) {
+                self.creating = false;
+                self.handle_stream_error(error).await;
+            } else {
+                self.command_error(error,navigation,false);
+            }
+        }
         // Acknowledge failures too, so an optimistic order can roll back without retrying a mutation.
         if let Some(id)=creation {self.creation_id=id;self.publish();}
         if let Some(id)=tab_move {self.tab_move_id=id;self.publish();}
@@ -2098,9 +2177,12 @@ impl Actor {
                     self.replica = None;
                     self.screen = None;
                     self.selected_block.clear();
-                    if !self.selected_session.is_empty() {
-                        self.control.as_mut().context("not connected")?
-                            .call("session.detach", json!({"session_id":self.selected_session})).await?;
+                    if !self.selected_session.is_empty()
+                        && let Err(error) = self.control.as_mut().context("not connected")?
+                            .call("session.detach", json!({"session_id":self.selected_session})).await
+                        && !missing_terminal(&error)
+                    {
+                        return Err(error);
                     }
                 }
                 self.navigation_id = value["navigationId"].as_u64().unwrap_or(0);
@@ -2143,10 +2225,8 @@ impl Actor {
                 ensure!(value["session"].as_str()==Some(self.selected_session.as_str()),"The selected session changed; review the terminal before closing it");
                 let id=value["id"].as_str().filter(|s|!s.is_empty()).context("terminal ID required")?.to_owned();
                 let tab=value["type"]=="close_tab";
-                let old_window=self.windows.as_array().into_iter().flatten().position(|w|w["blocks"].as_array().into_iter().flatten().any(|b|b["id"]==self.selected_block)).unwrap_or(0);
-                let old_pane=if tab {0} else {self.windows[old_window]["blocks"].as_array().into_iter().flatten().position(|b|b["id"]==self.selected_block).unwrap_or(0)};
                 self.creating=true;self.error.clear();self.publish();
-                if !self.refresh_close_view().await? {self.creating=false;self.notice="Terminal already closed".into();self.publish();return Ok(());}
+                if !self.refresh_close_view(None).await? {self.creating=false;self.notice="Terminal already closed".into();self.publish();return Ok(());}
                 let exists=if tab {self.windows.as_array().into_iter().flatten().any(|w|w["id"]==id)}
                     else {self.windows.as_array().into_iter().flatten().any(|w|w["blocks"].as_array().into_iter().flatten().any(|b|b["id"]==id))};
                 if exists {
@@ -2168,12 +2248,7 @@ impl Actor {
                         Err(error) => return Err(error),
                     }
                 }
-                if self.refresh_close_view().await? && self.selected_block.is_empty() {
-                    let windows=self.windows.as_array().context("invalid window list")?;
-                    let fallback=windows.get(old_window).or_else(||windows.last()).and_then(|w|w["blocks"].as_array())
-                        .and_then(|blocks|blocks.get(old_pane).or_else(||blocks.last())).and_then(|b|b["id"].as_str()).map(str::to_owned);
-                    if let Some(block)=fallback {self.open_block(block).await?;}
-                }
+                self.refresh_close_view(None).await?;
                 self.creating=false;self.notice=if tab {"Tab closed"} else {"Pane closed"}.into();self.publish();
             }
             "undo_close" => {
@@ -2196,7 +2271,7 @@ impl Actor {
                 let restored=result?;
                 if restored["session_id"]==self.selected_session
                     && self.navigation_id>=self.latest_navigation.load(Ordering::Acquire)
-                    && self.refresh_close_view().await?
+                    && self.refresh_close_view(None).await?
                     && let Some(block) = restored["block_id"].as_str()
                 {
                     self.open_block(block.to_owned()).await?;
@@ -2260,7 +2335,9 @@ impl Actor {
                 if value["session"].is_string() && (!self.visible || self.paused || self.phase!="connected"
                     || value["session"]!=self.selected_session || value["block"]!=self.selected_block
                     || value["navigationId"].as_u64()!=Some(self.navigation_id)) {return Ok(());}
+                let target = self.input_target();
                 self.take_selected().await?;
+                if self.input_target() != target { return Ok(()); }
                 if let (Some(columns),Some(rows))=(value["columns"].as_u64(),value["rows"].as_u64())
                     && columns>0 && rows>0 {
                     self.control.as_mut().context("not connected")?.terminal(&self.selected_session,&self.selected_block,"resize",
@@ -2385,6 +2462,7 @@ impl Actor {
                     }
                 };
                 if let Err(e) = result {
+                    if missing_terminal(&e) { return Err(e); }
                     // A lost reply does not prove the server did not type the text.
                     // Reconnect, but never automatically replay input or paste.
                     if kind != "resize" { self.uncertain_input = Some(self.input_target()); }
@@ -2505,7 +2583,7 @@ impl Actor {
         }
         self.open_block_stream(block.clone(), keep_tiled).await?;
         let view = self.call_during_first_frame("session.view",json!({"session_id":self.selected_session})).await?;
-        self.reconcile_view(Some(view)).await?;
+        self.reconcile_view(Some(view), None).await?;
         if self.controlled && self.selected_block == block {
             // Returning to an owned pane skips take_selected, so restore its keyboard focus here.
             self.focus_selected().await?;
@@ -2634,13 +2712,18 @@ impl Actor {
         self.notice = "Viewing terminal; take control to type".into();
         Ok(())
     }
-    async fn refresh_close_view(&mut self) -> Result<bool> {
+    async fn finish_ended_session(&mut self) -> Result<()> {
+        self.clear_ended_session(self.selected_session.clone());
+        self.refresh_session_catalog().await?;
+        self.publish();
+        Ok(())
+    }
+    async fn refresh_close_view(&mut self, closed: Option<String>) -> Result<bool> {
         if self.selected_session.is_empty() {return Ok(false);}
-        match self.refresh_view().await {
+        match self.reconcile_view(None, closed).await {
             Ok(())=>Ok(true),
-            Err(error) if missing_terminal(&error) => {
-                self.clear_ended_session(self.selected_session.clone());
-                self.refresh_session_catalog().await?;
+            Err(error) if missing_session_view(&error) => {
+                self.finish_ended_session().await?;
                 Ok(false)
             }
             Err(error)=>Err(error)
@@ -2648,8 +2731,10 @@ impl Actor {
     }
     async fn take_selected(&mut self) -> Result<()> {
         ensure!(!self.selected_block.is_empty(),"Choose a terminal first");
+        let block = self.selected_block.clone();
         self.control.as_mut().context("not connected")?.call("session.own_block",json!({"session_id":self.selected_session,"block_ids":[self.selected_block],"mode":"take"})).await?;
         self.refresh_view().await?;
+        if self.selected_block != block { return Ok(()); }
         self.focus_selected().await
     }
     async fn focus_selected(&mut self) -> Result<()> {
@@ -2826,7 +2911,16 @@ fn program_candidates(process: &Value, status: &Value, terminal: &Value) -> Valu
     json!(names)
 }
 pub(super) fn missing_terminal(error: &anyhow::Error) -> bool {
-    error.downcast_ref::<concertina_core::control::RpcError>().is_some_and(|e|matches!(e.code.as_str(),"not_found"|"session_not_found"))
+    error.downcast_ref::<RpcError>().is_some_and(|e|matches!(e.code.as_str(),"not_found"|"session_not_found"))
+}
+fn missing_session_view(error: &anyhow::Error) -> bool {
+    missing_terminal(error) && error.downcast_ref::<RpcError>().is_some_and(|rpc| rpc.method == "session.view")
+}
+// A missing resource on another operation (e.g. undo or rename) is not a pane exit.
+fn selected_terminal_gone(error: &anyhow::Error) -> bool {
+    block_closed(error) || missing_terminal(error) && error.downcast_ref::<RpcError>().is_some_and(|rpc|
+        matches!(rpc.method.as_str(), "data.connect" | "session.own_block" | "session.disown_block"
+            | "block.event" | "com.superlogical.terminal.resize" | "com.superlogical.terminal.set_theme"))
 }
 fn clear_ownership_error(error: &mut String) {
     if matches!(error.as_str(),"Take control before typing"|"Take control before typing or resizing") {error.clear();}

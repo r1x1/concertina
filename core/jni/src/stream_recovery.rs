@@ -8,6 +8,27 @@ pub(super) struct StreamRecovery {
 }
 
 impl Actor {
+    // A close can beat the session event on the independent control socket.
+    // Keep the control connection and resolve the selection from its live view.
+    pub(super) async fn handle_stream_error(&mut self, error: anyhow::Error) {
+        if self.control.is_none() || self.selected_block.is_empty() || !selected_terminal_gone(&error) {
+            self.recover(error);
+            return;
+        }
+        self.commands.discard_input();
+        let closed = (block_closed(&error) || error.downcast_ref::<RpcError>()
+            .is_some_and(|rpc| rpc.method == "data.connect"))
+            .then(|| self.selected_block.clone());
+        self.refresh_after_stream_close(closed).await;
+    }
+
+    pub(super) async fn refresh_after_stream_close(&mut self, closed: Option<String>) {
+        self.activity_full = true;
+        if let Err(error) = self.refresh_close_view(closed).await {
+            self.recover(error);
+        }
+    }
+
     pub(super) fn cancel_stream_recovery(&mut self) {
         self.stream_recovery = None;
         self.awaiting_snapshot = false;
@@ -63,6 +84,7 @@ impl Actor {
             return Ok(());
         };
         match result {
+            Err(error) if block_closed(&error) => return Err(error),
             Err(_) if work.resume => {
                 // The normal control reader dispatches the ticket reply. Remain responsive
                 // to pause, navigation, ownership changes and a failed control socket.
