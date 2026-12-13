@@ -2,6 +2,7 @@
 pub mod control;
 pub mod data;
 pub mod download;
+pub mod files;
 pub mod ghostty;
 pub mod snapshot;
 pub mod transport;

@@ -7,6 +7,7 @@ mod shell_directory;
 mod updates;
 mod job_status;
 mod uploads;
+mod files;
 mod forwards;
 mod ports;
 mod mirror;

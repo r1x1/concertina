@@ -295,3 +295,189 @@ async fn premature_upgrade_retries_with_the_issued_upload_ticket() {
     let (phase, error, _) = run("require_ticket").await;
     assert_eq!(phase, Phase::Done, "{error}");
 }
+
+async fn browser_control(listener: &tokio::net::TcpListener) -> Ws {
+    let mut control = accept(listener, CONTROL).await;
+    let hello = request(&mut control).await;
+    control
+        .send(Message::Text(
+            json!({"type":"welcome","protocol":CONTROL,"api_revision":hello["api_revision"],
+        "limits":{"max_message_bytes":65536}})
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    let attach = request(&mut control).await;
+    assert_eq!(attach["method"], "session.attach");
+    reply(&mut control, &attach, json!({})).await;
+    control
+}
+
+#[tokio::test]
+async fn files_list_the_original_pane_with_a_prefix() {
+    use concertina_core::{control::Control, files};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = Endpoint::new(
+        &format!("http://{}", listener.local_addr().unwrap()),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let server = tokio::spawn(async move {
+        let mut control = browser_control(&listener).await;
+        let list = request(&mut control).await;
+        assert_eq!(list["method"], "com.superlogical.terminal.list_dir");
+        assert_eq!(
+            list["payload"],
+            json!({"session_id":"s","block_id":"pane",
+            "args":{"path":"","files":true,"prefix":"foo"}})
+        );
+        reply(&mut control, &list, json!({"status":"ok","path":"/work"})).await;
+    });
+    let mut client = Control::connect_workspace(endpoint, None).await.unwrap();
+    client.attach("s").await.unwrap();
+    assert_eq!(
+        files::list_dir(&mut client, "s", "pane", "", "foo")
+            .await
+            .unwrap()["path"],
+        "/work"
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn files_use_detached_blocks_and_close_them_even_on_failure_or_cancel() {
+    use concertina_core::files::{Archive, Transfer};
+    for mode in ["download", "upload", "mismatch", "cancel", "glob"] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = Endpoint::new(
+            &format!("http://{}", listener.local_addr().unwrap()),
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        let (tx, rx) = oneshot::channel();
+        let server = tokio::spawn(async move {
+            let mut control = browser_control(&listener).await;
+            for id in ["pane", "fs"] {
+                let describe = request(&mut control).await;
+                assert_eq!(describe["method"], "session.describe_block");
+                assert_eq!(describe["payload"]["block_id"], id);
+                let host = if mode == "mismatch" && id == "fs" {
+                    "other"
+                } else {
+                    "local"
+                };
+                reply(&mut control, &describe, json!({"block":{"host_id":host}})).await;
+                if id == "pane" {
+                    let create = request(&mut control).await;
+                    assert_eq!(create["method"], "session.new_block");
+                    assert_eq!(create["payload"]["flavor"], "com.superlogical.fs.fs");
+                    if mode == "cancel" {
+                        tx.send(()).unwrap();
+                        reply(&mut control, &create, json!({"block_id":"fs"})).await;
+                        break;
+                    }
+                    reply(&mut control, &create, json!({"block_id":"fs"})).await;
+                }
+            }
+            if matches!(mode, "download" | "upload") {
+                let begin = request(&mut control).await;
+                assert_eq!(begin["payload"]["block_id"], "fs");
+                assert_eq!(begin["method"], format!("com.superlogical.fs.{mode}_begin"));
+                if mode == "download" {
+                    assert_eq!(
+                        begin["payload"]["args"],
+                        json!({"ref":"ref","paths":["/dir","/file"],"recursive":true})
+                    );
+                } else {
+                    assert_eq!(
+                        begin["payload"]["args"],
+                        json!({"ref":"ref","path":"/dir/","roots":1,"entries":3,"size":2})
+                    );
+                }
+                reply(
+                    &mut control,
+                    &begin,
+                    json!({"ticket":"MDEyMzQ1Njc4OWFiY2RlZg","roots":2,"entries":3,"size":2}),
+                )
+                .await;
+                let mut stream = accept(&listener, BYTES).await;
+                assert_eq!(
+                    stream.next().await.unwrap().unwrap(),
+                    Message::binary(b"\x010123456789abcdef".as_slice())
+                );
+                let mut welcome = vec![0; 32];
+                welcome[0] = 0x81;
+                welcome[24] = 1;
+                stream.send(Message::binary(welcome)).await.unwrap();
+                if mode == "download" {
+                    stream.send(Message::binary("archive")).await.unwrap();
+                    stream.send(Message::binary("")).await.unwrap();
+                } else {
+                    assert_eq!(
+                        stream.next().await.unwrap().unwrap(),
+                        Message::binary("archive")
+                    );
+                    assert!(matches!(
+                        stream.next().await.unwrap().unwrap(),
+                        Message::Ping(_)
+                    ));
+                    stream.flush().await.unwrap();
+                    assert_eq!(stream.next().await.unwrap().unwrap(), Message::binary(""));
+                }
+                stream
+                    .close(Some(CloseFrame {
+                        code: CloseCode::Normal,
+                        reason: "".into(),
+                    }))
+                    .await
+                    .unwrap();
+            }
+            let close = request(&mut control).await;
+            assert_eq!(close["method"], "block.close");
+            assert_eq!(close["payload"], json!({"session_id":"s","block_id":"fs"}));
+            reply(&mut control, &close, json!({})).await;
+        });
+        let path = std::env::temp_dir().join(format!("concertina-files-{}", std::process::id()));
+        std::fs::write(&path, if mode == "upload" { "archive" } else { "" }).unwrap();
+        let archive = if mode == "upload" {
+            Archive::Upload {
+                directory: "/dir/".into(),
+                roots: 1,
+                entries: 3,
+                size: 2,
+            }
+        } else {
+            Archive::Download {
+                paths: vec![
+                    "/dir".into(),
+                    if mode == "glob" { "/f*" } else { "/file" }.into(),
+                ],
+                max_bytes: 100,
+            }
+        };
+        let transfer = Transfer {
+            endpoint,
+            session: "s",
+            pane: "pane",
+            reference: "ref",
+            staged: &path,
+            archive,
+        };
+        let (phase, error) = transfer.run(rx, |_, _, _| {}).await;
+        server.await.unwrap();
+        assert_eq!(
+            phase,
+            match mode {
+                "cancel" => Phase::Canceled,
+                "mismatch" | "glob" => Phase::Failed,
+                _ => Phase::Done,
+            },
+            "{mode}: {error}"
+        );
+        if mode == "download" {
+            assert_eq!(std::fs::read(&path).unwrap(), b"archive");
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+}

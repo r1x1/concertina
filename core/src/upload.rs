@@ -135,84 +135,7 @@ pub async fn upload_in_session(
         ws = Some(upgrade?);
         let stream = ws.as_mut().unwrap();
         bytes_handshake(stream, &ticket, request.endpoint.timeout).await?;
-        phase = Phase::Sending;
-        progress(phase, 0, size);
-        let mut sent = 0;
-        let mut acknowledged = 0;
-        let mut checkpoints = BTreeSet::new();
-        let mut checkpoint = 0;
-        // Pipeline checkpoints rather than paying an RTT for each chunk. A pong
-        // confirms transport receipt of preceding frames, not file commit.
-        const CHECKPOINT: u64 = 256 * 1024;
-        let mut last_checkpoint=tokio::time::Instant::now();
-        const IN_FLIGHT: u64 = 4 * 1024 * 1024;
-        let mut buffer = [0u8; 16384];
-        while sent < size {
-            let limit = ((size - sent) as usize).min(buffer.len());
-            let count = file.read(&mut buffer[..limit])?;
-            ensure!(count > 0, "Staged file changed during upload");
-            tokio::time::timeout(
-                Duration::from_secs(30),
-                stream.send(Message::Binary(buffer[..count].to_vec().into())),
-            )
-            .await
-            .context("Upload stalled")??;
-            sent += count as u64;
-            if sent - checkpoint >= CHECKPOINT || sent == size || last_checkpoint.elapsed()>=Duration::from_millis(250) {
-                last_checkpoint=tokio::time::Instant::now();
-                checkpoint = sent;
-                let mut ping = b"rex-upload".to_vec();
-                ping.extend(sent.to_le_bytes());
-                checkpoints.insert(sent);
-                tokio::time::timeout(
-                    Duration::from_secs(30),
-                    stream.send(Message::Ping(ping.into())),
-                )
-                .await
-                .context("Upload checkpoint stalled")??;
-            }
-            // Poll pending replies while writing, but never cancel a partially
-            // completed Sink::send. WebSocket next() retains its buffered state.
-            while let Some(message) = stream.next().now_or_never() {
-                let message = message.context("Upload connection lost")??;
-                if acknowledge(message, &mut checkpoints, &mut acknowledged)? {
-                    progress(phase, acknowledged, size);
-                }
-                stream.flush().await?;
-            }
-            while sent - acknowledged >= IN_FLIGHT {
-                receive_ack(stream, &mut checkpoints, &mut acknowledged, size, &progress).await?;
-            }
-        }
-        while acknowledged < size {
-            receive_ack(stream, &mut checkpoints, &mut acknowledged, size, &progress).await?;
-        }
-        ensure!(
-            file.read(&mut [0u8; 1])? == 0,
-            "Staged file changed during upload"
-        );
-        // Anything after attempting EOF may have inserted the path: never offer a blind retry.
-        phase = Phase::Finishing;
-        progress(phase, sent, size);
-        stream.send(Message::Binary(Vec::new().into())).await?;
-        tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                match stream.next().await.context("Upload connection lost")?? {
-                    Message::Close(Some(close)) if close.code == CloseCode::Normal => {
-                        let _ = stream.flush().await;
-                        return Ok::<(), anyhow::Error>(());
-                    }
-                    Message::Close(_) => bail!("Server refused the file upload"),
-                    Message::Ping(_) | Message::Pong(_) => stream.flush().await?,
-                    _ => bail!("Unexpected upload response"),
-                }
-            }
-        })
-        .await
-        .context("Upload confirmation timed out")??;
-        phase = Phase::Done;
-        progress(phase, sent, size);
-        Ok(())
+        send_file(stream, &mut file, size, &mut phase, &progress).await
     };
     let outcome = tokio::select! {biased;result=operation=>Some(result),_= &mut cancel=>None};
     if let Some(stream) = ws.as_mut() {
@@ -314,4 +237,91 @@ async fn receive_ack(
     })
     .await
     .context("Upload reception timed out")?
+}
+
+pub(crate) async fn send_file(
+    stream: &mut Ws,
+    file: &mut std::fs::File,
+    size: u64,
+    phase: &mut Phase,
+    progress: &impl Fn(Phase, u64, u64),
+) -> anyhow::Result<()> {
+    *phase = Phase::Sending;
+    progress(*phase, 0, size);
+    let mut sent = 0;
+    let mut acknowledged = 0;
+    let mut checkpoints = BTreeSet::new();
+    let mut checkpoint = 0;
+    // Pipeline checkpoints rather than paying an RTT for each chunk. A pong
+    // confirms transport receipt of preceding frames, not file commit.
+    const CHECKPOINT: u64 = 256 * 1024;
+    let mut last_checkpoint=tokio::time::Instant::now();
+    const IN_FLIGHT: u64 = 4 * 1024 * 1024;
+    let mut buffer = [0u8; 16384];
+    while sent < size {
+        let limit = ((size - sent) as usize).min(buffer.len());
+        let count = file.read(&mut buffer[..limit])?;
+        ensure!(count > 0, "Staged file changed during upload");
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            stream.send(Message::Binary(buffer[..count].to_vec().into())),
+        )
+        .await
+        .context("Upload stalled")??;
+        sent += count as u64;
+        if sent - checkpoint >= CHECKPOINT || sent == size || last_checkpoint.elapsed()>=Duration::from_millis(250) {
+            last_checkpoint=tokio::time::Instant::now();
+            checkpoint = sent;
+            let mut ping = b"rex-upload".to_vec();
+            ping.extend(sent.to_le_bytes());
+            checkpoints.insert(sent);
+            tokio::time::timeout(
+                Duration::from_secs(30),
+                stream.send(Message::Ping(ping.into())),
+            )
+            .await
+            .context("Upload checkpoint stalled")??;
+        }
+        // Poll pending replies while writing, but never cancel a partially
+        // completed Sink::send. WebSocket next() retains its buffered state.
+        while let Some(message) = stream.next().now_or_never() {
+            let message = message.context("Upload connection lost")??;
+            if acknowledge(message, &mut checkpoints, &mut acknowledged)? {
+                progress(*phase, acknowledged, size);
+            }
+            stream.flush().await?;
+        }
+        while sent - acknowledged >= IN_FLIGHT {
+            receive_ack(stream, &mut checkpoints, &mut acknowledged, size, progress).await?;
+        }
+    }
+    while acknowledged < size {
+        receive_ack(stream, &mut checkpoints, &mut acknowledged, size, progress).await?;
+    }
+    ensure!(
+        file.read(&mut [0u8; 1])? == 0,
+        "Staged file changed during upload"
+    );
+    // Anything after attempting EOF may have committed the upload: never offer a blind retry.
+    *phase = Phase::Finishing;
+    progress(*phase, sent, size);
+    stream.send(Message::Binary(Vec::new().into())).await?;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            match stream.next().await.context("Upload connection lost")?? {
+                Message::Close(Some(close)) if close.code == CloseCode::Normal => {
+                    let _ = stream.flush().await;
+                    return Ok::<(), anyhow::Error>(());
+                }
+                Message::Close(_) => bail!("Server refused the file upload"),
+                Message::Ping(_) | Message::Pong(_) => stream.flush().await?,
+                _ => bail!("Unexpected upload response"),
+            }
+        }
+    })
+    .await
+    .context("Upload confirmation timed out")??;
+    *phase = Phase::Done;
+    progress(*phase, sent, size);
+    Ok(())
 }

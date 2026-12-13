@@ -1,7 +1,7 @@
 use crate::job_status::JobStatus;
 use anyhow::{Context, Result};
 use concertina_core::{
-    download,
+    download, files,
     transport::Endpoint,
     upload::{self, Phase, Request},
 };
@@ -82,9 +82,30 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
     let session = field("session")?;
     let block = field("block")?;
     let path = field("path")?;
-    let name = field(if receiving { "source" } else { "name" })?;
     let max_bytes = value["max_bytes"].as_u64().unwrap_or(0);
     let reference = field("ref")?;
+    let archive = if value["archive"] == true {
+        Some(if receiving {
+            files::Archive::Download {
+                paths: serde_json::from_value(value["paths"].clone())?,
+                max_bytes,
+            }
+        } else {
+            files::Archive::Upload {
+                directory: field("directory")?,
+                roots: value["roots"].as_u64().context("Missing root count")?,
+                entries: value["entries"].as_u64().context("Missing entry count")?,
+                size: value["size"].as_u64().context("Missing content size")?,
+            }
+        })
+    } else {
+        None
+    };
+    let name = if archive.is_none() {
+        field(if receiving { "source" } else { "name" })?
+    } else {
+        String::new()
+    };
     let batch = value["batch"]
         .as_u64()
         .filter(|id| *id != 0)
@@ -143,7 +164,17 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
                         last.set(Some((phase, std::time::Instant::now())));
                         shared.set(upload::status(phase, sent, total, ""));
                     };
-                    let (phase, error) = if receiving {
+                    let (phase, error) = if let Some(archive) = archive {
+                        let transfer = files::Transfer {
+                            endpoint,
+                            session: &session,
+                            pane: &block,
+                            reference: &reference,
+                            staged: Path::new(&path),
+                            archive,
+                        };
+                        runtime.block_on(transfer.run(rx, progress))
+                    } else if receiving {
                         runtime.block_on(download::download(
                             download::Request {
                                 endpoint,

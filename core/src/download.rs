@@ -61,48 +61,7 @@ pub async fn download(
             }
             Err(error) => return Err(error),
         };
-        // Check both the advertised size and each chunk before it reaches storage.
-        let total = ticket["size"].as_u64().unwrap_or(0);
-        checked_size(0, total, request.max_bytes)?;
-        let mut stream = upgrade?;
-        bytes_handshake(&mut stream, &ticket, request.endpoint.timeout).await?;
-        let mut file = BufWriter::new(
-            OpenOptions::new()
-                .write(true)
-                .truncate(true)
-                .open(request.destination)
-                .context("Could not stage the download")?,
-        );
-        progress(Phase::Receiving, 0, total);
-        let mut received = 0_u64;
-        let mut eof = false;
-        loop {
-            let message = tokio::time::timeout(Duration::from_secs(30), stream.next())
-                .await
-                .context("Download stalled")?
-                .context("Download connection ended before the file was complete")??;
-            match message {
-                Message::Binary(bytes) if !eof => {
-                    if bytes.is_empty() {
-                        eof = true;
-                    } else {
-                        received = checked_size(received, bytes.len() as u64, request.max_bytes)?;
-                        file.write_all(&bytes)
-                            .context("Could not stage the download")?;
-                        progress(Phase::Receiving, received, total);
-                    }
-                }
-                Message::Close(Some(close)) if eof && close.code == CloseCode::Normal => {
-                    file.flush().context("Could not finish the download")?;
-                    let _ = tokio::time::timeout(Duration::from_secs(2), stream.flush()).await;
-                    progress(Phase::Done, received, received);
-                    return Ok(Phase::Done);
-                }
-                Message::Close(_) => bail!("Rex closed the stream before the download finished"),
-                Message::Ping(_) | Message::Pong(_) => stream.flush().await?,
-                _ => bail!("Unexpected download response"),
-            }
-        }
+        receive_file(upgrade?, &ticket, request.endpoint.timeout, request.destination, request.max_bytes, progress).await
     };
     let result: Option<Result<Phase>> = tokio::select! {
         biased;
@@ -116,6 +75,59 @@ pub async fn download(
         Some(Ok(phase)) => (phase, String::new()),
         Some(Err(error)) => (Phase::Failed, error.to_string()),
         None => (Phase::Canceled, String::new()),
+    }
+}
+
+pub(crate) async fn receive_file(
+    mut stream: crate::transport::Ws,
+    ticket: &serde_json::Value,
+    timeout: Duration,
+    destination: &Path,
+    max_bytes: u64,
+    progress: impl Fn(Phase, u64, u64),
+) -> Result<Phase> {
+    // Check both the advertised size and each chunk before it reaches storage.
+    let size = ticket["size"].as_u64().unwrap_or(0);
+    // Filesystem tickets count content only. Tar headers and padding also consume space.
+    let total = if ticket.get("roots").is_some() { 0 } else { size };
+    checked_size(0, size, max_bytes)?;
+    bytes_handshake(&mut stream, ticket, timeout).await?;
+    let mut file = BufWriter::new(
+        OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(destination)
+            .context("Could not stage the download")?,
+    );
+    progress(Phase::Receiving, 0, total);
+    let mut received = 0_u64;
+    let mut eof = false;
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(30), stream.next())
+            .await
+            .context("Download stalled")?
+            .context("Download connection ended before the file was complete")??;
+        match message {
+            Message::Binary(bytes) if !eof => {
+                if bytes.is_empty() {
+                    eof = true;
+                } else {
+                    received = checked_size(received, bytes.len() as u64, max_bytes)?;
+                    file.write_all(&bytes)
+                        .context("Could not stage the download")?;
+                    progress(Phase::Receiving, received, total);
+                }
+            }
+            Message::Close(Some(close)) if eof && close.code == CloseCode::Normal => {
+                file.flush().context("Could not finish the download")?;
+                let _ = tokio::time::timeout(Duration::from_secs(2), stream.flush()).await;
+                progress(Phase::Done, received, received);
+                return Ok(Phase::Done);
+            }
+            Message::Close(_) => bail!("Rex closed the stream before the download finished"),
+            Message::Ping(_) | Message::Pong(_) => stream.flush().await?,
+            _ => bail!("Unexpected download response"),
+        }
     }
 }
 

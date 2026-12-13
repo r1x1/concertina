@@ -45,7 +45,7 @@ fn process_path(process: &Value, windows: bool) -> Option<&str> {
     })
 }
 
-async fn reported(
+pub(super) async fn reported(
     control: &mut Control,
     session: &str,
     pane: &str,

@@ -10,6 +10,7 @@ object NativeBridge {
     @JvmStatic external fun poll(handle: Long, after: Long): String
     @JvmStatic external fun awaitUpdate(handle: Long, after: Long, timeoutMs: Long): Long
     @JvmStatic external fun readUpdate(handle: Long, after: Long): ByteArray
+    @JvmStatic external fun listDirectory(request: String): String
     @JvmStatic external fun uploadBatchCreate(): Long
     @JvmStatic external fun uploadBatchDestroy(handle: Long)
     @JvmStatic external fun transferAwait(handle: Long,after: Long): String
