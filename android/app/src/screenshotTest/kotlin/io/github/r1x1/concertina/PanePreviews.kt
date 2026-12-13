@@ -73,7 +73,7 @@ fun ExpandedPaneOverview() {
                 PaneOverviewDropdown(expanded = true, onDismiss = {}) {
                     PaneOverviewContent(
                         PaneOverview(tab, pane, "Mobile", state, server, status, null, true, true),
-                        window, state.programs, state.titles, null, emptyMap(), onSelect = {}, onDismiss = {},
+                        window, state.programs, state.titles, null, emptyMap(), onSelect = {},
                     )
                 }
             }, toolbar = { Spacer(Modifier.height(144.dp)) })

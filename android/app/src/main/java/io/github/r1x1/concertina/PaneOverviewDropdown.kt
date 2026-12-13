@@ -69,7 +69,6 @@ private enum class OverviewPage(val label: String) {
     screen: TerminalScreen?,
     frames: Map<String, TerminalScreen>,
     onSelect: (String) -> Unit,
-    onDismiss: () -> Unit,
 ) {
     var page by remember { mutableStateOf(OverviewPage.OVERVIEW) }
     val scheme = MaterialTheme.colorScheme
@@ -96,7 +95,7 @@ private enum class OverviewPage(val label: String) {
         val gutter = if (maxWidth < 350.dp) 10.dp else 16.dp
         Column(Modifier.fillMaxWidth().heightIn(min = minHeight).verticalScroll(rememberScrollState())
             .padding(horizontal = gutter).padding(top = 12.dp, bottom = 10.dp)) {
-            OverviewIdentity(details, onDismiss, arrival)
+            OverviewIdentity(details, arrival)
             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 CalmStatusDot(if (details.ready) workspaceConnectedColor() else scheme.onSurfaceVariant, false)
@@ -127,7 +126,7 @@ private enum class OverviewPage(val label: String) {
     }
 }
 
-@Composable private fun OverviewIdentity(details: PaneOverview, onDismiss: () -> Unit, arrival: Modifier) {
+@Composable private fun OverviewIdentity(details: PaneOverview, arrival: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val pane = details.pane
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -144,10 +143,6 @@ private enum class OverviewPage(val label: String) {
                 Text(if (multi) "$program · Pane ${details.index} of ${details.tab.panes.size}" else program,
                     color = scheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 19.sp)
             }
-        }
-        IconButton(onClick = onDismiss, modifier = Modifier.background(scheme.surfaceContainerHighest, CircleShape)
-            .semantics { contentDescription = "Close terminal overview" }) {
-            ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(20.dp))
         }
     }
 }

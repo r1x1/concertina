@@ -616,7 +616,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         screen = frame.takeIf { !nav.pending && (preview || selected == state.selectedBlock) },
                                         frames = client.paneFrames,
                                         onSelect = ::openPane,
-                                        onDismiss = { overviewOpen = false },
                                     )
                                 }
                             }

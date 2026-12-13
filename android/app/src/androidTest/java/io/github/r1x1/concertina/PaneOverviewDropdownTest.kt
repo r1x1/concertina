@@ -76,7 +76,7 @@ class PaneOverviewDropdownTest {
                                     PaneOverviewContent(
                                         PaneOverview(tab,pane,"Mobile",state,server,status,activity,true,true),
                                         window,programs,state.titles,frame,programs.mapValues { frame },
-                                        onSelect={ selected=it },onDismiss={ open=false },
+                                        onSelect={ selected=it },
                                     )
                                 }
                             }, toolbar = { Spacer(Modifier.height(toolbarHeight.dp).testTag("toolbar")) })
@@ -140,7 +140,7 @@ class PaneOverviewDropdownTest {
         ui.onNodeWithText("Pane ID").assertDoesNotExist()
     }
 
-    @Test fun mapSwitchesTheDetailsAndCloseAndHeaderDismiss() {
+    @Test fun mapSwitchesTheDetailsAndHeaderDismissesTheOverview() {
         show()
         header().performClick()
         ui.onNodeWithContentDescription("Layout pane zsh").performTouchInput { click() }
@@ -148,9 +148,7 @@ class PaneOverviewDropdownTest {
         ui.onNodeWithContentDescription("Layout pane zsh").assertIsSelected()
         ui.onNodeWithContentDescription("Layout pane concertina").performClick()
         detail(path).assertIsDisplayed()
-        ui.onNodeWithContentDescription("Close terminal overview").performClick()
-        panel().assertDoesNotExist()
-        header().performClick()
+        ui.onNodeWithContentDescription("Close terminal overview").assertDoesNotExist()
         header().performClick()
         panel().assertDoesNotExist()
     }
