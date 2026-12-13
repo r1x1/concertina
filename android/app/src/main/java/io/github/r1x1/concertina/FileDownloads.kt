@@ -289,44 +289,17 @@ private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,prog
         return
     }
     if (active != null) FloatingNotice(active, timeout = null) {
-        val sizeDetail = formatTransferProgress(downloads.bytesReceived, downloads.bytesTotal)
-        val detail = listOf(active.server.label, sizeDetail).filter { it.isNotBlank() }.joinToString(" · ")
-        TransferNotice(
-            title = "Downloading",
-            fileName = active.name,
-            progress = downloads.fraction,
-            accent = scheme.primary,
-            modifier = Modifier.semantics { paneTitle = "File download" },
-            direction = ChromeIcon.DOWN,
-            actions = { NoticeAction("Cancel", onClick = downloads::cancel) },
-        ) {
-            if (detail.isNotBlank()) Text(detail, style = NoticeType.detail, color = scheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        DownloadNoticeContent(active, downloads.fraction, downloads.bytesReceived, downloads.bytesTotal, downloads::cancel)
     }
     if (prompt == null && completed != null) FloatingNotice(
         completed,
         timeout=10_000L,
         onDismiss={downloads.dismissCompleted(completed)},
     ) {
-        val accent = noticeToneColor(NoticeTone.SUCCESS)
-        val detail = listOf(
-            completed.bytesTotal.takeIf { it > 0L }?.let(::formatTransferBytes).orEmpty(),
-            completed.target.server.label,
-        ).filter { it.isNotBlank() }.joinToString(" · ")
-        NoticeLayout(
-            accent = accent,
-            icon = { ChromeSymbol(ChromeIcon.CHECK, Modifier.size(20.dp), accent) },
-            actions = {
-                NoticeAction("Share", description = "Share downloaded file") { downloads.shareCompleted(completed) }
-                NoticeAction("Open", primary = true, description = "Open downloaded file") { downloads.openCompleted(completed) }
-            },
-        ) {
-            Text("Saved ${completed.target.name}", style = NoticeType.title, color = scheme.onSurface,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotBlank()) Text(detail, style = NoticeType.detail, color = scheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        SavedFileNoticeContent(completed.target, completed.bytesTotal,
+            onShare = { downloads.shareCompleted(completed) },
+            onOpen = { downloads.openCompleted(completed) },
+        )
     }
     if (prompt != null) {
         val target=prompt
@@ -355,4 +328,55 @@ private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,prog
             dismissButton={TextButton(onClick={downloads.prompt=null}) {Text("Cancel")}})
     }
     if (prompt == null && completed == null) MessageNotice(downloads.notice) { downloads.notice = "" }
+}
+
+@Composable internal fun DownloadNoticeContent(
+    target: FileDownloadTarget,
+    progress: Float?,
+    bytesReceived: Long,
+    bytesTotal: Long,
+    onCancel: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val sizeDetail = formatTransferProgress(bytesReceived, bytesTotal)
+    val detail = listOf(target.server.label, sizeDetail).filter { it.isNotBlank() }.joinToString(" · ")
+    TransferNotice(
+        title = "Downloading",
+        fileName = target.name,
+        progress = progress,
+        accent = scheme.primary,
+        modifier = Modifier.semantics { paneTitle = "File download" },
+        direction = ChromeIcon.DOWN,
+        actions = { NoticeAction("Cancel", onClick = onCancel) },
+    ) {
+        if (detail.isNotBlank()) Text(detail, style = NoticeType.detail, color = scheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable internal fun SavedFileNoticeContent(
+    target: FileDownloadTarget,
+    bytesTotal: Long,
+    onShare: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = noticeToneColor(NoticeTone.SUCCESS)
+    val detail = listOf(
+        bytesTotal.takeIf { it > 0L }?.let(::formatTransferBytes).orEmpty(),
+        target.server.label,
+    ).filter { it.isNotBlank() }.joinToString(" · ")
+    NoticeLayout(
+        accent = accent,
+        icon = { ChromeSymbol(ChromeIcon.CHECK, Modifier.size(20.dp), accent) },
+        actions = {
+            NoticeAction("Share", description = "Share downloaded file", onClick = onShare)
+            NoticeAction("Open", primary = true, description = "Open downloaded file", onClick = onOpen)
+        },
+    ) {
+        Text("Saved ${target.name}", style = NoticeType.title, color = scheme.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (detail.isNotBlank()) Text(detail, style = NoticeType.detail, color = scheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
