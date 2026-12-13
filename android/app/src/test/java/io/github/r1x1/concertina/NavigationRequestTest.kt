@@ -42,4 +42,20 @@ class NavigationRequestTest {
         assertFalse(request.acknowledge(old.copy(navigationId = 3)).pending)
     }
 
+    @Test fun aPaneThatClosesBeforeItsFirstFrameReleasesThePendingSelection() {
+        val request = NavigationRequest(session = "work", block = "shell", id = 7)
+        val other = WindowItem("tab", "Tab", listOf(BlockItem("other", "Other")))
+        val next = AppState(phase = "connected", navigationId = 7, selectedSession = "work",
+            selectedBlock = "other", windows = listOf(other))
+        assertTrue(request.acknowledge(next.copy(navigationId = 6)).pending)
+        assertTrue(request.acknowledge(next.copy(selectedSession = "source")).pending)
+        assertTrue(request.acknowledge(next.copy(phase = "reconnecting")).pending)
+        assertTrue(request.acknowledge(next.copy(windows = listOf(other.copy(
+            blocks = other.blocks + BlockItem("shell", "Shell"))))).pending)
+        assertFalse(request.acknowledge(next).pending)
+        val opening = request.acknowledge(next.copy(selectedBlock = "shell"))
+        assertTrue(opening.pending)
+        assertFalse(opening.acknowledge(next.copy(selectedBlock = "", windows = emptyList())).pending)
+    }
+
 }
