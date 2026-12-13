@@ -1,21 +1,17 @@
 package io.github.r1x1.concertina
 
-import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class ServerIconPickerTest {
@@ -25,11 +21,6 @@ class ServerIconPickerTest {
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {ServerIconPicker(selected.value) {selected.value=it}}}
         ServerIcon.entries.forEach {icon->
             ui.onNodeWithContentDescription("Choose server icon").performClick()
-            if(icon==ServerIcon.GLOBE) {
-                ui.onNode(isPopup()).captureToImage().asAndroidBitmap().let {bitmap->
-                    File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"server-icon-picker-light.png").outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
-                }
-            }
             ui.onNode(hasText(icon.label) and hasAnyAncestor(isPopup())).performClick()
             ui.onNode(isPopup()).assertDoesNotExist()
             ui.runOnIdle {assertEquals(icon,selected.value)}

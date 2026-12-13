@@ -1,16 +1,13 @@
 package io.github.r1x1.concertina
 
-import android.graphics.Bitmap
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class ServerEditorCompactTest {
     @get:Rule val ui=createComposeRule()
@@ -156,11 +153,7 @@ class ServerEditorCompactTest {
                 assertEquals(file.center.y,paste.center.y,2f)
                 assertTrue(file.left>=paste.right)
                 ui.onNodeWithContentDescription("Choose server icon").performScrollTo().assertIsDisplayed()
-                val instrumentation=InstrumentationRegistry.getInstrumentation();ui.waitForIdle();instrumentation.waitForIdleSync();Thread.sleep(300)
-                File(instrumentation.targetContext.cacheDir,"server-editor-compact-${if(value) "dark" else "light"}.png").outputStream().use {
-                    instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG,100,it)
-                }
             }
-        } finally {runBlocking {NetworkSettings.removeKey(endpoint)}}
+        } finally {runBlocking {NetworkSettings.selectedKey(endpoint)?.let {NetworkSettings.deleteKey(it)}}}
     }
 }

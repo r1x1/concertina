@@ -84,17 +84,6 @@ class NetworkTest {
             }
         } finally {NativeBridge.destroy(handle)}
     }
-    @Test fun privateKeysAreEncryptedInPreferences() = runBlocking {
-        val endpoint="ssh://key-test@127.0.0.1:2222"
-        val pair=java.security.KeyPairGenerator.getInstance("RSA").apply {initialize(2048)}.generateKeyPair()
-        val text="-----BEGIN PRIVATE KEY-----\n"+android.util.Base64.encodeToString(pair.private.encoded,android.util.Base64.NO_WRAP)+"\n-----END PRIVATE KEY-----\n"
-        try {
-            assertNull(NetworkSettings.importKey(endpoint,text,""))
-            assertTrue(NetworkSettings.hasKey(endpoint))
-            val stored=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("network",0).getString("ssh_library","")!!
-            assertFalse(stored.contains("PRIVATE KEY"));assertFalse(stored.contains(text))
-        } finally {NetworkSettings.selectedKey(endpoint)?.let {NetworkSettings.deleteKey(it)}}
-    }
     @Test fun invalidControlServerAndMalformedKeyAreRejected() = runBlocking {
         assertNotNull(NetworkSettings.save(true,"https://user:secret@host"))
         val endpoint="ssh://tester@127.0.0.1:2222"

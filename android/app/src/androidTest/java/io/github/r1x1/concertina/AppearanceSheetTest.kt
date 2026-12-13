@@ -1,12 +1,9 @@
 package io.github.r1x1.concertina
 
 import android.app.Application
-import android.graphics.Bitmap
 import android.os.Build
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -21,7 +18,6 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class AppearanceSheetTest {
@@ -166,16 +162,5 @@ class AppearanceSheetTest {
                 assertEquals("pumice",third.theme(false).id)
             }
         } finally {main {store.clear()};app.deleteSharedPreferences(name)}
-    }
-    @Test fun themedSheetsRenderInLightAndDark() {
-        val selected=mutableStateOf(themes.first {it.id=="graphite"})
-        ui.setContent {val theme=selected.value;ConcertinaTheme(theme.dark,theme) {
-            Surface(Modifier.fillMaxSize()) {AppearanceSheet(Appearance.SYSTEM,themes,themes.first {it.id=="folio"},themes.first {it.id=="graphite"},{},{},onClose={})}
-        }}
-        for(id in listOf("graphite","folio")) {
-            ui.runOnIdle {selected.value=themes.first {it.id==id}};ui.waitForIdle()
-            ui.onNodeWithText("Appearance").assertIsDisplayed()
-            File(app.cacheDir,"theme-$id.png").outputStream().use {InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG,100,it)}
-        }
     }
 }

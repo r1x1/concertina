@@ -10,7 +10,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class KittyGraphicsTest {
@@ -25,7 +24,6 @@ class KittyGraphicsTest {
         val preview=updates.decode(fixture("preview"))
         assertEquals(1,preview.previewFrames.getValue("other").images.size)
         val image=render(first);assertTrue(hasColor(image,Color.RED));assertTrue(hasColor(image,Color.GREEN))
-        File(instrumentation.targetContext.cacheDir,"kitty-native-frame.png").outputStream().use {image.compress(Bitmap.CompressFormat.PNG,100,it)}
         assertTrue(updates.decode(fixture("deleted")).screen!!.images.isEmpty())
         image.recycle()
     }

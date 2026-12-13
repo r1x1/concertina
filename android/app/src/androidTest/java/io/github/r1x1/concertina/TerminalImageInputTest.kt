@@ -91,7 +91,7 @@ class TerminalImageInputTest {
         }
     }
 
-    @Test fun ordinaryTextInputAcceptsSuggestionsAndDictationWithoutDuplicateCommits() {
+    @Test fun inputRequestsNoSuggestionsAndCommitsCorrectionsAndDictationOnce() {
         instrumentation.runOnMainSync {
             val sent=mutableListOf<String>()
             val view=TerminalView(instrumentation.targetContext).apply {controlled=true;onInput={sent+=it}}

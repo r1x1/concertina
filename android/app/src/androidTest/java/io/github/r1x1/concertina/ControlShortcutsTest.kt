@@ -1,8 +1,5 @@
 package io.github.r1x1.concertina
 
-import android.graphics.Bitmap
-import java.io.File
-import androidx.compose.ui.graphics.asAndroidBitmap
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.compose.foundation.layout.*
@@ -129,18 +126,11 @@ class ControlShortcutsTest {
         ui.mainClock.advanceTimeBy(650);repeat(3){ui.mainClock.advanceTimeByFrame()};ui.waitForIdle()
         assertTrue(bounds("Control shortcuts").top>start.bottom)
         assertTrue(bounds("Control Z").bottom <= bounds("Control R").top)
-        capture("below-edge")
         val target=bounds("Control W")
         touch(MotionEvent.ACTION_MOVE,target.exactCenterX(),target.exactCenterY(),down);ui.mainClock.advanceTimeByFrame()
         ui.onNodeWithContentDescription("Control W").assertIsSelected()
         touch(MotionEvent.ACTION_UP,target.exactCenterX(),target.exactCenterY(),down);ui.mainClock.advanceTimeByFrame()
         ui.runOnIdle {assertEquals(listOf("w"),sent);assertEquals(0,toggles)}
-    }
-    private fun capture(name: String) {
-        val context=InstrumentationRegistry.getInstrumentation().targetContext
-        File(context.cacheDir,"control-bubble-$name.png").outputStream().use {
-            ui.onNodeWithContentDescription("Control shortcuts").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)
-        }
     }
     @Test fun releasingOutsideThePopupCancelsWithoutTogglingOrTyping() {
         fixture();val start=bounds("Control");val down=SystemClock.uptimeMillis();ui.mainClock.autoAdvance=false
@@ -184,7 +174,6 @@ class ControlShortcutsTest {
         ui.onNodeWithContentDescription("Control").performTouchInput {doubleClick()}
         ui.onNodeWithContentDescription("Control shortcuts").assertIsDisplayed()
         ui.onNodeWithContentDescription("Control").assertIsNotSelected()
-        capture("above")
         ui.onNodeWithContentDescription("Control J").performClick()
         ui.onNodeWithContentDescription("Control shortcuts").assertDoesNotExist()
         ui.runOnIdle {assertEquals(listOf("j"),sent)}
@@ -246,5 +235,4 @@ class ControlShortcutsTest {
         ui.onNodeWithContentDescription("Control").assertIsSelected()
         ui.runOnIdle {assertEquals(3,toggles);assertTrue(sent.isEmpty())}
     }
-
 }

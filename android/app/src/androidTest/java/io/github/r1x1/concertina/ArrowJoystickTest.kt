@@ -95,8 +95,9 @@ class ArrowJoystickTest {
         key.performTouchInput {down(center);moveTo(center+Offset(0f,-40.dp.toPx()))}
         ui.mainClock.advanceTimeBy(400)
         key.performTouchInput {moveTo(center+Offset(0f,40.dp.toPx()))};ui.mainClock.advanceTimeByFrame()
-        val boundary=sent.size-1
-        ui.mainClock.advanceTimeBy(500);ui.runOnIdle {assertTrue(sent.drop(boundary).all {it=="one:down"})}
+        ui.runOnIdle {assertEquals(listOf("one:up","one:down"),sent)}
+        ui.mainClock.advanceTimeBy(540)
+        ui.runOnIdle {assertEquals(listOf("one:up","one:down","one:down"),sent)}
         key.performTouchInput {cancel()};ui.mainClock.advanceTimeByFrame()
         val ended=sent.size;ui.mainClock.advanceTimeBy(500);ui.runOnIdle {assertEquals(ended,sent.size)}
         ui.onNodeWithContentDescription("Arrow joystick").assertDoesNotExist()
@@ -156,9 +157,11 @@ class ArrowJoystickTest {
         fixture(enabled,target,joystick=joystick)
         val key=ui.onNodeWithContentDescription("Arrow keys")
         key.performTouchInput {doubleClick()}
+        ui.onNodeWithContentDescription("Arrow key popup").assertIsDisplayed()
         ui.runOnIdle {target.value="two"}
         ui.onNodeWithContentDescription("Arrow key popup").assertDoesNotExist()
         key.performTouchInput {doubleClick()}
+        ui.onNodeWithContentDescription("Arrow key popup").assertIsDisplayed()
         ui.runOnIdle {joystick.value=false}
         ui.onNodeWithContentDescription("Arrow key popup").assertDoesNotExist()
         key.performTouchInput {click()}

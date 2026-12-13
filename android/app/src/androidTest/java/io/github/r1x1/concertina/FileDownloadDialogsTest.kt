@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -203,11 +204,11 @@ class FileDownloadDialogsTest {
         } finally {scope.cancel()}
     }
 
+    @SdkSuppress(minSdkVersion=Build.VERSION_CODES.Q)
     @Test fun downloadsThroughNativeRexTransportToAnAndroidDocument() {
         val args=InstrumentationRegistry.getArguments()
         val endpoint=args.getString("downloadServer")
         assumeNotNull(endpoint)
-        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q) return
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val resolver=context.contentResolver
         val scope=CoroutineScope(Dispatchers.Main)

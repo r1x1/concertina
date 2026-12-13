@@ -13,23 +13,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.junit.Assert.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class NetworkUiTest {
     @get:Rule val compose=createComposeRule()
-    @Test fun pastedPrivateKeyUsesEncryptedStorageAndCanBeCancelled() {
+    @Test fun pastingAKeyCanBeCancelledOrSavedAsAnUnassignedDraft() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val clipboard=context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val endpoint="ssh://paste-key-test@127.0.0.1:2222"
         val pair=java.security.KeyPairGenerator.getInstance("RSA").apply {initialize(2048)}.generateKeyPair()
         val key="-----BEGIN PRIVATE KEY-----\n"+android.util.Base64.encodeToString(pair.private.encoded,android.util.Base64.NO_WRAP)+"\n-----END PRIVATE KEY-----\n"
-        runBlocking {NetworkSettings.removeKey(endpoint)}
+        val before=NetworkSettings.sshKeys.value
         var selected by androidx.compose.runtime.mutableStateOf<String?>(null)
         compose.setContent {MaterialTheme {Column {SshKeyEditor(selected) {selected=it}}}}
         val previous=clipboard.primaryClip
@@ -38,15 +35,14 @@ class NetworkUiTest {
             compose.onNodeWithText("Paste new key").performClick()
             compose.onNodeWithText("Private key").assertIsDisplayed()
             compose.onNodeWithText("Cancel").performClick()
-            assertFalse(NetworkSettings.hasKey(endpoint))
+            assertNull(selected)
+            assertEquals(before,NetworkSettings.sshKeys.value)
             compose.onNodeWithText("Paste new key").performClick()
             compose.onNodeWithText("Key name").performTextInput("Pasted test key")
             compose.onNodeWithText("Save key").assertIsEnabled().performClick()
             compose.waitUntil(timeoutMillis=10000) {selected!=null}
             compose.onNodeWithText("Pasted test key").assertIsDisplayed()
-            assertFalse("Key selection is a draft until the server is saved",NetworkSettings.hasKey(endpoint))
-            val stored=context.getSharedPreferences("network",0).getString("ssh_library","").orEmpty()
-            assertFalse(stored.contains(key));assertFalse(stored.contains("PRIVATE KEY"))
+            assertTrue(NetworkSettings.keyEndpoints(requireNotNull(selected)).isEmpty())
         } finally {
             runBlocking {selected?.let {NetworkSettings.deleteKey(it)}}
             compose.runOnIdle {if(previous!=null) clipboard.setPrimaryClip(previous) else clipboard.clearPrimaryClip()}
@@ -81,10 +77,6 @@ class NetworkUiTest {
         else {
             compose.onNodeWithText("Set up").assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithText("Save and enable Tailscale").assertDoesNotExist()
-        }
-        compose.waitForIdle()
-        InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().let {bitmap->
-            File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),"network-settings.png").outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
         }
 
         compose.onNodeWithText("Control server (optional)").performTextReplacement("invalid control URL")
@@ -179,10 +171,9 @@ class NetworkUiTest {
             compose.onNodeWithText("Active peers").assertIsDisplayed()
             compose.onNodeWithText("shipyard-rex").assertIsDisplayed()
             compose.onNodeWithText("Direct").assertIsDisplayed()
+            compose.onNodeWithText("MacBook").assertIsDisplayed()
+            compose.onNodeWithText("Tailscale relay").assertIsDisplayed()
             compose.onNodeWithText("Sign in").assertDoesNotExist()
-            compose.waitForIdle()
-            val image=compose.onRoot().captureToImage().asAndroidBitmap()
-            File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"tailnet-card-${if(value) "dark" else "light"}.png").outputStream().use {image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
         }
     }
     @Test fun phoneVpnConnectionIsSeparateFromUnconfiguredBuiltInTailscale() {
@@ -210,9 +201,5 @@ class NetworkUiTest {
         compose.setContent {MaterialTheme {ServerEditor(ServerProfile.create("Test SSH","ssh://tester@example.com"),{}) {null}}}
         compose.onNodeWithText("Import new key").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("No key").assertIsDisplayed()
-        compose.waitForIdle()
-        InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().let {bitmap->
-            File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),"ssh-settings.png").outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
-        }
     }
 }

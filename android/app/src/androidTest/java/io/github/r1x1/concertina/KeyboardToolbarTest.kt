@@ -24,7 +24,6 @@ class KeyboardToolbarTest {
     @Test fun dragSortsRemovesAddsAndReplacesAtTheLimit() {
         var saved: List<ToolbarKey>?=null
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {SingleRowEditor({saved=it},{})}}
-        capture()
         drag("Toolbar slot 1: Escape","Toolbar slot 3: Alt")
         ui.onNodeWithContentDescription("Toolbar slot 3: Escape").assertExists()
         drag("Toolbar slot 3: Escape","Available toolbar buttons")
@@ -274,12 +273,5 @@ class KeyboardToolbarTest {
             up()
         }
         ui.waitForIdle()
-    }
-    private fun capture() {
-        ui.waitForIdle();Thread.sleep(300)
-        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-        java.io.File(instrumentation.targetContext.cacheDir,"keyboard-toolbar-editor.png").outputStream().use {
-            instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
-        }
     }
 }

@@ -8,7 +8,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class TerminalSymbolFallbackTest {
@@ -45,7 +44,6 @@ class TerminalSymbolFallbackTest {
             assertFalse("Play glyph must draw ink",pixels(real,0,w).contentEquals(pixels(blank,0,w)))
             assertFalse("Play glyph must differ from the missing-glyph box",pixels(real,0,w).contentEquals(pixels(missing,0,w)))
             assertArrayEquals("Following text stays on its original grid",pixels(blank,2*w,10*w),pixels(real,2*w,10*w))
-            File(context.cacheDir,"terminal-symbol-fallback.png").outputStream().use {real.compress(Bitmap.CompressFormat.PNG,100,it)}
             real.recycle();blank.recycle();missing.recycle()
         }
     }

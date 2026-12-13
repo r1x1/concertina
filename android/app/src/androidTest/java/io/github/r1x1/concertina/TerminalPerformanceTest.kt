@@ -27,7 +27,7 @@ class TerminalPerformanceTest {
             var cells=(0 until rows).flatMap {y->(0 until columns).map {x->TerminalCell(x,y,('!'.code+(x+y)%90).toChar().toString(),-1,0xff10151d.toInt(),0,1)}}
             repeat(140) {iteration->
                 val row=iteration%rows
-                cells=cells.map {if(it.y==row) it.copy(text=('!'.code+(it.x+iteration)%90).toChar().toString()) else it}
+                cells=cells.map {if(it.y==row) it.copy(text=('!'.code+(it.x+iteration+1)%90).toChar().toString()) else it}
                 val frame=TerminalScreen(columns,rows,iteration%columns,row,-1,0xff10151d.toInt(),cells)
                 val start=System.nanoTime()
                 Trace.beginSection("Concertina.renderWorkload")
@@ -38,8 +38,10 @@ class TerminalPerformanceTest {
             bitmap.recycle()
         }
         val sorted=samples.sorted()
+        val median=(sorted[(sorted.size-1)/2]+sorted[sorted.size/2])/2.0
+        val p95=sorted[kotlin.math.ceil(sorted.size*.95).toInt()-1]
         val result=JSONObject().put("workload","100x50 one row changed, software Canvas")
-            .put("samples",samples.size).put("median_ms",sorted[sorted.size/2]/1e6).put("p95_ms",sorted[sorted.size*95/100]/1e6)
+            .put("samples",samples.size).put("median_ms",median/1e6).put("p95_ms",p95/1e6)
         instrumentation.sendStatus(0,Bundle().apply {putString("concertina_performance",result.toString())})
     }
 }

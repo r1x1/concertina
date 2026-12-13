@@ -57,12 +57,10 @@ class CustomControlShortcutsTest {
                 },{visible=false})
             }
         }}
-        capture("list")
         ui.onNodeWithContentDescription("Add Ctrl shortcut").performClick()
         ui.onNodeWithText("Space",substring=false).performScrollTo().performClick()
         ui.onNodeWithText("Press keys").performScrollTo().performTextInput("l")
         ui.onNodeWithText("Ctrl+Space").assertExists()
-        capture("recorder")
         val name=ui.onNodeWithText("Name")
         name.performScrollTo().performTextInput("^C")
         ui.onNodeWithText("Save").performClick()
@@ -72,7 +70,6 @@ class CustomControlShortcutsTest {
         ui.onNodeWithText("Save").performClick()
         ui.onNodeWithContentDescription("Edit Ctrl shortcut Workspace").assertIsDisplayed()
         ui.onNodeWithContentDescription("Save Ctrl shortcuts").assertDoesNotExist()
-        capture("saved")
         androidx.test.espresso.Espresso.pressBack()
         ui.runOnIdle {
             assertFalse(visible)
@@ -192,12 +189,5 @@ class CustomControlShortcutsTest {
         ui.onNodeWithText("Save").assertIsEnabled().assertIsDisplayed()
     }
 
-    private fun capture(name: String) {
-        ui.waitForIdle();Thread.sleep(250)
-        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-        java.io.File(instrumentation.targetContext.cacheDir,"ctrl-shortcuts-$name.png").outputStream().use {
-            instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
-        }
-    }
     private fun open() {ui.onNodeWithContentDescription("Control").performSemanticsAction(SemanticsActions.OnLongClick) {it()}}
 }

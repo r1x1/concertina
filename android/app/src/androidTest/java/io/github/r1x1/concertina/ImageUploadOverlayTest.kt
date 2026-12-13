@@ -47,11 +47,6 @@ class ImageUploadOverlayTest {
         }}
         fun settle() {ui.mainClock.advanceTimeBy(1000);ui.waitForIdle()}
         fun right()=ui.onNodeWithTag("upload-pill").fetchSemanticsNode().boundsInRoot.right
-        fun capture(name:String) {
-            File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,name).outputStream().use {
-                ui.onNodeWithTag("upload-pill").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)
-            }
-        }
         settle();val anchor=right()
         val actionAnchor=ui.onNodeWithContentDescription("Cancel file upload").fetchSemanticsNode().boundsInRoot.right
         ui.onNodeWithText("Preparing file").assertIsDisplayed()
@@ -62,7 +57,6 @@ class ImageUploadOverlayTest {
         for(isDark in listOf(true,false)) {
             ui.runOnIdle {dark.value=isDark;state.value=state.value.copy(phase=ImagePhase.UPLOADING,progress=.42f)};settle()
             ui.onNodeWithContentDescription("42%").assertIsDisplayed();assertEquals(anchor,right(),.5f)
-            capture("upload-pill-${if(isDark) "dark" else "light"}.png")
             ui.runOnIdle {state.value=state.value.copy(progress=.73f)};settle()
             ui.onNodeWithContentDescription("73%").assertIsDisplayed();assertEquals(anchor,right(),.5f)
             ui.runOnIdle {state.value=state.value.copy(phase=ImagePhase.FINISHING)};settle()
@@ -72,7 +66,6 @@ class ImageUploadOverlayTest {
             ui.onNodeWithText("Dismiss").assertIsDisplayed()
             ui.onNodeWithText("Retry").assertDoesNotExist();assertEquals(anchor,right(),.5f)
             assertEquals(actionAnchor,ui.onNodeWithContentDescription("Dismiss upload error").fetchSemanticsNode().boundsInRoot.right,.5f)
-            capture("upload-pill-error-${if(isDark) "dark" else "light"}.png")
             ui.onNodeWithContentDescription("Dismiss upload error").performClick()
             ui.runOnIdle {retryable.value=true};settle();ui.onNodeWithText("Retry").performClick()
         }
@@ -80,7 +73,7 @@ class ImageUploadOverlayTest {
         ui.runOnIdle {state.value=state.value.copy(phase=ImagePhase.SUCCESS,progress=1f)};settle()
         ui.onNodeWithText("File uploaded").assertIsDisplayed()
         ui.onNodeWithContentDescription("Cancel file upload").assertDoesNotExist()
-        assertEquals(anchor,right(),.5f);capture("upload-pill-success.png")
+        assertEquals(anchor,right(),.5f)
         if(InstrumentationRegistry.getArguments().getString("uploadAnimationCapture")=="true") {
             var frame=0
             fun frames(count:Int) {repeat(count) {

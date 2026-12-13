@@ -1,22 +1,18 @@
 package io.github.r1x1.concertina
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class PaneLayoutMapTest {
@@ -44,7 +40,6 @@ class PaneLayoutMapTest {
         assertEquals(.35f,a.width/(a.width+b.width),.02f)
         assertEquals(.4f,b.height/(b.height+c.height),.02f)
         pane("Code").assertIsSelected();pane("Plan").assertIsNotSelected()
-        capture("nested-light")
         pane("Plan").performClick().assertIsSelected()
         pane("Code").assertIsNotSelected()
         ui.runOnIdle {assertEquals(listOf("c"),calls)}
@@ -57,7 +52,6 @@ class PaneLayoutMapTest {
         val c=pane("Plan").fetchSemanticsNode().boundsInRoot
         assertTrue(a.bottom<b.top);assertEquals(b.top,c.top,1f);assertTrue(b.right<c.left)
         pane("Code").assertIsSelected()
-        capture("updated-dark")
         ui.runOnIdle {assertTrue(calls.isEmpty());assertEquals("b",selected.value)}
     }
     @Test fun busyMapCannotSwitchPanes() {
@@ -69,13 +63,11 @@ class PaneLayoutMapTest {
     @Test fun hidingFloatingOverlaysLetsTouchReachThePaneUnderneathWithoutChangingSelection() {
         window.value=window.value.copy(layout=listOf(PanePlacement("a",0f,0f,1f,1f),PanePlacement("b",.1f,.1f,.8f,.8f,1,true),PanePlacement("c",.15f,.15f,.7f,.7f,2,true)))
         show(dark=true)
-        capture("floating-shown-dark")
         ui.onNodeWithContentDescription("Hide floating panes").performClick()
         pane("Code").assertDoesNotExist();pane("Plan").assertDoesNotExist()
         ui.runOnIdle {assertTrue(calls.isEmpty());assertEquals("b",selected.value)}
         pane("fish").performTouchInput {click(center)}.assertIsSelected()
         ui.runOnIdle {assertEquals(listOf("a"),calls)}
-        capture("floating-hidden-dark")
         ui.onNodeWithContentDescription("Show floating panes").performClick()
         pane("Plan").performTouchInput {click(center)}.assertIsSelected()
         ui.runOnIdle {assertEquals(listOf("a","c"),calls)}
@@ -89,11 +81,5 @@ class PaneLayoutMapTest {
         ui.onNodeWithContentDescription("Show floating panes").performClick()
         pane("Code").assertIsNotEnabled()
         ui.runOnIdle {assertTrue(calls.isEmpty())}
-    }
-    private fun capture(name: String) {
-        val bitmap=ui.onRoot().captureToImage().asAndroidBitmap()
-        File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"layout-$name.png").outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG,100,it)
-        }
     }
 }

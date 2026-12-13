@@ -4,7 +4,6 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.ContextWrapper
 import android.content.Intent
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,7 +24,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class ForwardNoticeUiTest {
     @get:Rule val ui=createComposeRule()
@@ -158,10 +156,6 @@ class ForwardNoticeUiTest {
             actions[1].performClick()
             copied=true
             ui.runOnIdle { assertEquals(url, clipboard.primaryClip?.getItemAt(0)?.text?.toString()) }
-            ui.waitForIdle()
-            val instrumentation=InstrumentationRegistry.getInstrumentation()
-            Thread.sleep(300)
-            File(instrumentation.targetContext.cacheDir,"forward-notice.png").outputStream().use {instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG,100,it)}
             actions.first().performClick()
             ui.runOnIdle {
                 assertNull(PortForwards.linkNotice)

@@ -26,14 +26,14 @@ class NativeImageUploadTest {
         error("Upload did not settle")
     }
     private class Peer(val welcome: Boolean=true,val chunkDelayMs: Long=0): AutoCloseable {
-        val server=MockWebServer();val eof=CountDownLatch(1);val opened=CountDownLatch(1);val closed=CountDownLatch(1)
+        val server=MockWebServer();val eof=CountDownLatch(1);val hello=CountDownLatch(1);val dataClosed=CountDownLatch(1)
         val bytes=ByteArrayOutputStream();@Volatile var data:WebSocket?=null;@Volatile var target:JSONObject?=null
         init {
             server.dispatcher=object:okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request:RecordedRequest):MockResponse {
                     val protocol=if(request.path=="/api/control") "rex.control.v1" else "rex.data.bytes.v1"
                     return MockResponse().setHeader("Sec-WebSocket-Protocol",protocol).withWebSocketUpgrade(object:WebSocketListener() {
-                        override fun onOpen(ws:WebSocket,response:Response) {if(protocol!="rex.control.v1") {data=ws;opened.countDown()}}
+                        override fun onOpen(ws:WebSocket,response:Response) {if(protocol!="rex.control.v1") data=ws}
                         override fun onMessage(ws:WebSocket,text:String) {
                             val value=JSONObject(text)
                             if(value.optString("type")=="hello") {
@@ -49,15 +49,19 @@ class NativeImageUploadTest {
                             }
                         }
                         override fun onMessage(ws:WebSocket,value:ByteString) {
-                            if(value.size==17 && value[0]==1.toByte()) {
+                            if(hello.count>0) {
+                                assertArrayEquals(byteArrayOf(1)+ByteArray(16),value.toByteArray())
+                                hello.countDown()
                                 if(welcome) {val reply=ByteArray(32);reply[0]=0x81.toByte();reply[24]=1;ws.send(ByteString.of(*reply))}
                             } else if(value.size==0) eof.countDown() else {
                                 synchronized(bytes) {bytes.write(value.toByteArray())}
                                 if(chunkDelayMs>0) Thread.sleep(chunkDelayMs)
                             }
                         }
-                        override fun onClosing(ws:WebSocket,code:Int,reason:String) {ws.close(code,reason);closed.countDown()}
-                        override fun onFailure(ws:WebSocket,t:Throwable,response:Response?) {closed.countDown()}
+                        override fun onClosing(ws:WebSocket,code:Int,reason:String) {
+                            ws.close(code,reason)
+                            if(ws===data && code==1000) dataClosed.countDown()
+                        }
                     })
                 }
             }
@@ -97,8 +101,8 @@ class NativeImageUploadTest {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate);lateinit var uploads:ImageUploads
         Peer(welcome=false).use {peer->try {
             main {uploads=ImageUploads(instrumentation.targetContext,scope);uploads.start(TestImageProvider.uri,peer.target())}
-            assertTrue(peer.opened.await(10,TimeUnit.SECONDS));main {assertEquals(ImagePhase.PREPARING,uploads.state?.phase);uploads.cancel();assertNull(uploads.state)}
-            assertTrue(peer.closed.await(5,TimeUnit.SECONDS));assertEquals(1L,peer.eof.count)
+            assertTrue(peer.hello.await(10,TimeUnit.SECONDS));main {assertEquals(ImagePhase.PREPARING,uploads.state?.phase);uploads.cancel();assertNull(uploads.state)}
+            assertTrue(peer.dataClosed.await(5,TimeUnit.SECONDS));assertEquals(1L,peer.eof.count)
         } finally {main {uploads.close();scope.cancel()}}}
     }
     @Test fun unsupportedServerExplainsUpgradeWithoutAnotherUploadBackend() {
@@ -183,14 +187,15 @@ class NativeImageUploadTest {
     @Test fun throttledNativeReceiverProducesIntermediateAndroidProgress() {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         val file=File(instrumentation.targetContext.cacheDir,"progress-fixture.png")
-        file.writeBytes(TestImageProvider.png+ByteArray(512*1024))
+        file.writeBytes(TestImageProvider.png+ByteArray(1536*1024))
         val updates=mutableListOf<Pair<String,Float>>();var result:RexUploadResult?=null
         Peer(chunkDelayMs=15).use {peer->try {
             main {scope.launch {result=RexImageUpload().upload(peer.target(),StagedImage(file,"fixture.png")) {phase,fraction->updates+=phase to fraction}}}
             assertTrue(peer.eof.await(10,TimeUnit.SECONDS))
+            await {updates.any {it.first=="finishing"}}
             main {
                 val intermediate=updates.filter {it.first=="sending" && it.second>0f && it.second<1f}
-                assertTrue("Expected visible intermediate progress: $updates",intermediate.size>=3)
+                assertTrue("Expected visible intermediate progress: $updates",intermediate.map {it.second}.distinct().size>=3)
                 assertTrue(intermediate.zipWithNext().all {(a,b)->b.second>=a.second})
             }
             peer.data!!.close(1000,"");await {result!=null}

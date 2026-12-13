@@ -309,26 +309,10 @@ class WorkspaceBrowserTest {
         ui.runOnIdle { assertEquals(1, rootBacks) }
     }
 
-    @Test fun aSavedOverviewPreferenceOpensTheSidebar() = assertLegacyViewOpensSidebar("OVERVIEW")
-
-    @Test fun aSavedFocusPreferenceOpensTheSidebar() = assertLegacyViewOpensSidebar("FOCUS")
-
-    private fun assertLegacyViewOpensSidebar(legacyView: String) {
-        ui.runOnUiThread {
-            app.getSharedPreferences(preferences, 0).edit().putString("workspace_view", legacyView).apply()
-            model = RexModel(app, preferences)
-            store.put("browser", model)
-        }
+    @Test fun backClearsSidebarSearchBeforeClosingTheDrawer() {
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
-        ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription("Workspace menu").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("Workspace menu").performClick()
-        ui.onNodeWithText("Settings").performClick()
-        ui.onNodeWithText("Display").performClick()
-        ui.onNodeWithText("Workspace view").assertDoesNotExist()
-        ui.onNodeWithContentDescription("Back to settings").performClick()
-        ui.onNodeWithContentDescription("Close settings").performClick()
-        ui.onNodeWithContentDescription("Dismiss sidebar").assertDoesNotExist()
+        ui.waitUntil(10_000) { ui.onAllNodes(hasText("Terminal") and isSelected()).fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(hasText("Terminal") and isSelected()).performClick()
         ui.onNodeWithContentDescription("Workspace browser").performClick()
         val rail = ui.onNodeWithContentDescription("Dismiss sidebar")

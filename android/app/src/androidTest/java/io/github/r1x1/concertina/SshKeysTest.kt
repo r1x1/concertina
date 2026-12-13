@@ -4,8 +4,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import android.graphics.Bitmap
-import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -50,7 +48,11 @@ class SshKeysTest {
             assertNull(NetworkSettings.assignKey("ssh://a",id));assertNull(NetworkSettings.assignKey("ssh://b",id))
             assertEquals(id,NetworkSettings.selectedKey("ssh://a"));assertEquals(id,NetworkSettings.selectedKey("ssh://b"))
             val stored=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("network",0).getString("ssh_library","")!!
-            assertFalse(stored.contains("PRIVATE KEY"));assertFalse(stored.contains(text));assertTrue(stored.contains("SHA256:"))
+            val normalized=NetworkSettings.connectionKey("ssh://a")
+            assertTrue(normalized.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----"))
+            assertTrue(normalized==NetworkSettings.connectionKey("ssh://b"))
+            assertFalse(stored.contains("PRIVATE KEY"))
+            assertTrue(stored.contains("SHA256:"))
             assertNull(NetworkSettings.removeKey("ssh://a"));assertEquals(id,NetworkSettings.selectedKey("ssh://b"))
             assertTrue(NetworkSettings.sshKeys.value.any {it.id==id})
             assertNotNull(NetworkSettings.addKey("Bad","not a key","").error)
@@ -93,14 +95,10 @@ class SshKeysTest {
     }
     @Test fun keyLibraryCanRenameAndDeleteWithoutTouchingAnotherKey() {
         val id=runBlocking {NetworkSettings.addKey("Old name",key(),"").id!!}
+        val other=runBlocking {NetworkSettings.addKey("Other key",key(),"").id!!}
         try {
             ui.setContent {ConcertinaTheme(true,ThemeCatalog.defaults[0]) {Surface(Modifier.fillMaxSize()) {SshKeysSheet({})}}}
             ui.onNodeWithText("Old name").assertIsDisplayed()
-            ui.waitForIdle();Thread.sleep(300)
-            val instrumentation=InstrumentationRegistry.getInstrumentation()
-            File(instrumentation.targetContext.cacheDir,"ssh-key-library-dark.png").outputStream().use {
-                instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG,100,it)
-            }
             ui.onNodeWithText("Old name").performClick()
             ui.onNodeWithText("Name").performTextReplacement("New name")
             ui.onNodeWithText("Save",useUnmergedTree=true).performClick()
@@ -108,6 +106,8 @@ class SshKeysTest {
             ui.onNodeWithContentDescription("Delete SSH key New name").performClick()
             ui.onNodeWithText("Delete",useUnmergedTree=true).performClick()
             ui.waitUntil(5000) {NetworkSettings.sshKeys.value.none {it.id==id}}
-        } finally {runBlocking {NetworkSettings.deleteKey(id)}}
+            ui.onNodeWithText("Other key").assertIsDisplayed()
+            assertEquals("Other key",NetworkSettings.sshKeys.value.single {it.id==other}.name)
+        } finally {runBlocking {NetworkSettings.deleteKey(id);NetworkSettings.deleteKey(other)}}
     }
 }
