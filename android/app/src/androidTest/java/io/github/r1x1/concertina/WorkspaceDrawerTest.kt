@@ -1,7 +1,11 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -90,6 +94,74 @@ class WorkspaceDrawerTest {
         pane.performTouchInput { up(0); up(1) }
         drawer.assertDoesNotExist()
         ui.runOnIdle { assertEquals(0, opens) }
+    }
+
+    @Test fun oneFingerSlidesTheSidebarClosed() = checkSidebarDismissal(1)
+
+    @Test fun twoFingersSlideTheSidebarClosed() = checkSidebarDismissal(2)
+
+    private fun checkSidebarDismissal(fingers: Int) {
+        val open = mutableStateOf(true)
+        var taps = 0
+        ui.setContent {
+            WorkspaceDrawer(open.value, gesturesEnabled = !open.value, onOpen = {},
+                sidebar = open.value, onReturn = { open.value = false }, pane = {}) {
+                Box(Modifier.fillMaxSize().testTag("sidebar").clickable { taps++ })
+            }
+        }
+        val sidebar = ui.onNodeWithTag("sidebar")
+        val root = ui.onRoot()
+        val width = sidebar.fetchSemanticsNode().size.width
+        fun position() = sidebar.fetchSemanticsNode().positionInRoot.x
+        fun start(id: Int) = Offset(width * .75f, 200f + id * 100f)
+        fun dragTo(distance: Int) {
+            val dx = with(ui.density) { distance.dp.toPx() }
+            root.performTouchInput {
+                repeat(fingers) { updatePointerTo(it, start(it) - Offset(dx, 0f)) }
+                move()
+            }
+            assertEquals(-dx, position(), 1f)
+            ui.runOnIdle { assertTrue(open.value) }
+        }
+        root.performTouchInput { repeat(fingers) { down(it, start(it)) } }
+        dragTo(96)
+        dragTo(24)
+        root.performTouchInput { repeat(fingers) { up(it) } }
+        assertEquals(0f, position(), 1f)
+
+        root.performTouchInput { repeat(fingers) { down(it, start(it)) } }
+        dragTo(80)
+        val released = position()
+        ui.mainClock.autoAdvance = false
+        root.performTouchInput { repeat(fingers) { up(it) } }
+        ui.mainClock.advanceTimeBy(NavigationMillis / 2L)
+        val midway = position()
+        assertTrue("Sidebar x = $midway", midway < released && midway > -width)
+        ui.mainClock.advanceTimeBy(NavigationMillis.toLong() + 32)
+        sidebar.assertDoesNotExist()
+        ui.runOnIdle { assertEquals(0, taps) }
+    }
+
+    @Test fun sidebarStillAcceptsTapsAndVerticalScrolls() {
+        val scroll = ScrollState(0)
+        var taps = 0
+        var returns = 0
+        ui.setContent {
+            WorkspaceDrawer(open = true, gesturesEnabled = false, onOpen = {},
+                sidebar = true, onReturn = { returns++ }, pane = {}) {
+                Box(Modifier.fillMaxSize().testTag("sidebar").verticalScroll(scroll)) {
+                    Box(Modifier.height(2000.dp).fillMaxSize().clickable { taps++ })
+                }
+            }
+        }
+        val sidebar = ui.onNodeWithTag("sidebar")
+        sidebar.performTouchInput { click() }
+        sidebar.performTouchInput { swipeUp() }
+        ui.runOnIdle {
+            assertEquals(1, taps)
+            assertTrue(scroll.value > 0)
+            assertEquals(0, returns)
+        }
     }
 
     @Test fun workspaceSlidesOverThePaneAndBackOutToTheLeft() {

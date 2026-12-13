@@ -30,52 +30,59 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Observe the first touch without taking it from the terminal. Claim the stream when the second finger lands. */
+/** Leave single touches to the terminal. On the sidebar, claim them only for a left drag. */
 private fun Modifier.workspaceSwipe(
     width: Float,
+    closing: Boolean,
     onDrag: (Float) -> Unit,
     onFinish: (Boolean) -> Unit,
-) = pointerInput(width) {
+) = pointerInput(width, closing) {
     val pass = PointerEventPass.Initial
     val threshold = 48.dp.toPx()
+    val slop = viewConfiguration.touchSlop
     awaitEachGesture {
         val first = awaitFirstDown(requireUnconsumed = false, pass = pass)
         if (first.type != PointerType.Touch) return@awaitEachGesture
-        var event = awaitPointerEvent(pass)
-        while (event.changes.size == 1) {
-            val finger = event.changes.single()
-            if (!finger.pressed || (finger.position - first.position).getDistance() > viewConfiguration.touchSlop) {
-                return@awaitEachGesture
-            }
-            event = awaitPointerEvent(pass)
-        }
-        if (event.changes.size != 2 || event.changes.any { !it.pressed || it.type != PointerType.Touch }) return@awaitEachGesture
-        val starts = event.changes.associate { it.id to it.position }
-        event.changes.forEach { it.consume() }
+        var starts = mapOf(first.id to first.position)
         var dragging = false
-        var open = false
+        var commit = false
         try {
             while (true) {
-                event = awaitPointerEvent(pass)
-                val pair = event.changes
-                if (pair.size != 2 || pair.any { it.id !in starts || it.isConsumed }) break
-                val deltas = pair.map { it.position - starts.getValue(it.id) }
-                pair.forEach { it.consume() }
+                val fingers = awaitPointerEvent(pass).changes
+                if (!dragging && starts.size == 1 && fingers.size == 2) {
+                    if (fingers.any { !it.pressed || it.type != PointerType.Touch }) break
+                    starts = fingers.associate { it.id to it.position }
+                    fingers.forEach { it.consume() }
+                    continue
+                }
+                if (fingers.size != starts.size || fingers.any { it.id !in starts || it.isConsumed }) break
+                if (fingers.size == 1 && !closing) {
+                    val finger = fingers.single()
+                    if (!finger.pressed || (finger.position - first.position).getDistance() > slop) break
+                    continue
+                }
+                val deltas = fingers.map {
+                    val delta = it.position - starts.getValue(it.id)
+                    if (closing) -delta else delta
+                }
                 if (!dragging) {
-                    if (deltas.any { it.x <= -threshold || abs(it.y) >= threshold && abs(it.y) > it.x }) break
-                    dragging = deltas.all { it.x > viewConfiguration.touchSlop && it.x > abs(it.y) * 1.5f }
+                    val limit = if (fingers.size == 1) slop else threshold
+                    if (deltas.any { it.x <= -limit || abs(it.y) >= limit && abs(it.y) > it.x }) break
+                    dragging = deltas.all { it.x > slop && it.x > abs(it.y) * 1.5f }
                 }
+                if (dragging || fingers.size == 2) fingers.forEach { it.consume() }
                 if (dragging) {
-                    val distance = (deltas[0].x + deltas[1].x) / 2f
-                    onDrag((distance / width).coerceIn(0f, 1f))
+                    val distance = (deltas.first().x + deltas.last().x) / 2f
+                    val fraction = (distance / width).coerceIn(0f, 1f)
+                    onDrag(if (closing) 1f - fraction else fraction)
                 }
-                if (pair.any { !it.pressed }) {
-                    open = dragging && deltas.all { it.x >= threshold && it.x > abs(it.y) * 1.5f }
+                if (fingers.any { !it.pressed }) {
+                    commit = dragging && deltas.all { it.x >= threshold && it.x > abs(it.y) * 1.5f }
                     break
                 }
             }
         } finally {
-            if (dragging) onFinish(open)
+            if (dragging) onFinish(commit)
         }
     }
 }
@@ -92,6 +99,7 @@ private fun Modifier.workspaceSwipe(
     val progress = remember { Animatable(if (open) 1f else 0f) }
     val scope = rememberCoroutineScope()
     val openWorkspace by rememberUpdatedState(onOpen)
+    val returnToPane by rememberUpdatedState(onReturn)
     var lastSidebar by remember { mutableStateOf(sidebar) }
     if (open) SideEffect { lastSidebar = sidebar }
     val compact = if (open) sidebar else lastSidebar
@@ -102,25 +110,28 @@ private fun Modifier.workspaceSwipe(
     val fullyOpen by remember { derivedStateOf { progress.value >= 1f } }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val sidebarWidth = (maxWidth - 48.dp).coerceIn(1.dp, 360.dp)
+        val width = with(LocalDensity.current) { sidebarWidth.toPx() }
+        fun swipe(closing: Boolean) = Modifier.workspaceSwipe(width, closing, onDrag = { fraction ->
+            if (!closing) lastSidebar = true
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { progress.snapTo(fraction) }
+        }, onFinish = { commit ->
+            when {
+                !commit -> scope.launch { progress.animateTo(if (closing) 1f else 0f, tween(NavigationMillis)) }
+                closing -> returnToPane()
+                else -> openWorkspace()
+            }
+        })
         if (!open || !fullyOpen || compact) {
-            val width = with(LocalDensity.current) { sidebarWidth.toPx() }
             val input = if (open && compact) Modifier.clearAndSetSemantics {}
                 .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup() else Modifier
-            val swipe = if (!open && gesturesEnabled) {
-                Modifier.workspaceSwipe(width, onDrag = { fraction ->
-                    lastSidebar = true
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) { progress.snapTo(fraction) }
-                }, onFinish = { commit ->
-                    if (commit) openWorkspace() else scope.launch { progress.animateTo(0f, tween(NavigationMillis)) }
-                })
-            } else Modifier
             Column(Modifier.fillMaxSize().then(input)) {
-                pane(swipe)
+                pane(if (!open && gesturesEnabled) swipe(closing = false) else Modifier)
             }
         }
         if (open || visible) {
             val panelWidth = if (compact) sidebarWidth else maxWidth
-            Row(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = 0.42f * progress.value)) },
+            val dismiss = if (open && compact) swipe(closing = true) else Modifier
+            Row(Modifier.fillMaxSize().then(dismiss).drawBehind { drawRect(Color.Black.copy(alpha = 0.42f * progress.value)) },
                 horizontalArrangement = Arrangement.Absolute.Left) {
                 Surface(Modifier.width(panelWidth).fillMaxHeight().graphicsLayer {
                     translationX = (progress.value - 1f) * size.width
