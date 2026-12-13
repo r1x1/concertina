@@ -1,14 +1,27 @@
 package io.github.r1x1.concertina
 
 import android.content.ContentValues
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,12 +29,54 @@ import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Rule
 import org.junit.Test
 
 class FileDownloadDialogsTest {
     @get:Rule val ui=createComposeRule()
+
+    @Test fun savedFileKeepsConsistentInsetsAndWrapsActionsAtLargeText() {
+        val scope = CoroutineScope(Dispatchers.Main)
+        val downloads = FileDownloads(InstrumentationRegistry.getInstrumentation().targetContext, scope)
+        val target = FileDownloadTarget(ServerProfile.create("Desktop", "http://127.0.0.1"), "s", "b", "/portrait.jpg")
+        val inline = mutableStateOf(false)
+        try {
+            downloads.completed = CompletedDownload(target, Uri.EMPTY, "image/jpeg", 87 * 1024L)
+            ui.setContent {
+                val large = inline.value
+                CompositionLocalProvider(
+                    LocalDensity provides Density(LocalDensity.current.density, if (large) 2f else 1f),
+                    LocalNoticeFillsWidth provides large,
+                ) {
+                    MaterialTheme {
+                        Box(Modifier.width(if (large) 180.dp else 320.dp)) {
+                            FileDownloadDialogs(downloads) {}
+                        }
+                    }
+                }
+            }
+            for (large in listOf(false, true)) {
+                ui.runOnIdle { inline.value = large }
+                val card = ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).getUnclippedBoundsInRoot()
+                val title = ui.onNodeWithText("Saved portrait.jpg").assertIsDisplayed().getUnclippedBoundsInRoot()
+                val detail = ui.onNodeWithText("87 KB · Desktop").assertIsDisplayed().getUnclippedBoundsInRoot()
+                fun action(name: String) = ui.onNodeWithContentDescription("$name downloaded file")
+                    .assertIsDisplayed().assertHasClickAction().getUnclippedBoundsInRoot()
+                val share = action("Share")
+                val open = action("Open")
+                assertEquals(10f, (title.top - card.top).value, .6f)
+                assertEquals(54f, (title.left - card.left).value, 1.5f)
+                assertEquals(title.left, detail.left)
+                assertEquals(8f, (share.top - detail.bottom).value, .6f)
+                assertEquals(14f, (card.right - open.right).value, .6f)
+                assertEquals(10f, (card.bottom - open.bottom).value, .6f)
+                assertTrue(share.bottom - share.top >= 47.5.dp && open.bottom - open.top >= 47.5.dp)
+                if (large) assertTrue(open.top >= share.bottom) else assertTrue(open.left >= share.right)
+            }
+        } finally { scope.cancel() }
+    }
 
     @Test fun aMissingPreviewShowsItsPathAndCanRetryWithoutSaving() {
         val scope=CoroutineScope(Dispatchers.Main)

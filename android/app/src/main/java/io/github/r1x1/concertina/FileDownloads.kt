@@ -7,10 +7,8 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,7 +33,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
-import kotlin.math.roundToInt
 
 internal data class FileDownloadTarget(val server: ServerProfile,val session: String,val block: String,val path: String,
     val wsl: Boolean=false,val line: Int?=null,val endLine: Int?=null) {
@@ -281,36 +278,18 @@ private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,prog
         return
     }
     if (active != null) FloatingNotice(active, timeout = null) {
-        val fullWidth=LocalNoticeFillsWidth.current
-        val width=if(fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max=320.dp)
-        val determinate=downloads.fraction!=null
-        val sizeDetail=formatTransferProgress(downloads.bytesReceived,downloads.bytesTotal)
-        val detail=listOf(active.server.label,sizeDetail).filter {it.isNotBlank()}.joinToString(" · ")
-        Row(
-            width.semantics {paneTitle="File download"}.floatingTransferPadding(fullWidth)
-                .then(if(fullWidth) Modifier.padding(start=14.dp,end=2.dp,top=6.dp,bottom=6.dp) else Modifier),
-            horizontalArrangement=Arrangement.spacedBy(8.dp),
-            verticalAlignment=Alignment.CenterVertically,
+        val sizeDetail = formatTransferProgress(downloads.bytesReceived, downloads.bytesTotal)
+        val detail = listOf(active.server.label, sizeDetail).filter { it.isNotBlank() }.joinToString(" · ")
+        TransferNotice(
+            title = "Downloading",
+            fileName = active.name,
+            progress = downloads.fraction,
+            accent = scheme.primary,
+            modifier = Modifier.semantics { paneTitle = "File download" },
+            cancel = { TextButton(onClick = downloads::cancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") } },
         ) {
-            Box(Modifier.width(18.dp),contentAlignment=Alignment.Center) {
-                TransferProgressRing(
-                    progress=downloads.fraction ?: 0f,
-                    indeterminate=!determinate,
-                    color=scheme.primary,
-                    success=false,
-                )
-            }
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
-                    Text("Downloading",style=SettingsType.paneTitle,color=scheme.onSurface)
-                    downloads.fraction?.let {TransferPercentage((it.coerceIn(0f,1f)*100).roundToInt())}
-                }
-                Text(active.name,style=SettingsType.detail.copy(fontFamily=MonoUi),color=scheme.onSurfaceVariant,
-                    maxLines=1,overflow=TextOverflow.Ellipsis)
-                if(detail.isNotBlank()) Text(detail,style=SettingsType.detail,color=scheme.onSurfaceVariant,
-                    maxLines=1,overflow=TextOverflow.Ellipsis)
-            }
-            TextButton(onClick=downloads::cancel,modifier=Modifier.heightIn(min=48.dp)) {Text("Cancel")}
+            if (detail.isNotBlank()) Text(detail, style = SettingsType.detail, color = scheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     if (prompt == null && completed != null) FloatingNotice(
@@ -318,46 +297,30 @@ private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,prog
         timeout=10_000L,
         onDismiss={downloads.dismissCompleted(completed)},
     ) {
-        val fullWidth=LocalNoticeFillsWidth.current
-        val width=if(fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max=320.dp)
-        val accent=workspaceConnectedColor()
-        val detail=listOf(
-            completed.bytesTotal.takeIf {it>0L}?.let(::formatTransferBytes).orEmpty(),
+        val accent = noticeToneColor(NoticeTone.SUCCESS)
+        val detail = listOf(
+            completed.bytesTotal.takeIf { it > 0L }?.let(::formatTransferBytes).orEmpty(),
             completed.target.server.label,
-        ).filter {it.isNotBlank()}.joinToString(" · ")
-        Column(width.floatingTransferPadding(fullWidth)) {
-            Row(
-                modifier=if(fullWidth) Modifier.padding(start=14.dp,end=14.dp,top=12.dp) else Modifier,
-                horizontalArrangement=Arrangement.spacedBy(10.dp),
-                verticalAlignment=Alignment.Top,
-            ) {
-                Box(
-                    Modifier.size(30.dp).background(accent.copy(alpha=.14f),RoundedCornerShape(10.dp)),
-                    contentAlignment=Alignment.Center,
-                ) {
-                    ChromeSymbol(ChromeIcon.CHECK,Modifier.size(16.dp),accent)
-                }
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                    Text("Saved ${completed.target.name}",style=SettingsType.paneTitle,color=scheme.onSurface,
-                        maxLines=2,overflow=TextOverflow.Ellipsis)
-                    if(detail.isNotBlank()) Text(detail,style=SettingsType.detail,color=scheme.onSurfaceVariant,
-                        maxLines=1,overflow=TextOverflow.Ellipsis)
-                }
-            }
-            FlowRow(
-                Modifier.align(Alignment.End).inlineTransferActions(fullWidth),
-                horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End),
-            ) {
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+        NoticeLayout(
+            accent = accent,
+            icon = { ChromeSymbol(ChromeIcon.CHECK, Modifier.size(16.dp), accent) },
+            actions = {
                 TextButton(
-                    onClick={downloads.shareCompleted(completed)},
-                    modifier=Modifier.heightIn(min=48.dp).semantics {contentDescription="Share downloaded file"},
-                ) {Text("Share")}
+                    onClick = { downloads.shareCompleted(completed) },
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Share downloaded file" },
+                ) { Text("Share") }
                 FilledTonalButton(
-                    onClick={downloads.openCompleted(completed)},
-                    modifier=Modifier.heightIn(min=48.dp).semantics {contentDescription="Open downloaded file"},
-                    contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp),
-                ) {Text("Open")}
-            }
+                    onClick = { downloads.openCompleted(completed) },
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open downloaded file" },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) { Text("Open") }
+            },
+        ) {
+            Text("Saved ${completed.target.name}", style = SettingsType.paneTitle, color = scheme.onSurface,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, style = SettingsType.detail, color = scheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     if (prompt != null) {

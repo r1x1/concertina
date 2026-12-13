@@ -49,52 +49,22 @@ import androidx.compose.ui.unit.dp
             choosingPort -> "Choose a phone port"
             else -> "Starting forward…"
         }
-        val fullWidth = LocalNoticeFillsWidth.current
-        val width = if (fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp)
-        Column(
-            modifier.then(width).semantics { contentDescription = "Port forwarding" }
-                .floatingTransferPadding(fullWidth),
-        ) {
-            Row(modifier = if (fullWidth) Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp) else Modifier,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.width(18.dp).padding(top = 3.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        failed -> ChromeSymbol(ChromeIcon.UNPLUG, Modifier.size(16.dp), color = colors.error)
-                        ready -> ChromeSymbol(ChromeIcon.FORWARD, Modifier.size(16.dp), color = readyAccent)
-                        choosingPort -> ChromeSymbol(ChromeIcon.FORWARD, Modifier.size(16.dp), color = colors.primary)
-                        else -> OperationSpinner(size = 14.dp, indeterminateSemantics = true)
-                    }
+        val accent = when {
+            failed -> colors.error
+            ready -> readyAccent
+            else -> colors.primary
+        }
+        NoticeLayout(
+            accent = accent,
+            icon = {
+                when {
+                    failed -> ChromeSymbol(ChromeIcon.UNPLUG, Modifier.size(16.dp), accent)
+                    ready || choosingPort -> ChromeSymbol(ChromeIcon.FORWARD, Modifier.size(16.dp), accent)
+                    else -> OperationSpinner(size = 16.dp, color = accent, indeterminateSemantics = true)
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(label, style = SettingsType.paneTitle, color = if (failed) colors.error else colors.onSurface)
-                        if (serverName.isNotBlank()) {
-                            Text(serverName, style = SettingsType.detail, color = colors.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    if (endpoint.isNotBlank()) {
-                        Text(endpoint, style = SettingsType.detail.copy(fontFamily = MonoUi), color = colors.onSurfaceVariant)
-                    }
-                    if (remappedPort != null) {
-                        Text(
-                            "Phone :${remappedPort.boundPort} → :${remappedPort.port}",
-                            style = SettingsType.detail.copy(fontFamily = MonoUi),
-                            color = readyAccent,
-                        )
-                    }
-                    if (failed) {
-                        Text(message.error, style = SettingsType.detail, color = colors.onSurfaceVariant)
-                    }
-                }
-            }
-            FlowRow(
-                Modifier.align(Alignment.End).inlineTransferActions(fullWidth),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-            ) {
+            },
+            modifier = modifier.semantics { contentDescription = "Port forwarding" },
+            actions = {
                 if (ready) {
                     FilledTonalButton(
                         enabled = current,
@@ -116,6 +86,30 @@ import androidx.compose.ui.unit.dp
                     onClick = { PortForwards.dismissLinkNotice() },
                     modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Dismiss forwarding notice" },
                 ) { Text("Dismiss") }
+            },
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label, style = SettingsType.paneTitle, color = if (failed) colors.error else colors.onSurface)
+                if (serverName.isNotBlank()) {
+                    Text(serverName, style = SettingsType.detail, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (endpoint.isNotBlank()) {
+                Text(endpoint, style = SettingsType.detail.copy(fontFamily = MonoUi), color = colors.onSurfaceVariant)
+            }
+            if (remappedPort != null) {
+                Text(
+                    "Phone :${remappedPort.boundPort} → :${remappedPort.port}",
+                    style = SettingsType.detail.copy(fontFamily = MonoUi),
+                    color = readyAccent,
+                )
+            }
+            if (failed) {
+                Text(message.error, style = SettingsType.detail, color = colors.onSurfaceVariant)
             }
         }
     }

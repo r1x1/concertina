@@ -145,9 +145,9 @@ class ForwardNoticeUiTest {
             ui.onNodeWithContentDescription("Copy forwarded link").assertDoesNotExist()
             val card=ui.onNodeWithContentDescription("Port forwarding").getUnclippedBoundsInRoot()
             val dismiss=ui.onNodeWithText("Dismiss").assertIsDisplayed().assertHasClickAction().getUnclippedBoundsInRoot()
-            assertTrue(dismiss.top>=messageBounds.bottom)
-            assertEquals(2f,(card.right-dismiss.right).value,.6f)
-            assertEquals(0f,(card.bottom-dismiss.bottom).value,.6f)
+            assertEquals(8f,(dismiss.top-messageBounds.bottom).value,.6f)
+            assertEquals(14f,(card.right-dismiss.right).value,.6f)
+            assertEquals(10f,(card.bottom-dismiss.bottom).value,.6f)
             assertTrue(dismiss.bottom-dismiss.top>=47.5.dp)
         } finally {
             ui.runOnIdle { PortForwards.linkNotice=original }

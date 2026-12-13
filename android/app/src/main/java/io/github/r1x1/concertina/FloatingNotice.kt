@@ -144,13 +144,6 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
     }
 }
 
-internal fun Modifier.floatingTransferPadding(inline: Boolean): Modifier =
-    if (inline) this else padding(start = 12.dp, top = 8.dp, end = 8.dp, bottom = 8.dp)
-
-// TextButton supplies its own label insets inside the full 48 dp action target.
-internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
-    if (inline) padding(end = 2.dp) else this
-
 /** Identity denotes an occurrence. Progress and other content updates keep the original lifetime. */
 @Composable internal fun FloatingNotice(
     identity: Any?, timeout: Long? = 6_000L, onDismiss: () -> Unit = {},
@@ -261,6 +254,48 @@ internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
     }
 }
 
+private val NoticePadding = 14.dp
+private val NoticeBadgeSize = 30.dp
+private val NoticeGap = 10.dp
+internal val NoticeInlineInsets = (NoticePadding + NoticeGap) * 2 + NoticeBadgeSize
+
+/** Floating and inline cards share their insets. Only the host decides the available width. */
+@Composable internal fun NoticeLayout(
+    accent: Color,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    inlineAction: (@Composable () -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val fullWidth = LocalNoticeFillsWidth.current
+    val frame = if (fullWidth) modifier.fillMaxWidth() else modifier
+    Column(frame.padding(horizontal = NoticePadding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(NoticeGap), verticalAlignment = Alignment.CenterVertically) {
+            // Keep the badge beside the heading even when a long message wraps.
+            val maxOffset = with(LocalDensity.current) { 7.dp.roundToPx() }
+            Box(
+                Modifier.align(Alignment.Vertical { size, space -> minOf((space - size) / 2, maxOffset) })
+                    .size(NoticeBadgeSize).background(accent.copy(alpha = .12f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) { icon() }
+            Column(
+                Modifier.weight(1f, fill = fullWidth),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                content = content,
+            )
+            inlineAction?.invoke()
+        }
+        if (actions != null) {
+            FlowRow(
+                Modifier.align(Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) { actions() }
+        }
+    }
+}
+
 @Composable internal fun NoticeLine(
     text: String,
     icon: ChromeIcon = ChromeIcon.INFO,
@@ -272,38 +307,21 @@ internal fun Modifier.inlineTransferActions(inline: Boolean): Modifier =
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = noticeToneColor(tone)
-    val message: @Composable RowScope.() -> Unit = {
-        Box(Modifier.size(30.dp).background(accent.copy(alpha = .12f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center) {
+    val stacked = LocalDensity.current.fontScale >= 1.5f
+    NoticeLayout(
+        accent = accent,
+        icon = {
             if (busy) OperationSpinner(size = 16.dp, color = accent, indeterminateSemantics = true)
             else ChromeSymbol(icon, Modifier.size(16.dp), accent)
-        }
+        },
+        inlineAction = if (stacked) null else action,
+        actions = if (stacked) action else null,
+    ) {
         if (detail.isNotBlank()) {
-            Column(
-                Modifier.weight(1f, fill = LocalNoticeFillsWidth.current),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(text, style = SettingsType.paneTitle, color = colors.onSurface)
-                Text(detail, style = SettingsType.detail, color = colors.onSurfaceVariant)
-            }
+            Text(text, style = SettingsType.paneTitle, color = colors.onSurface)
+            Text(detail, style = SettingsType.detail, color = colors.onSurfaceVariant)
         } else {
-            Text(text, Modifier.weight(1f, fill = LocalNoticeFillsWidth.current), style = SettingsType.row, color = colors.onSurface)
-        }
-    }
-    val stacked = action != null && LocalDensity.current.fontScale >= 1.5f
-    val verticalPadding = if (detail.isNotBlank()) 8.dp else 4.dp
-    val frame = Modifier.width(IntrinsicSize.Max).heightIn(min = 46.dp)
-        .padding(start = 9.dp, end = if (action == null) 16.dp else 6.dp, top = verticalPadding, bottom = verticalPadding)
-    if (stacked) {
-        Column(frame, horizontalAlignment = Alignment.End) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp), content = message)
-            action?.invoke()
-        }
-    } else {
-        Row(frame, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            message()
-            action?.invoke()
+            Text(text, style = SettingsType.row, color = colors.onSurface)
         }
     }
 }

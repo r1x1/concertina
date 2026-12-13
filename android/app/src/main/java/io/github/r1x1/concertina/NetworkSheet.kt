@@ -5,9 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.core.net.toUri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -265,27 +263,10 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
                 if (url != null) addStyle(SpanStyle(fontFamily = MonoUi), url.range.first, url.range.last + 1)
             } }
             val accent = noticeToneColor(NoticeTone.WARNING)
-            val fullWidth = LocalNoticeFillsWidth.current
-            val width = if (fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 360.dp)
-            Column(width.padding(start = 12.dp, top = 10.dp, end = 10.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(30.dp).background(accent.copy(alpha = .12f), RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center) {
-                        ChromeSymbol(ChromeIcon.KEY, Modifier.size(16.dp), accent)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text("SSH sign-in required", style = SettingsType.paneTitle)
-                        Text(banner.key, style = SettingsType.detail.copy(fontFamily = MonoUi),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    ChromeButton(ChromeIcon.CLOSE, "Dismiss SSH sign-in", onClick = ::dismiss)
-                }
-                Column(Modifier.padding(start = 40.dp, end = 4.dp).heightIn(max = 120.dp).verticalScroll(rememberScrollState())) {
-                    Text(styledMessage, style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (openError) Text("No browser available", Modifier.padding(start = 40.dp),
-                    style = SettingsType.detail, color = MaterialTheme.colorScheme.error)
-                FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+            NoticeLayout(
+                accent = accent,
+                icon = { ChromeSymbol(ChromeIcon.KEY, Modifier.size(16.dp), accent) },
+                actions = {
                     TextButton(
                         onClick = ::dismiss,
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -306,7 +287,20 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
                         modifier = Modifier.heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     ) { Text("Sign in") }
+                },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("SSH sign-in required", style = SettingsType.paneTitle)
+                        Text(banner.key, style = SettingsType.detail.copy(fontFamily = MonoUi),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ChromeButton(ChromeIcon.CLOSE, "Dismiss SSH sign-in", onClick = ::dismiss)
                 }
+                Column(Modifier.padding(top = 4.dp).heightIn(max = 120.dp).verticalScroll(rememberScrollState())) {
+                    Text(styledMessage, style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (openError) Text("No browser available", style = SettingsType.detail, color = MaterialTheme.colorScheme.error)
             }
         }
     }

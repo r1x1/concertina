@@ -50,8 +50,6 @@ internal fun formatTransferProgress(transferred: Long, total: Long): String {
     val success = status.phase == ImagePhase.SUCCESS
     val multipleFiles = status.totalFiles > 1
     val uploading = status.phase == ImagePhase.UPLOADING && status.progress > 0f
-    val fullWidth = LocalNoticeFillsWidth.current
-    val width = if (fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp)
     val ringColor by animateColorAsState(
         when {
             failed -> scheme.error
@@ -71,113 +69,115 @@ internal fun formatTransferProgress(transferred: Long, total: Long): String {
         ImagePhase.SUCCESS -> if (multipleFiles) "${status.totalFiles} files uploaded" else "File uploaded"
         ImagePhase.FAILED -> "Upload failed"
     }
-    BoxWithConstraints(
-        modifier.then(width).semantics { paneTitle = "File upload" }
-            .animateContentSize(tween(if (failed) FeedbackMillis else 0), alignment = Alignment.BottomEnd)
-            .floatingTransferPadding(fullWidth),
+    val cancel: (@Composable () -> Unit)? = if (success || failed) null else {
+        {
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Cancel file upload" },
+            ) { Text("Cancel") }
+        }
+    }
+    val failureActions: (@Composable () -> Unit)? = if (!failed) null else {
+        {
+            val remaining = status.fileNumber < status.totalFiles
+            val dismissLabel = if (remaining) "Cancel remaining uploads" else "Dismiss"
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                    contentDescription = if (remaining) dismissLabel else "Dismiss upload error"
+                },
+            ) { Text(dismissLabel) }
+            if (retryable) {
+                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
+            }
+        }
+    }
+    TransferNotice(
+        title = title,
+        fileName = status.fileName,
+        progress = status.progress.takeIf { uploading },
+        accent = ringColor,
+        modifier = modifier.semantics { paneTitle = "File upload" }
+            .animateContentSize(tween(if (failed) FeedbackMillis else 0), alignment = Alignment.BottomEnd),
+        cancel = cancel,
+        failureActions = failureActions,
+        success = success,
+        titleColor = titleColor,
     ) {
-        val hasCancel = !success && !failed
-        val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val wrapAction = hasCancel && with(density) {
-            val titleWidth = measurer.measure(title, SettingsType.paneTitle, softWrap = false).size.width
-            val percentWidth = if (uploading) measurer.measure("100%", SettingsType.section).size.width + 8.dp.roundToPx() else 0
-            val cancelWidth = maxOf(58.dp.roundToPx(),
-                measurer.measure("Cancel", MaterialTheme.typography.labelLarge).size.width + 24.dp.roundToPx())
-            // Leave room for the icon, both row gaps and the uninterrupted title before placing Cancel alongside it.
-            val gutters = if (fullWidth) 50.dp else 34.dp
-            gutters.roundToPx() + titleWidth + percentWidth + cancelWidth > constraints.maxWidth
+        val sizeDetail = when {
+            status.bytesTotal <= 0L -> ""
+            status.phase == ImagePhase.UPLOADING -> formatTransferProgress(status.bytesSent, status.bytesTotal)
+            else -> formatTransferBytes(status.bytesTotal)
         }
-        val inlineCancel = hasCancel && !wrapAction
-        val headerInsets = when {
-            !fullWidth -> Modifier
-            inlineCancel -> Modifier.padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
-            else -> Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = if (success) 12.dp else 0.dp)
+        val destination = listOf(status.target.label, sizeDetail).filter { it.isNotBlank() }.joinToString(" · ")
+        Text(destination, style = SettingsType.detail, color = scheme.onSurfaceVariant)
+        if (multipleFiles && !success && status.phase != ImagePhase.UPLOADING) {
+            Text("File ${status.fileNumber} of ${status.totalFiles}", style = SettingsType.detail,
+                color = scheme.onSurfaceVariant)
         }
-        Column {
-            Row(
-                modifier = headerInsets,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = if (fullWidth && inlineCancel) Alignment.CenterVertically else Alignment.Top,
-            ) {
-                Box(Modifier.width(18.dp).padding(top = 3.dp), contentAlignment = Alignment.Center) {
-                    if (failed) ChromeSymbol(ChromeIcon.FILE, Modifier.size(16.dp), scheme.error)
-                    else TransferProgressRing(status.progress, indeterminate = !uploading && !success, color = ringColor, success = success)
-                }
-                Column(
-                    Modifier.weight(1f, fill = fullWidth || failed),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AnimatedContent(
-                            title, transitionSpec = { uploadTextTransition() },
-                            label = "Upload label",
-                        ) { label ->
-                            Text(label, style = SettingsType.paneTitle, color = titleColor)
-                        }
-                        if (uploading) TransferPercentage((status.progress.coerceIn(0f, 1f) * 100).roundToInt())
-                    }
-                    if (status.fileName.isNotBlank()) {
-                        Text(
-                            status.fileName,
-                            style = SettingsType.detail.copy(fontFamily = MonoUi),
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    val sizeDetail = when {
-                        status.bytesTotal <= 0L -> ""
-                        status.phase == ImagePhase.UPLOADING -> formatTransferProgress(status.bytesSent, status.bytesTotal)
-                        else -> formatTransferBytes(status.bytesTotal)
-                    }
-                    val destination = listOf(status.target.label, sizeDetail).filter { it.isNotBlank() }.joinToString(" · ")
-                    Text(destination, style = SettingsType.detail, color = scheme.onSurfaceVariant)
-                    if (multipleFiles && !success && status.phase != ImagePhase.UPLOADING) {
-                        Text("File ${status.fileNumber} of ${status.totalFiles}", style = SettingsType.detail,
-                            color = scheme.onSurfaceVariant)
-                    }
-                    if (failed && status.error.isNotBlank()) {
-                        Text(
-                            status.error, Modifier.padding(top = 4.dp),
-                            style = SettingsType.detail, color = scheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (inlineCancel) UploadCancelButton(onCancel)
-            }
-            if (hasCancel && wrapAction) UploadCancelButton(onCancel, Modifier.align(Alignment.End).inlineTransferActions(fullWidth))
-            if (failed) {
-                FlowRow(Modifier.align(Alignment.End).inlineTransferActions(fullWidth), horizontalArrangement = Arrangement.End) {
-                    val remaining = status.fileNumber < status.totalFiles
-                    val dismissLabel = if (remaining) "Cancel remaining uploads" else "Dismiss"
-                    TextButton(
-                        onClick = onCancel,
-                        modifier = Modifier.heightIn(min = 48.dp).semantics {
-                            contentDescription = if (remaining) dismissLabel else "Dismiss upload error"
-                        },
-                    ) { Text(dismissLabel) }
-                    if (retryable) {
-                        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
-                    }
-                }
-            }
+        if (failed && status.error.isNotBlank()) {
+            Text(
+                status.error, Modifier.padding(top = 4.dp),
+                style = SettingsType.detail, color = scheme.onSurfaceVariant,
+            )
         }
     }
 }
 
-private fun uploadTextTransition() =
-    fadeIn(tween(FeedbackMillis)) togetherWith fadeOut(tween(DismissMillis))
-
-@Composable private fun UploadCancelButton(onCancel: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(
-        onClick = onCancel,
-        modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = "Cancel file upload" },
-    ) { Text("Cancel") }
+@Composable internal fun TransferNotice(
+    title: String,
+    fileName: String,
+    progress: Float?,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    cancel: (@Composable () -> Unit)? = null,
+    failureActions: (@Composable () -> Unit)? = null,
+    success: Boolean = false,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    details: @Composable () -> Unit,
+) {
+    BoxWithConstraints(modifier) {
+        val measurer = rememberTextMeasurer()
+        val wrapCancel = cancel != null && with(LocalDensity.current) {
+            val titleWidth = measurer.measure(title, SettingsType.paneTitle, softWrap = false).size.width
+            val percentWidth = if (progress != null) measurer.measure("100%", SettingsType.section).size.width + 8.dp.roundToPx() else 0
+            val cancelWidth = maxOf(58.dp.roundToPx(),
+                measurer.measure("Cancel", MaterialTheme.typography.labelLarge).size.width + 24.dp.roundToPx())
+            NoticeInlineInsets.roundToPx() + titleWidth + percentWidth + cancelWidth > constraints.maxWidth
+        }
+        NoticeLayout(
+            accent = accent,
+            icon = {
+                if (failureActions != null) ChromeSymbol(ChromeIcon.FILE, Modifier.size(16.dp), accent)
+                else TransferProgressRing(progress ?: if (success) 1f else 0f,
+                    indeterminate = progress == null && !success, color = accent, success = success)
+            },
+            inlineAction = if (wrapCancel) null else cancel,
+            actions = if (wrapCancel) cancel else failureActions,
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                AnimatedContent(
+                    title, transitionSpec = { transferTextTransition() },
+                    label = "Transfer label",
+                ) { label ->
+                    Text(label, style = SettingsType.paneTitle, color = titleColor)
+                }
+                if (progress != null) TransferPercentage((progress.coerceIn(0f, 1f) * 100).roundToInt())
+            }
+            if (fileName.isNotBlank()) {
+                Text(fileName, style = SettingsType.detail.copy(fontFamily = MonoUi),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            details()
+        }
+    }
 }
+
+private fun transferTextTransition() =
+    fadeIn(tween(FeedbackMillis)) togetherWith fadeOut(tween(DismissMillis))
 
 @Composable internal fun TransferProgressRing(progress: Float, indeterminate: Boolean, color: Color, success: Boolean) {
     val sweep by animateFloatAsState(progress.coerceIn(0f, 1f) * 360f, tween(240), label = "Transfer ring progress")
