@@ -76,6 +76,12 @@ internal data class RemoteListing(val path: String, val entries: List<RemoteItem
 internal data class PendingUpload(val directory: String, val uris: List<Uri>, val folder: Boolean)
 internal data class PendingDownload(val directory: String, val items: Map<String, Boolean>)
 
+// Keep a position per visit, without retaining the lazy layout or its composition.
+internal class FolderVisit(val path: String) {
+    var index = 0
+    var offset = 0
+}
+
 // Keep picker results, navigation and preview returns bound to the pane that opened Files.
 internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = null) {
     var listing by mutableStateOf(initial)
@@ -88,13 +94,17 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
     var upload by mutableStateOf<PendingUpload?>(null)
     var download: PendingDownload? = null
     var uploadDirectory: String? = null
-    private val history = mutableStateListOf<String>()
+    private val history = mutableStateListOf<FolderVisit>()
+    var visit by mutableStateOf(FolderVisit(initial?.path.orEmpty()))
+        private set
+    var direction by mutableIntStateOf(0)
+        private set
+    private var previousListing: RemoteListing? = null
     val canGoBack get() = history.isNotEmpty() || selecting || prefix.isNotEmpty()
     var revision by mutableIntStateOf(0)
         private set
     var loading by mutableStateOf(initial == null)
         private set
-    private var requested = initial?.path.orEmpty()
     private var remoteFilter = initial?.truncated == true
 
     fun clearSelection() {
@@ -117,17 +127,36 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
         when {
             selecting -> clearSelection()
             prefix.isNotEmpty() -> filter("")
-            history.isNotEmpty() -> navigate(history.removeAt(history.lastIndex), false)
+            history.isNotEmpty() -> {
+                val previous = history.removeAt(history.lastIndex)
+                open(previous, -1, previousListing)
+                previousListing = null
+            }
             else -> close()
         }
     }
 
-    fun navigate(path: String, remember: Boolean = true) {
-        if (remember && requested.isNotEmpty() && path != requested) history.add(requested)
-        requested = path
+    fun navigate(path: String) {
+        if (path == visit.path) return refresh()
+        if (visit.path.isNotEmpty()) {
+            history.add(visit)
+            // Give Back an immediate first frame. Never reuse a server-filtered subset as a full list.
+            previousListing = listing?.takeIf { it.failure == null && !remoteFilter }
+        }
+        val step = when {
+            path.isEmpty() || path == "~" -> 0
+            listing?.crumbs?.any { it.path == path } == true -> -1
+            else -> 1
+        }
+        open(FolderVisit(path), step, null)
+    }
+
+    private fun open(destination: FolderVisit, step: Int, snapshot: RemoteListing?) {
+        visit = destination
+        direction = step
         prefix = ""
         remoteFilter = false
-        listing = null
+        listing = snapshot
         refresh()
     }
 
@@ -138,7 +167,7 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
     }
 
     suspend fun load(fetch: (String) -> String = NativeBridge::listDirectory) {
-        val path = requested
+        val path = visit.path
         val filter = if (remoteFilter) prefix else ""
         val version = revision
         if (filter.isNotEmpty()) delay(220)
@@ -152,9 +181,13 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
             }
         }
         if (version != revision) return
-        if (result.crumbs.isNotEmpty()) requested = result.path
-        remoteFilter = filter.isNotEmpty() || result.truncated
+        if (result.crumbs.isNotEmpty() && result.path != path) visit = FolderVisit(result.path)
+        if (result.failure == null) remoteFilter = filter.isNotEmpty() || result.truncated
         listing = result
+        if (selecting) {
+            selected = selected.intersect(result.entries.toSet())
+            if (result.failure != null || selected.isEmpty()) clearSelection()
+        }
         loading = false
     }
 

@@ -14,6 +14,33 @@ class RemoteFilesContentTest {
     private val folder = RemoteItem("src", true)
     private val file = RemoteItem("README.md", false)
 
+    @Test fun backAndClearingAFilterRestoreTheSameRowAfterScrolling() {
+        val entries = List(60) { RemoteItem("folder-$it", true) }
+        val browser = RemoteBrowser(pane, RemoteListing("/repo", entries))
+        ui.setContent {
+            MaterialTheme {
+                Column {
+                    RemoteFilesContent(browser, true, { browser.navigate(browser.target(it).path) }, {})
+                }
+            }
+        }
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(32)
+        val row = ui.onNodeWithText("folder-33")
+        val top = row.getUnclippedBoundsInRoot().top
+        ui.runOnIdle { browser.filter("folder-5") }
+        ui.onNodeWithText("folder-5").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        assertEquals(top, row.getUnclippedBoundsInRoot().top)
+        row.performClick()
+        ui.onNodeWithContentDescription("Loading folder").assertIsDisplayed()
+        ui.onNodeWithText("folder-32").assertDoesNotExist()
+        row.assertIsDisplayed().assertHasNoClickAction()
+        ui.runOnIdle { browser.back { error("Back closed Files") } }
+        ui.onNodeWithContentDescription("Loading folder").assertDoesNotExist()
+        row.assertIsDisplayed().assertHasClickAction()
+        assertEquals(top, row.getUnclippedBoundsInRoot().top)
+    }
+
     @Test fun tapOpensAndLongPressOffersOneDownloadForTheSelection() {
         val browser = RemoteBrowser(pane, RemoteListing("/repo", listOf(folder, file)))
         val opened = mutableListOf<RemoteItem>()

@@ -32,3 +32,12 @@ fun SelectedFiles() {
     browser.toggle(folder.entries.last())
     PreviewTheme { Column { RemoteFilesContent(browser, true, {}, {}) } }
 }
+
+@PreviewTest
+@Preview(name = "loading", widthDp = 360, heightDp = 560, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun LoadingFolder() {
+    val browser = RemoteBrowser(RemotePane(ServerProfile.Empty, "session", "pane", false))
+    browser.navigate("/home/al/Projects/Concertina/android")
+    PreviewTheme { Column { RemoteFilesContent(browser, true, {}, {}) } }
+}

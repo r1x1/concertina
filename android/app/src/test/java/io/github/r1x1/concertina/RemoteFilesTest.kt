@@ -1,5 +1,7 @@
 package io.github.r1x1.concertina
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -55,12 +57,73 @@ class RemoteFilesTest {
         files.load { """{"status":"denied","path":"/repo/abc"}""" }
         assertNotNull(files.listing?.failure)
         files.back { fail() }
+        assertNull(files.listing)
         files.load { encoded ->
             assertEquals("/repo", JSONObject(encoded).getString("path"))
             assertEquals("", JSONObject(encoded).getString("prefix"))
             """{"status":"ok","path":"/repo","entries":null}"""
         }
         assertFalse(files.canGoBack)
+    }
+
+    @Test fun backRestoresTheParentImmediatelyAndIgnoresLateChildResults() = runBlocking {
+        val parent = RemoteListing("/repo", listOf(RemoteItem("src", true)))
+        val files = RemoteBrowser(pane, parent)
+        val position = files.visit
+        files.navigate("/repo/src")
+        assertEquals("/repo/src", files.visit.path)
+        assertEquals(1, files.direction)
+        assertNull(files.listing)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val child = launch {
+            files.load {
+                started.complete(Unit)
+                runBlocking { finish.await() }
+                """{"status":"ok","path":"/repo/src","entries":[{"name":"late"}]}"""
+            }
+        }
+        started.await()
+        files.back { fail() }
+        finish.complete(Unit)
+        assertSame(position, files.visit)
+        assertSame(parent, files.listing)
+        assertEquals(-1, files.direction)
+        assertTrue(files.loading)
+        child.join()
+        assertSame(parent, files.listing)
+        assertTrue(files.loading)
+        files.load { """{"status":"ok","path":"/repo","entries":[{"name":"new"}]}""" }
+        assertEquals("new", files.listing!!.entries.single().name)
+        assertFalse(files.loading)
+    }
+
+    @Test fun refreshingKeepsContentAndDropsSelectionsThatDisappear() = runBlocking {
+        val folder = RemoteListing("/repo", listOf(RemoteItem("src", true), RemoteItem("old", false)))
+        val files = RemoteBrowser(pane, folder)
+        files.refresh()
+        assertSame(folder, files.listing)
+        folder.entries.forEach(files::toggle)
+        files.load { """{"status":"ok","path":"/repo","entries":[{"name":"src"}]}""" }
+        assertEquals(setOf(folder.entries.first()), files.selected)
+        files.load { """{"status":"denied"}""" }
+        assertFalse(files.selecting)
+        assertTrue(files.selected.isEmpty())
+    }
+
+    @Test fun failedRemoteFilterCanBeCorrectedWithoutLosingThePath() = runBlocking {
+        val files = RemoteBrowser(pane, RemoteListing("/repo", emptyList(), truncated = true))
+        files.filter("ab")
+        files.load { error("disconnected") }
+        assertNotNull(files.listing!!.failure)
+        assertEquals("/repo", files.visit.path)
+        files.filter("abc")
+        assertTrue(files.loading)
+        files.load {
+            assertEquals("abc", JSONObject(it).getString("prefix"))
+            """{"status":"ok","path":"/repo","entries":[{"name":"abc"}]}"""
+        }
+        assertFalse(files.loading)
     }
 
     @Test fun unsupportedListingsCannotBeMistakenForEmptyFolders() {
