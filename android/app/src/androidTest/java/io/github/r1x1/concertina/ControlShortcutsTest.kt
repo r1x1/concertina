@@ -156,7 +156,7 @@ class ControlShortcutsTest {
         fixture();val start=bounds("Control");val down=SystemClock.uptimeMillis();ui.mainClock.autoAdvance=false
         touch(MotionEvent.ACTION_DOWN,start.exactCenterX(),start.exactCenterY(),down)
         ui.mainClock.advanceTimeBy(650);repeat(3){ui.mainClock.advanceTimeByFrame()};ui.waitForIdle()
-        val last=bounds("Control ]")
+        val last=bounds(ControlShortcutConfig.defaults.last().description)
         val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
         val x=last.exactCenterX()+last.width()+4*density
         touch(MotionEvent.ACTION_MOVE,x,last.exactCenterY(),down);ui.mainClock.advanceTimeByFrame()
@@ -174,9 +174,9 @@ class ControlShortcutsTest {
         ui.onNodeWithContentDescription("Control").performTouchInput {doubleClick()}
         ui.onNodeWithContentDescription("Control shortcuts").assertIsDisplayed()
         ui.onNodeWithContentDescription("Control").assertIsNotSelected()
-        ui.onNodeWithContentDescription("Control J").performClick()
+        ui.onNodeWithContentDescription("Control /").performClick()
         ui.onNodeWithContentDescription("Control shortcuts").assertDoesNotExist()
-        ui.runOnIdle {assertEquals(listOf("j"),sent)}
+        ui.runOnIdle {assertEquals(listOf("/"),sent)}
     }
     @Test fun doubleTapModeStillTogglesCtrlImmediatelyOnASingleTap() {
         fixture(gesture=ControlShortcutGesture.DOUBLE_TAP)

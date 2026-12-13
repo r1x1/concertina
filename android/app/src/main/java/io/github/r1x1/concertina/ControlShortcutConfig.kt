@@ -40,7 +40,7 @@ internal object ControlKeyRecorder {
 
 /** The first key has Ctrl; later keys are plain unless explicitly prefixed Ctrl. */
 internal object ControlShortcutConfig {
-    val defaults=listOf("z","d","c","r","l","w","a","e","j","]").map {ControlShortcut("^${it.uppercase(Locale.ROOT)}",it)}
+    val defaults=listOf("z","d","c","r","l","w","a","e","j","]","/").map {ControlShortcut("^${it.uppercase(Locale.ROOT)}",it)}
     private data class Step(val text: String,val display: String)
     fun editorText(items: List<ControlShortcut>)=items.joinToString("\n") {item->
         if(item.label==label(item.keys)) item.keys else "${item.label} = ${item.keys}"

@@ -28,8 +28,9 @@ class ControlShortcutConfigTest {
         assertEquals(items,ControlShortcutConfig.restore(ControlShortcutConfig.editorText(items)))
         assertEquals(ControlShortcutConfig.defaults,ControlShortcutConfig.restore(null))
         assertEquals(ControlShortcutConfig.defaults,ControlShortcutConfig.restore("Ctrl +"))
-        assertEquals(listOf(26,4,3,18,12,23,1,5,10,29),ControlShortcutConfig.defaults.map {ControlShortcutConfig.decode(it.keys).single().code})
+        assertEquals(listOf(26,4,3,18,12,23,1,5,10,29,31),ControlShortcutConfig.defaults.map {ControlShortcutConfig.decode(it.keys).single().code})
         assertEquals("Control Z",ControlShortcutConfig.defaults.first().description)
+        assertEquals("Control /",ControlShortcutConfig.defaults.last().description)
     }
     @Test fun invalidSequencesAndDuplicateLabelsAreRejected() {
         for(text in listOf("","Ctrl","Space +", "Space ++ L","NotAKey","C\nC","Name = C\nName = D","Name = \u001b","😀")) {
