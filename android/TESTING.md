@@ -1,44 +1,62 @@
 # Testing Concertina on Android
 
-From the repository root, run `task test:android` for JVM unit tests and `task lint` for release lint. Build requirements, host Rust/JNI tests, and signed APK verification are in the [build guide](../BUILDING.md).
+Run commands from the repository root after [setting up the toolchain](../BUILDING.md). Use `task test:android` for JVM unit tests and `task lint` for release lint.
 
 ## Device tests
 
-Use a dedicated ARM64 emulator or device running Android 9 or later. Connected instrumentation installs the debug and test packages and can clear their data.
-
-On WSL, run the build and JVM checks locally and use a dedicated ARM64 target outside WSL for device tests. Run one instrumentation job at a time on the target.
+Use a dedicated ARM64 device or emulator running Android 9 or later. Instrumentation can replace the debug app and clear its data. Run one job at a time. Replace the sample serial with one from `adb devices`.
 
 ```sh
-ANDROID_SERIAL=emulator-5554 mise exec -- ./android/scripts/gradle.sh :app:connectedDebugAndroidTest
+export ANDROID_SERIAL=emulator-5554
+mise exec -- ./android/scripts/gradle.sh :app:connectedDebugAndroidTest
 ```
 
-To run a single class, add `-Pandroid.testInstrumentationRunnerArguments.class=io.github.r1x1.concertina.FramePresentationTest` to the command.
-
-## File previews
-
-Run `SettingsScreensTest`, `FilePreviewDeviceTest`, `FileViewerTest`, `FileDownloadDialogsTest` and `TerminalSmoothScrollTest` on the dedicated target.
-They cover temporary file cleanup, decoder lifetimes, gesture handling, source positions, search, data views and link routing.
-Use Android 15 or newer for PDF text search. Repeat on an older target for the page navigation fallback.
-
-For a manual check, print absolute paths in a test pane and open them on the phone.
-
-1. Fling a zoomed picture, brake with a tap, then return to fit and swipe to dismiss. Tap an inline Codex image and verify that scrolling or a hardware mouse click doesn’t open it.
-2. Check the first video frame, captions, scrubbing, rotation and audio playback. Background the app and check that playback stops.
-3. Open a self-contained HTML file. Check that embedded JavaScript runs by default, **File details → Reload page** restarts the page, and switching to source and back restores the scroll position. Disable **Settings → File handling → Run JavaScript**, restart the app and check that scripts stay off.
-4. Follow a source range, copy it, and search across blocks in a log with over 100,000 lines. Check the last entry and the line numbers.
-5. Cancel a download, close an open preview and retry an unavailable path. No save picker should open until you explicitly choose to save.
-6. In **File handling**, choose a light image background, disable animated images, and enable automatic playback and muted video. Check an inline image, SVG, GIF, video and audio file. Background and resume the app during playback. It should remain paused.
-7. Choose PDF thumbnails, a different table header mode and ZIP sorting. Check a multi-page PDF, a spreadsheet and a ZIP with mixed file types. Reset file settings and reopen the files to verify the original defaults.
-
-## Live server fixtures
-
-The multi-server test connects to two Rex servers, resizes their terminals and types test markers. Create a disposable shell session on each server before running it. Pass URLs reachable from the device and the corresponding full session IDs, then remove the sessions after testing.
+To run one class, pass its fully qualified name. For multiple classes, separate names with commas.
 
 ```sh
-ANDROID_SERIAL=emulator-5554 mise exec -- ./android/scripts/gradle.sh :app:connectedDebugAndroidTest \
+mise exec -- ./android/scripts/gradle.sh :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=io.github.r1x1.concertina.FramePresentationTest
+```
+
+| Area | Test classes |
+| --- | --- |
+| File previews | `FilePreviewDeviceTest`, `FileViewerTest`, `FileDownloadDialogsTest`, `SettingsScreensTest`, `TerminalSmoothScrollTest` |
+| Uploads and image input | `NativeImageUploadTest`, `TerminalImageInputTest`, `ClipboardImagePasteTest` |
+| Connection recovery | `ConnectionChromeTest`, `WorkspaceConnectionTest`, `WorkspacePersistenceTest` |
+
+## Manual preview checks
+
+Print absolute file paths in a test pane and tap them on the device.
+
+- Cancel a download and retry an unavailable path. Check that the save picker opens only when you choose **Save as…**.
+- Zoom and fling an image, tap to stop, return to fit and swipe to dismiss. Check that scrolling over a Codex image leaves it closed.
+- Scrub a video, change captions and rotate it. Play audio and video separately. Each should pause when you leave the app and stay paused on return.
+- Open self-contained HTML with an embedded script. Check **File details → Reload page** and scroll restoration after switching to source and back. Disable **Settings → File handling → Run JavaScript** and verify the setting survives a restart.
+- Open a line range in a large log, copy it and search across blocks. Verify the last line number.
+- Check PDF search on Android 15 or later and page navigation on older devices. Change image, playback, PDF, table and ZIP defaults in **File handling**. Reopen files before and after **Reset file settings**.
+
+## Live server checks
+
+### Two servers on Android
+
+`MultiServerTest` skips unless both server arguments are present. It takes control, resizes terminals and types test commands. Create a disposable shell session on each server and remove both afterward. Set `SERVER_A` and `SERVER_B` to URLs reachable from the device and `SESSION_A` and `SESSION_B` to the matching full session IDs.
+
+```sh
+mise exec -- ./android/scripts/gradle.sh :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=io.github.r1x1.concertina.MultiServerTest \
   "-Pandroid.testInstrumentationRunnerArguments.server_a=$SERVER_A" \
   "-Pandroid.testInstrumentationRunnerArguments.session_a=$SESSION_A" \
   "-Pandroid.testInstrumentationRunnerArguments.server_b=$SERVER_B" \
   "-Pandroid.testInstrumentationRunnerArguments.session_b=$SESSION_B"
+```
+
+### Activity tracking on the host
+
+Run `task test:native` first. This Rust test creates and removes two sessions on a Rex server you control. It requires `/bin/sh` and `stty` on the server.
+
+```sh
+REX_TEST_SERVER=https://your-rex-host \
+  CARGO_TARGET_DIR="$PWD/core/.build/rust" \
+  cargo test --locked --manifest-path core/Cargo.toml \
+    -p concertina-jni live_activity_ -- --ignored
 ```

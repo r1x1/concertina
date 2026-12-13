@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the pinned Ghostty + Rust JNI library; no adb/device operations."""
+"""Build Ghostty and the Android Rust and Go libraries, or run the host Rust tests."""
 import argparse
 import hashlib
 import json

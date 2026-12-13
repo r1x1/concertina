@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the probe using the same verified Ghostty sources as the app."""
+"""Build the host Ghostty library for the probe viewer and its tests."""
 import subprocess
 import sys
 from pathlib import Path
