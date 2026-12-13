@@ -642,8 +642,11 @@ internal class RexConnection(application: Application, private val scope: Corout
             command("close_tab","session" to session,"id" to id,"blocks" to org.json.JSONArray(blocks))
         }
     }
-    internal fun watchProgramResume(target: AppState, watch: Boolean) {
-        command("program_resume", "watch" to watch, "session" to target.selectedSession,
+    internal fun watchProgramResume(target: AppState, watch: Boolean) = watchPane("program_resume", target, watch)
+    internal fun watchPorts(target: AppState, watch: Boolean) = watchPane("ports", target, watch)
+
+    private fun watchPane(type: String, target: AppState, watch: Boolean) {
+        command(type, "watch" to watch, "session" to target.selectedSession,
             "block" to target.selectedBlock, "connectionEpoch" to target.connectionEpoch,
             "navigationId" to target.navigationId)
     }

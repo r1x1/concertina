@@ -21,7 +21,7 @@ class TerminalControlButtonTest {
             MaterialTheme {
                 Box(Modifier.size(48.dp)) {
                     TerminalActions("Shell", "Server", controlled, true, null,
-                        onControl = { controlled = !controlled }, onPaste = { false }, onImage = {}, onFile = {}, onCopy = {},
+                        onControl = { controlled = !controlled }, onPaste = { false }, onImage = {}, onFile = {}, onCopy = {}, onForwards = {},
                         onDismiss = {}, onClosePane = null, programResume = null, triggerBounds = Rect.Zero)
                 }
             }

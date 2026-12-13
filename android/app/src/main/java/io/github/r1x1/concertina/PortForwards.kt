@@ -7,13 +7,33 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+data class DetectedPort(val host: String, val port: Int, val process: String) {
+    val target get() = forwardTarget(host, port)
+}
+
+data class PortDiscovery(val state: String, val items: List<DetectedPort> = emptyList()) {
+    companion object {
+        internal fun parse(value: JSONObject): PortDiscovery {
+            val items = value.optJSONArray("items").objects { it as? JSONObject }.mapNotNull { item ->
+                val host = item?.optString("host").orEmpty()
+                val port = item?.optInt("port") ?: return@mapNotNull null
+                if (host.isBlank() || port !in 1..65535) return@mapNotNull null
+                DetectedPort(host, port, if (item.isNull("process")) "" else item.optString("process"))
+            }
+            return PortDiscovery(value.optString("state"), items)
+        }
+    }
+}
+
+private fun forwardTarget(host: String, port: Int) = if (':' in host) "[$host]:$port" else "$host:$port"
+
 internal data class PortForward(
     val id: String,val server: String,val host: String,val port: Int,
     val phase: String="connecting",val address: String="",val error: String="",
     val serverId: String="",val endpoint: String="",val session: String="",val localPort: Int=0,val generation: Long=0,val scheme: String="http"
 ) {
     val url get()="$scheme://$address"
-    val target get()=if(':' in host) "[$host]:$port" else "$host:$port"
+    val target get()=forwardTarget(host, port)
     val running get()=phase in listOf("connecting","active","reconnecting")
     val boundPort get()=address.substringAfterLast(':').toIntOrNull() ?: localPort
 }

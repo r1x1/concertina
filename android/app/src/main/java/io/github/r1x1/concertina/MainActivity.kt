@@ -540,6 +540,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         onImage = ::attachImageFromPane,
                                         onFile = ::attachFileFromPane,
                                         onCopy = ::copyViewport,
+                                        onForwards = { go(Page.FORWARDS) },
                                         onDismiss = { actionsOpen = false },
                                         onClosePane = {
                                             dismissInput()
@@ -642,6 +643,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             }
         }
     }
+    val discoverPorts = page == Page.FORWARDS && ready && block != null && currentSession &&
+        selected == state.selectedBlock && !preview
+    if (discoverPorts) DisposableEffect(client, session, selected, state.connectionEpoch, state.navigationId) {
+        client.watchPorts(state, true)
+        onDispose { client.watchPorts(state, false) }
+    }
     if (page != Page.WORKSPACE) SettingsWindow(
         depth=parents.size + if (Page.PREFERENCES in parents) preferencePage.depth else 0,
         backDescription=when (parents.lastOrNull()) {
@@ -685,7 +692,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         })
                 }
             }
-            Page.FORWARDS -> PortForwardSheet(model.forwardServers(),model.activeServerId,onClose=::back,onStart={id->
+            Page.FORWARDS -> PortForwardSheet(model.forwardServers(),model.activeServerId,onClose=::back,
+                discovery=if (discoverPorts) state.ports ?: PortDiscovery("loading") else null,
+                onRefresh={client.watchPorts(state, true)},onStart={id->
                 withUploadNetwork({
                     val saved=PortForwards.items.firstOrNull {it.id==id}
                     val target=saved?.let {connectedForwardServer(model.forwardServers(),it.serverId,it.endpoint)}

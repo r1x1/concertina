@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ForwardPolicyTest {
+    @Test fun discoveryKeepsPartialResultsAndFormatsAddressesWithoutInventingAProcess() {
+        val state = AppState.parse("""{"ports":{"state":"partial","items":[
+            {"host":"::1","port":5173,"process":"vite"},
+            {"host":"127.0.0.1","port":8000,"process":null},
+            {"host":"127.0.0.1","port":0}
+        ]}}""")
+        val discovery = requireNotNull(state.ports)
+        assertEquals("partial", discovery.state)
+        assertEquals(listOf("[::1]:5173", "127.0.0.1:8000"), discovery.items.map { it.target })
+        assertEquals(listOf("vite", ""), discovery.items.map { it.process })
+        assertNull(AppState.parse("{}").ports)
+    }
+
     @Test fun loopbackLinksPreservePathsQueriesAndFragmentsWithoutDoubleEncoding() {
         val link=LoopbackLink.parse("http://localhost:5173/a%2Fb?q=hello%20world#section")!!
         assertEquals("127.0.0.1",link.host);assertEquals(5173,link.port)

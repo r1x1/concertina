@@ -61,6 +61,7 @@ data class AppState(
     val revision: Long = 0, val phase: String = "disconnected", val endpoint: String = "",
     internal val clipboardWrite: TerminalClipboardWrite?=null,
     val identity: String = "", val serverInfo: RexServerInfo = RexServerInfo(), val error: String = "", val notice: String = "",
+    internal val ports: PortDiscovery? = null,
     val supportsTabTransfer: Boolean=false,
     val supportsProgramResume: Boolean=false,val programResume: ProgramResumeStatus?=null,
     val recentClose: UndoTerminalClose?=null,val supportsUndoClose: Boolean=false,val undoClose: UndoTerminalClose?=null,
@@ -109,6 +110,7 @@ data class AppState(
                 serverInfo=root.optJSONObject("serverInfo")?.let(RexServerInfo::parse)
                     ?: RexServerInfo(version = root.optString("serverVersion")),
                 error = root.optString("error"), notice = root.optString("notice"),
+                ports=root.optJSONObject("ports")?.let(PortDiscovery::parse),
                 supportsTabTransfer=root.optBoolean("supportsTabTransfer"),
                 supportsProgramResume=root.optBoolean("supportsProgramResume"),
                 programResume=root.optJSONObject("programResume")?.let {

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
     onImage: () -> Unit,
     onFile: () -> Unit,
     onCopy: () -> Unit,
+    onForwards: () -> Unit,
     onDismiss: () -> Unit,
     onClosePane: (() -> Unit)?,
     programResume: ProgramResumeStatus?,
@@ -74,6 +75,10 @@ import androidx.compose.ui.unit.dp
         MenuAction("Attach image", ChromeIcon.IMAGE, enabled = controlled) {
             onDismiss()
             onImage()
+        }
+        MenuAction("Port forwarding", ChromeIcon.FORWARD, enabled = ready) {
+            onDismiss()
+            onForwards()
         }
         HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = colors.outline.copy(alpha = 0.4f))
         MenuAction(

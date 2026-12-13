@@ -4,8 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -29,17 +31,20 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun PortForwardSheet(servers: List<ForwardServer>,selectedServer: String,onClose: ()->Unit,onStart: ((String)->Unit)?=null,
+    discovery: PortDiscovery? = null, onRefresh: () -> Unit = {},
     onAdd: (ForwardServer,String,Int,Int)->Unit) {
     val context=LocalContext.current
-    var editing by rememberSaveable {mutableStateOf(false)}
+    var editor by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    var expanded by rememberSaveable(selectedServer) { mutableStateOf(false) }
+    val source = servers.firstOrNull { it.profile.id == selectedServer && it.connected && it.session.isNotBlank() }
     val listState=rememberLazyListState()
     val canAdd=servers.any {it.connected && it.session.isNotBlank()} && PortForwards.items.size<64
-    if(!editing) SettingsDrawer("Port forwarding","Close port forwarding",onClose,
+    if(editor == null) SettingsDrawer("Port forwarding","Close port forwarding",onClose,
         subtitle="${PortForwards.items.size} saved · ${PortForwards.items.count {it.running}} running",
         surfaceColor=MaterialTheme.colorScheme.surface,headerActions={
-            ChromeButton(ChromeIcon.ADD,"Add port forward",enabled=canAdd) {editing=true}
+            ChromeButton(ChromeIcon.ADD,"Add port forward",enabled=canAdd) {editor="127.0.0.1" to ""}
         }) {
-            if(PortForwards.items.isEmpty()) {
+            if(PortForwards.items.isEmpty() && (discovery == null || source == null)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=28.dp),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text("No forwarded ports",style=SettingsType.row)
@@ -50,6 +55,11 @@ import androidx.compose.ui.unit.dp
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f),state=listState,
                 contentPadding=PaddingValues(bottom=20.dp)) {
+                if (discovery != null && source != null) {
+                    detectedPorts(discovery, source.profile, PortForwards.items, expanded,
+                        onExpand = { expanded = !expanded }, onRefresh = onRefresh,
+                        onSelect = { editor = it.host to it.port.toString() })
+                }
                 PortForwards.items.groupBy {it.serverId.ifBlank {it.endpoint}}.forEach {(serverId,entries)->
                     item(key="server:$serverId") {
                         val profile=servers.firstOrNull {it.profile.id==serverId}?.profile
@@ -107,7 +117,12 @@ import androidx.compose.ui.unit.dp
                 }
             }
     }
-    if(editing) ForwardEditor(servers,selectedServer,onClose={editing=false}) {target,host,port,local->editing=false;onAdd(target,host,port,local)}
+    editor?.let { (host, port) ->
+        ForwardEditor(servers, selectedServer, host, port, onClose = { editor = null }) { target, remoteHost, remotePort, local ->
+            editor = null
+            onAdd(target, remoteHost, remotePort, local)
+        }
+    }
 }
 
 private enum class ForwardError(val message: String) {
@@ -119,20 +134,22 @@ private enum class ForwardError(val message: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ForwardEditor(
-    servers: List<ForwardServer>,selectedServer: String,onClose: ()->Unit,onSave: (ForwardServer,String,Int,Int)->Unit,
+    servers: List<ForwardServer>,selectedServer: String,initialHost: String,initialPort: String,onClose: ()->Unit,onSave: (ForwardServer,String,Int,Int)->Unit,
 ) {
     var serverId by rememberSaveable {
         val available=servers.filter {it.connected && it.session.isNotBlank()}
-        mutableStateOf((available.firstOrNull {it.profile.id==selectedServer} ?: available.firstOrNull())?.profile?.id)
+        // Never silently redirect a detected service to another connected server.
+        mutableStateOf(if (initialPort.isNotBlank() || available.any { it.profile.id == selectedServer })
+            selectedServer else available.firstOrNull()?.profile?.id)
     }
     var serverMenu by remember {mutableStateOf(false)}
     val server=servers.firstOrNull {it.profile.id==serverId}
-    var host by rememberSaveable {mutableStateOf("127.0.0.1")}
-    var port by rememberSaveable {mutableStateOf("")}
+    var host by rememberSaveable {mutableStateOf(initialHost)}
+    var port by rememberSaveable {mutableStateOf(initialPort)}
     var local by rememberSaveable {mutableStateOf("")}
     var validationError by rememberSaveable {mutableStateOf<ForwardError?>(null)}
     var submissionAttempt by remember {mutableIntStateOf(0)}
-    var advanced by rememberSaveable {mutableStateOf(false)}
+    var advanced by rememberSaveable {mutableStateOf(initialHost != "127.0.0.1")}
     val serverAvailable=server?.connected==true && server.session.isNotBlank()
     val visibleError=validationError.takeUnless {it==ForwardError.SERVER_UNAVAILABLE && serverAvailable}
     val errorLocations=remember {ForwardError.entries.associateWith {BringIntoViewRequester()}}
@@ -225,4 +242,66 @@ private enum class ForwardError(val message: String) {
             }
         }
     }
+}
+
+internal fun LazyListScope.detectedPorts(
+    discovery: PortDiscovery,
+    server: ServerProfile,
+    saved: List<PortForward>,
+    expanded: Boolean,
+    onExpand: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelect: (DetectedPort) -> Unit,
+) {
+    val ports = discovery.items
+    val message = when (discovery.state) {
+        "loading" -> "Looking for listening ports…"
+        "unsupported" -> "Rex can’t list ports for this pane. Use + to add one manually."
+        "partial" -> "Some ports may be missing. Use + to add one manually."
+        "ok" -> if (ports.isEmpty()) "No listening ports found. Use + to add a forward." else null
+        else -> "Couldn’t load ports. Try refreshing or use + to add one manually."
+    }
+    item(key = "discovery") {
+        val colors = MaterialTheme.colorScheme
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 4.dp)) {
+            Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Detected in this pane · ${server.label}", Modifier.weight(1f),
+                    style = SettingsType.section, color = colors.onSurfaceVariant)
+                if (discovery.state != "unsupported") {
+                    ChromeButton(ChromeIcon.REFRESH, "Refresh detected ports",
+                        enabled = discovery.state != "loading", onClick = onRefresh)
+                }
+            }
+            if (message != null) Text(message, Modifier.padding(end = 8.dp, bottom = 8.dp),
+                style = SettingsType.detail, color = colors.onSurfaceVariant)
+            if (saved.size >= 64) Text("Remove a saved forward before adding another.",
+                style = SettingsType.detail, color = colors.onSurfaceVariant)
+        }
+    }
+    val limit = 4
+    items(if (expanded) ports else ports.take(limit), key = { "detected:${it.target}" }) { port ->
+        val existing = saved.firstOrNull { it.endpoint == server.endpoint && it.host == port.host && it.port == port.port }
+        val enabled = existing == null && saved.size < 64
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(enabled = enabled, onClickLabel = "Add port forward") { onSelect(port) }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                if (port.process.isNotBlank()) Text(port.process, style = SettingsType.row,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(port.target, style = SettingsType.detail.copy(fontFamily = MonoUi),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (existing != null) Text(if (existing.running) "Running" else "Saved",
+                style = SettingsType.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else if (enabled) ChromeSymbol(ChromeIcon.RIGHT, Modifier.size(20.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (ports.size > limit) item(key = "expandPorts") {
+        TextButton(onClick = onExpand, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(if (expanded) "Show fewer" else "Show all ${ports.size} ports", style = SettingsType.detail)
+        }
+    }
+    if (saved.isNotEmpty()) item(key = "savedForwards") { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
 }
