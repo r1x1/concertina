@@ -460,7 +460,9 @@ internal class RexConnection(application: Application, private val scope: Corout
         paneFrames=emptyMap()
         lastSessionId=preferences.getString("last_session:$value","").orEmpty()
         preferences.edit { putString("endpoint", value) }
-        if(command("connect", "server" to value, "online" to (online != false))) {
+        val target = if (restoringPane && value == savedEndpoint) navigation.startupTarget(workspace.session) else null
+        if(command("connect", "server" to value, "online" to (online != false),
+                "restoreSession" to target?.session.orEmpty(), "restoreBlock" to target?.block.orEmpty())) {
             setState(AppState(phase="connecting",endpoint=value))
         }
     }

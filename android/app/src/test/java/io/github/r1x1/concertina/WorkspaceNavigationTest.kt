@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WorkspaceNavigationTest {
+    @Test fun startupUsesOnlyTheSavedSessionsExactPane() {
+        val history = WorkspaceNavigation().apply { request("s", "b") }
+        val restored = WorkspaceNavigation.decode(history.encode())
+        assertEquals(WorkspaceTarget("s", "b"), restored.startupTarget("s"))
+        assertEquals(WorkspaceTarget("other"), restored.startupTarget("other"))
+        assertEquals(null, restored.startupTarget(""))
+    }
+
     private val first = WindowItem("one", "Editor", listOf(BlockItem("a", "Editor"), BlockItem("b", "Shell")))
     private val second = WindowItem("two", "Logs", listOf(BlockItem("c", "Logs")))
 

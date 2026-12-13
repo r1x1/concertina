@@ -514,6 +514,13 @@ struct Actor {
     clipboard_serial: u64,
     clipboard: Value,
     sessions: Value,
+    startup_target: Option<(String, String)>,
+    bootstrap_disabled: bool,
+    view_revision: Option<u64>,
+    view_due: Option<tokio::time::Instant>,
+    activity_views: BTreeSet<String>,
+    local_topology: Option<Value>,
+    activity_revisions: BTreeMap<String,u64>,
     windows: Value,
     screen: Option<Arc<Frame>>,
     selected_session: String,
@@ -608,6 +615,13 @@ impl Actor {
             progress_reports:BTreeMap::new(),
             clipboard_serial: 0,clipboard: Value::Null,
             sessions: json!([]),
+            startup_target: None,
+            bootstrap_disabled: false,
+            view_revision: None,
+            view_due: None,
+            activity_views: BTreeSet::new(),
+            local_topology: None,
+            activity_revisions: BTreeMap::new(),
             windows: json!([]),
             screen: None,
             selected_session: String::new(),
@@ -758,12 +772,13 @@ impl Actor {
             let mirror_retry = self.mirror.retry_due().filter(|_| self.visible && active && self.control.is_some());
             let undo_expires = self.recent_close.as_ref().map(|close| close.expires);
             let activity_due = self.phase=="connected" && self.activity_task.is_none()
-                && (self.activity_full || !self.activity_pending.is_empty());
+                && (self.activity_full || !self.activity_views.is_empty() || !self.activity_pending.is_empty());
             let programs_due = self.phase=="connected" && self.visible && self.program_task.is_none()
                 && !self.selected_session.is_empty();
             let connected = self.control.is_some();
             let deadline = [
                 park_data_at,
+                self.view_due.filter(|_| connected),
                 self.retry.filter(|_|self.can_connect()),
                 activity_due.then_some(self.activity_refresh),
                 programs_due.then_some(self.program_refresh),
@@ -957,11 +972,19 @@ impl Actor {
                 result=async {match &mut self.activity_task {Some(task)=>task.await,None=>pending().await}}=>{
                     self.activity_task=None;self.activity_refresh=tokio::time::Instant::now()+Duration::from_secs(1);
                     match result {
+                        Ok(value) if value["views"].is_object() => {
+                            for (sid, change) in value["views"].as_object().unwrap() {
+                                self.update_activity_view(sid, change);
+                            }
+                            self.activity_refresh = tokio::time::Instant::now();
+                        }
                         Ok(value)=>{
                             let full=value["full"]==true;
                             let partial=value["partial"]==true;
                             if full {
                                 self.activity_initialized=true;
+                                self.activity_revisions = value["revisions"].as_object().into_iter().flatten()
+                                    .filter_map(|(id,v)| Some((id.clone(),v.as_u64()?))).collect();
                                 self.activity_panes=value["panes"].clone();
                             }
                             let next=if full && !partial {value["items"].clone()} else {
@@ -997,6 +1020,11 @@ impl Actor {
                 },
                 _=async {if let Some(at)=deadline.filter(|_|active) {tokio::time::sleep_until(at).await;}else{pending::<()>().await;}}=>{
                     let now=tokio::time::Instant::now();
+                    if connected && self.view_due.is_some_and(|at| at <= now) {
+                        self.view_due = None;
+                        if let Err(error) = self.refresh_close_view(None).await { self.recover(error); }
+                        continue;
+                    }
                     if park_data_at.is_some_and(|at|at<=now) {
                         park_data_at=None;
                         if !self.visible {
@@ -1018,10 +1046,32 @@ impl Actor {
                             }));
                         }
                     }
-                    if self.phase=="connected" && self.activity_task.is_none() && self.activity_refresh<=now && (self.activity_full || !self.activity_pending.is_empty()) {
+                    if self.phase=="connected" && self.activity_task.is_none() && self.activity_refresh<=now && (self.activity_full || !self.activity_views.is_empty() || !self.activity_pending.is_empty()) {
+                        if !self.activity_full && !self.activity_views.is_empty() {
+                            let mut changed = std::mem::take(&mut self.activity_views);
+                            if changed.remove(&self.selected_session) {
+                                if let Some(view) = self.local_topology.take().filter(|v| v["session"] == self.selected_session) {
+                                    self.update_activity_view(&self.selected_session.clone(), &view);
+                                } else {
+                                    changed.insert(self.selected_session.clone());
+                                }
+                            }
+                            let sessions: Vec<_> = self.sessions.as_array().into_iter().flatten()
+                                .filter(|s| s["session_id"].as_str().is_some_and(|id| changed.contains(id)))
+                                .take(64).cloned().collect();
+                            if !sessions.is_empty() {
+                                self.activity_inflight_full = true;
+                                self.activity_task = Some(Box::pin(crate::activity::views(
+                                    self.endpoint.clone().unwrap(), sessions, self.activity_reader.clone())));
+                            }
+                            self.publish();
+                            continue;
+                        }
                         self.activity_inflight_full=self.activity_full;
                         self.activity_inflight=std::mem::take(&mut self.activity_pending);
                         self.activity_task=if self.activity_full {
+                            self.activity_views.clear();
+                            self.local_topology = None;
                             self.activity_full=false;Some(Box::pin(crate::activity::scan(self.endpoint.clone().unwrap(),self.activity_reader.clone())))
                         } else {
                             let panes=self.activity_panes.as_array().into_iter().flatten().filter(|p|
@@ -1173,6 +1223,7 @@ impl Actor {
         if self.selected_session == session { self.recent_close = None; }
         self.owned_blocks.clear();
         self.input_acks.retain(|ack| ack.target.session != session);
+        self.view_due = None;
         self.stale_session = session;
         self.selected_session.clear();
         self.selected_block.clear();
@@ -1240,16 +1291,57 @@ impl Actor {
 
     async fn connected(&mut self,mut control: Control) -> Result<()> {
         let endpoint=self.endpoint.clone().context("server missing")?;
+        self.view_due = None;
+        self.view_revision = None;
+        self.activity_views.clear();
+        self.local_topology = None;
+        self.activity_revisions.clear();
+        let (session, block) = self.startup_target.as_ref()
+            .map(|(s,b)| (s,b)).unwrap_or((&self.selected_session,&self.selected_block));
+        let mut bootstrap = None;
+        let mut who = None;
+        if !self.monitoring && !self.bootstrap_disabled
+            && control.welcome()["api_revision"] == concertina_core::control::WORKSPACE_API_REVISION
+        {
+            // Never let Rex pick a different session when the saved one is gone.
+            let ids: Vec<_> = (!session.is_empty()).then_some(session).into_iter().collect();
+            let mut args = json!({"event_scope":"all","attach_session_ids":ids});
+            if self.visible && !block.is_empty() && (self.data_resume.is_none() || control.welcome()["client"]["resumed"] != true) {
+                args["data_tickets"] = json!([{"creator_name":"com.superlogical.terminal",
+                    "data_ref_id":"terminal","subprotocol":concertina_core::transport::TERMINAL}]);
+            }
+            let request = control.start_call("session.bootstrap", args).await?;
+            who = Some(control.start_call("server.whoami", json!({})).await?);
+            match control.finish_call(request).await {
+                Ok(snapshot) if snapshot["attach_all"]["sessions"].is_array() => bootstrap = Some(snapshot),
+                Err(error) if error.downcast_ref::<RpcError>().is_none() => return Err(error),
+                _ => {
+                    // Bootstrap can partially attach before failing. Start clean.
+                    self.bootstrap_disabled = true;
+                    who = None;
+                    let token = control.token().map(str::to_owned);
+                    drop(control);
+                    control = Control::connect_workspace(endpoint.clone(), token.as_deref()).await?;
+                }
+            }
+        }
         let welcome = control.welcome();
         let resumed = welcome["client"]["resumed"] == true;
         self.supports_undo_close = welcome["api_revision"].as_u64().is_some_and(|revision| revision >= UNDO_CLOSE_API_REVISION);
         self.control_token = control.token().map(str::to_owned);
-        let who = control.start_call("server.whoami", json!({})).await?;
-        self.sessions = control
-            .call("session.attach_all", json!({"event_scope":"all"}))
-            .await?["sessions"]
-            .clone();
+        let who = match who {
+            Some(who) => who,
+            None => control.start_call("server.whoami", json!({})).await?,
+        };
+        self.sessions = match &bootstrap {
+            Some(snapshot) => snapshot["attach_all"]["sessions"].clone(),
+            None => control.call("session.attach_all", json!({"event_scope":"all"})).await?["sessions"].clone(),
+        };
         let who = control.finish_call(who).await?;
+        if let Some((session, block)) = self.startup_target.take() && bootstrap.is_some() {
+            self.selected_session = session;
+            self.selected_block = block;
+        }
         self.identity = who["principal"]["display"]
             .as_str()
             .unwrap_or("Connected")
@@ -1268,14 +1360,19 @@ impl Actor {
         self.backoff = 1;
         if !self.selected_session.is_empty() {
             let session = self.selected_session.clone();
-            let attached = match self.control.as_mut().unwrap().attach(&session).await {
-                Ok(attached) => attached,
-                Err(error) if missing_terminal(&error) => {
+            let attached = match &bootstrap {
+                Some(snapshot) => Ok(snapshot["attached_sessions"].as_array().into_iter().flatten()
+                    .find(|item| item["session"]["session_id"] == session).cloned()),
+                None => self.control.as_mut().unwrap().attach(&session).await.map(Some),
+            };
+            let attached = match attached {
+                Ok(Some(attached)) => attached,
+                Err(error) if !missing_terminal(&error) => return Err(error),
+                _ => {
                     self.clear_ended_session(session);
                     self.publish();
                     return Ok(());
                 }
-                Err(error) => return Err(error),
             };
             self.set_view(&attached["view"]);
             if !self.visible && !self.owned_blocks.is_empty() {
@@ -1301,14 +1398,18 @@ impl Actor {
                 self.data = if let Some(data) = recovered {
                     Some(data)
                 } else {
-                    let data = Data::open(
-                        &endpoint,
-                        self.control.as_mut().unwrap(),
-                        &session,
-                        &block,
-                        Trace::default(),
-                    )
-                    .await?;
+                    let ticket = bootstrap.as_ref().and_then(|snapshot| snapshot["data_tickets"].as_array())
+                        .and_then(|tickets| tickets.iter().find(|t| t["session_id"] == session
+                            && t["block_id"] == block && t["data_ref_id"] == "terminal"));
+                    let stream = match ticket {
+                        Some(ticket) => Data::open_ticket(&endpoint, ticket.clone(), Trace::default()).await.ok(),
+                        None => None,
+                    };
+                    let data = match stream {
+                        Some(data) => data,
+                        None => Data::open(&endpoint, self.control.as_mut().unwrap(),
+                            &session, &block, Trace::default()).await?,
+                    };
                     self.awaiting_snapshot = self.screen.is_some();
                     self.replica = Some(Replica::new(data.nonce));
                     Some(data)
@@ -1354,6 +1455,8 @@ impl Actor {
 
     // A final stream close can arrive while the control view still lists the pane.
     fn set_live_view(&mut self, view: &Value, closed: &[String]) -> Option<String> {
+        self.view_due = None;
+        self.view_revision = view["revision"].as_u64();
         self.stale_session.clear();
         self.other_owner=false;
         let client = self
@@ -1413,6 +1516,13 @@ impl Actor {
         if self.windows.as_array().into_iter().flatten().map(topology)
             .ne(next.as_array().into_iter().flatten().map(topology)) {
             self.invalidate_pane_catalog();
+            if let Some(session) = self.sessions.as_array().into_iter().flatten()
+                .find(|s| s["session_id"] == self.selected_session)
+            {
+                let panes = crate::activity::view_panes(session, view).take(257).collect::<Vec<_>>();
+                self.local_topology = Some(json!({"session":self.selected_session,"revision":view["revision"],"panes":panes}));
+                self.activity_views.insert(self.selected_session.clone());
+            }
         }
         let ids = |windows: &Value| -> BTreeSet<String> {
             windows
@@ -1523,6 +1633,35 @@ impl Actor {
         self.publish();
         Ok(())
     }
+    // Layout changes only need status reads for new or relabelled panes.
+    fn update_activity_view(&mut self, sid: &str, change: &Value) {
+        if let Some(revision) = change["revision"].as_u64() {
+            if self.activity_revisions.get(sid).is_some_and(|&known| known >= revision) { return; }
+            self.activity_revisions.insert(sid.to_owned(), revision);
+        }
+        let panes = self.activity_panes.as_array_mut().unwrap();
+        let next = change["panes"].as_array().unwrap();
+        let here = |pane: &&Value| pane["session"]["session_id"] == sid;
+        if panes.iter().filter(here).eq(next.iter()) { return; }
+        let previous: Vec<_> = panes.iter().filter(here).collect();
+        if panes.len() - previous.len() + next.len() > 256 {
+            self.activity_partial = true;
+            return;
+        }
+        for pane in next.iter().filter(|p| !previous.contains(p)) {
+            if let Some(id) = pane["block"]["block_id"].as_str() {
+                self.activity_pending.insert(crate::activity::pane_key(sid, id));
+            }
+        }
+        panes.retain(|pane| pane["session"]["session_id"] != sid);
+        panes.extend_from_slice(next);
+        self.activity.as_array_mut().unwrap().retain(|item| item["session"] != sid ||
+            next.iter().any(|pane| pane["block"]["block_id"] == item["block"]));
+        self.attention_count = crate::activity::attention_count(&self.activity, &self.activity_seen);
+        self.activity_dirty = true;
+        if sid != self.selected_session { self.invalidate_pane_catalog(); }
+    }
+
     fn apply_pane_catalog(&mut self, catalog: PaneMetadata<usize>) {
         let mut value = catalog.value;
         for (index, directory) in catalog.directories {
@@ -1712,9 +1851,19 @@ impl Actor {
                 }
                 return Ok(());
             }
-            if inner["type"]=="session_view_changed" || inner["type"]=="block_closed" {self.activity_full=true;}
+            if inner["type"] == "session_view_changed" && let Some(revision) = inner["payload"]["revision"].as_u64() {
+                if sid == self.selected_session {
+                    if Some(revision) > self.view_revision {
+                        self.view_due.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_millis(20));
+                    }
+                } else if self.activity_revisions.get(sid).is_none_or(|known| revision > *known) {
+                    self.activity_views.insert(sid.to_owned());
+                }
+                return Ok(());
+            }
             if matches!(inner["type"].as_str(),Some("session_view_changed"|"block_closed")) &&
                 event["payload"]["session_id"]!=self.selected_session {
+                self.activity_views.insert(sid.to_owned());
                 if inner["type"] == "block_closed" && let Some(panes) = self.wsl_directories.get_mut(sid) {
                     if let Some(id) = inner["payload"]["block_id"].as_str() {
                         panes.remove(id);
@@ -1941,6 +2090,9 @@ impl Actor {
                 );
                 let endpoint = Endpoint::new(&server, Duration::from_secs(10))?;
                 self.disconnect().await;
+                self.bootstrap_disabled = false;
+                self.startup_target = value["restoreSession"].as_str().filter(|s| !s.is_empty() && !self.monitoring)
+                    .map(|s| (s.to_owned(), value["restoreBlock"].as_str().unwrap_or_default().to_owned()));
                 self.endpoint = Some(endpoint);
                 self.network_online = value["online"].as_bool().unwrap_or(self.network_online);
                 self.server = server;

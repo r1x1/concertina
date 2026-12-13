@@ -14,6 +14,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 pub const UNDO_CLOSE_API_REVISION: u64 = 23;
 pub const PROGRAM_RESUME_API_REVISION: u64 = 24;
+pub const WORKSPACE_API_REVISION: u64 = 37;
 
 pub fn redact(value: &mut Value) {
     match value {
@@ -113,6 +114,7 @@ pub struct Control {
     pending: BTreeMap<String, WaitingCall>,
     pub events: VecDeque<Value>,
     last_seq: u64,
+    snapshot_seq: u64,
     trace: Trace,
 }
 impl Control {
@@ -120,7 +122,7 @@ impl Control {
         Self::connect_revision(endpoint, token, trace, 9).await
     }
     pub async fn connect_workspace(endpoint: Endpoint, token: Option<&str>) -> Result<Self> {
-        Self::connect_revision(endpoint, token, Trace::default(), PROGRAM_RESUME_API_REVISION).await
+        Self::connect_revision(endpoint, token, Trace::default(), WORKSPACE_API_REVISION).await
     }
     /// Uploads use their own connection so revision 11 never changes the live terminal contract.
     pub async fn connect_upload(endpoint: Endpoint) -> Result<Self> {
@@ -180,6 +182,7 @@ impl Control {
             pending: BTreeMap::new(),
             events: VecDeque::new(),
             last_seq: 0,
+            snapshot_seq: 0,
             trace,
         })
     }
@@ -217,6 +220,9 @@ impl Control {
                     self.last_seq + 1
                 );
                 self.last_seq = seq;
+                if seq <= self.snapshot_seq {
+                    continue;
+                }
             }
             if message["type"] == "response" {
                 let id = message["id"]
@@ -235,6 +241,12 @@ impl Control {
                     }
                     .into())
                 } else {
+                    // Events may precede the snapshot response on the wire. Keep
+                    // checking sequence continuity, even for covered events.
+                    if waiting.method == "session.bootstrap" {
+                        self.snapshot_seq = message["seq"].as_u64().unwrap_or_default();
+                        self.events.retain(|event| event["seq"].as_u64() > Some(self.snapshot_seq));
+                    }
                     Ok(message.get("payload").cloned().unwrap_or(Value::Null))
                 };
                 // Dropping a waiter does not make a late wire reply invalid.

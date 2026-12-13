@@ -6,7 +6,7 @@ Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`.
 
 | Connection | Maximum | Feature requirements |
 | --- | ---: | --- |
-| Foreground workspace | 24 | Minimizing a floating pane requires 9, Undo Close requires 23, and program resume **status** requires 24. |
+| Foreground workspace | 37 | Minimizing a floating pane requires 9, Undo Close requires 23, and program resume **status** requires 24. |
 | Background monitor and status queries | 9 | These connections read metadata without taking control of a pane. |
 | [File upload](../docs/REX_UPLOADS.md) | 11 | Requires 11 and `upload_begin`. |
 | [File download](../core/src/download.rs) | 19 | Requires `download_begin`. The client checks the method by calling it. |
@@ -16,7 +16,7 @@ The [workspace client](../core/jni/src/engine.rs) reads program resume records f
 
 ## Rex data streams
 
-For a terminal pane (a Rex block), the client attaches to the session and requests a ticket with `data.connect`. A separate [WebSocket](../core/src/data.rs) at `/api/data` uses `rex.data.terminal.v1`. Libghostty restores the initial snapshot and applies subsequent terminal output. [Stream recovery](../docs/connection-recovery.md) uses a reconnect token and byte offset.
+At revision 37 the workspace uses `session.bootstrap` to subscribe, list sessions and restore the saved session with a terminal ticket. Earlier revisions use `session.attach_all` and `session.attach`. Missing or expired tickets fall back to `data.connect`. A separate [WebSocket](../core/src/data.rs) at `/api/data` uses `rex.data.terminal.v1`. Libghostty restores the initial snapshot and applies subsequent terminal output. [Stream recovery](../docs/connection-recovery.md) uses a reconnect token and byte offset.
 
 File transfers and forwarded TCP connections use `rex.data.bytes.v1` on the same data endpoint.
 

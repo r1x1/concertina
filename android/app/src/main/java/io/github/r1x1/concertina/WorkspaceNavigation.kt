@@ -35,6 +35,9 @@ class WorkspaceNavigation {
         return pane(session, window)
     }
 
+    fun startupTarget(session: String): WorkspaceTarget? =
+        session.takeIf { it.isNotBlank() }?.let { WorkspaceTarget(it, blocks[it]) }
+
     fun target(state: AppState,savedSession: String): WorkspaceTarget? {
         if(!state.connected || state.creating || state.awaitingPaneSelection) return null
         val session=state.sessions.firstOrNull {it.id==savedSession}

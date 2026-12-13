@@ -182,7 +182,9 @@ impl Peer {
                         }}
                         closed.fetch_add(1,Ordering::SeqCst);
                     } else {
-                        ws.send(Message::Text(json!({"type":"welcome","protocol":"rex.control.v1","api_revision":8,"limits":{"max_message_bytes":1_048_576},"client":{"id":"client:test","resumed":false}}).to_string().into())).await.unwrap();
+                        let hello: Value = serde_json::from_str(hello.to_text().unwrap()).unwrap();
+                        let revision = if hello["api_revision"] == 37 { 37 } else { 8 };
+                        ws.send(Message::Text(json!({"type":"welcome","protocol":"rex.control.v1","api_revision":revision,"limits":{"max_message_bytes":1_048_576},"client":{"id":"client:test","resumed":false}}).to_string().into())).await.unwrap();
                         let (mut sink,mut stream)=ws.split();
                         let mut replies=FuturesUnordered::<Pin<Box<dyn Future<Output=(Value,bool)>+Send>>>::new();
                         let mut catalog_reader=false;
@@ -235,6 +237,17 @@ impl Peer {
                                 else if matches!(method.as_str(), "session.create" | "session.new_window" | "session.new_split") {
                                     creations.lock().unwrap().push(request);
                                     response["error"]=json!({"code":"conflict","message":"fixture captured creation","status":409});
+                                }
+                                else if method=="session.bootstrap" {
+                                    assert_eq!(request["payload"]["attach_session_ids"], json!(["session:test"]));
+                                    assert_eq!(request["payload"]["data_tickets"][0]["data_ref_id"], "terminal");
+                                    let session = json!({"session_id":"session:test"});
+                                    let mut view = terminal_view(&["block:test"]);
+                                    view["revision"] = json!(5);
+                                    response["payload"] = json!({"attach_all":{"sessions":[session]},
+                                        "attached_sessions":[{"session":session,"view":view}],
+                                        "data_tickets":[{"session_id":"session:test","block_id":"block:test",
+                                            "data_ref_id":"terminal","ticket":"AAAAAAAAAAAAAAAAAAAAAA"}]});
                                 }
                                 else if method=="session.list" || method=="session.attach_all" {response["payload"]=json!({"sessions":[]});}
                                 else if method=="session.view" || method=="session.attach" {
@@ -1187,4 +1200,51 @@ async fn session_ending_during_refresh_or_departure_keeps_the_connection() {
         assert_eq!(actor.phase, "connected");
         assert!(actor.error.is_empty() && actor.retry.is_none());
     }
+}
+
+#[tokio::test]
+async fn bootstrap_restores_the_saved_pane_and_falls_back_on_a_fresh_connection() {
+    for unsupported in [false, true] {
+        let peer = Peer::new(Duration::ZERO, false, false).await;
+        let (mut actor, _) = peer.actor(1, false).await;
+        actor.disconnect().await;
+        actor.selected_session.clear();
+        actor.selected_block.clear();
+        actor.startup_target = Some(("session:test".into(), "block:test".into()));
+        peer.methods.lock().unwrap().clear();
+        if unsupported { *peer.missing_method.lock().unwrap() = Some("session.bootstrap"); }
+        let control = Control::connect_workspace(peer.endpoint.clone(), None).await.unwrap();
+        actor.connected(control).await.unwrap();
+        let methods = peer.methods.lock().unwrap();
+        assert_eq!(methods[0], "session.bootstrap");
+        assert_eq!(methods.iter().any(|m| m == "session.attach_all"), unsupported);
+        assert!(!methods.iter().any(|m| matches!(m.as_str(), "session.attach" | "data.connect")));
+        if unsupported {
+            assert!(actor.bootstrap_disabled);
+        } else {
+            assert_eq!(actor.view_revision, Some(5));
+            assert_eq!(actor.selected_block, "block:test");
+            assert!(actor.data.is_some());
+        }
+    }
+}
+
+#[tokio::test]
+async fn view_revisions_coalesce_and_geometry_does_not_rescan_activity() {
+    let mut view = terminal_view(&["block:test"]);
+    view["revision"] = json!(9);
+    let peer = Peer::with_views(Duration::ZERO, false, false, false, false, false, vec![view.clone()]).await;
+    let (mut actor, _) = peer.actor(1, false).await;
+    view["revision"] = json!(5);
+    actor.set_view(&view);
+    let event = |revision| json!({"payload":{"type":"session_event","payload":{
+        "session_id":"session:test","event":{"type":"session_view_changed","payload":{"revision":revision}}}}});
+    for revision in [5, 3] { actor.event(event(revision)).await.unwrap(); }
+    assert!(actor.view_due.is_none());
+    for revision in [7, 6, 9] { actor.event(event(revision)).await.unwrap(); }
+    assert!(actor.view_due.is_some());
+    actor.refresh_close_view(None).await.unwrap();
+    actor.event(event(8)).await.unwrap();
+    assert!(actor.view_due.is_none() && !actor.activity_full && actor.activity_views.is_empty());
+    assert_eq!(peer.methods.lock().unwrap().iter().filter(|m| *m == "session.view").count(), 1);
 }

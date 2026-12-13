@@ -261,3 +261,22 @@ async fn opening_a_pane_overlaps_the_ticket_and_retries_a_premature_upgrade() {
     control_peer.await.unwrap();
     data_peer.await.unwrap();
 }
+
+#[tokio::test]
+async fn bootstrap_discards_only_events_covered_by_the_snapshot() {
+    let (endpoint, server) = peer(Duration::from_secs(2), |mut ws| async move {
+        let call = request(&mut ws).await;
+        for event in [
+            json!({"type":"event","seq":1}),
+            json!({"type":"event","seq":2}),
+            json!({"type":"response","id":call["id"],"seq":1,"payload":{}}),
+        ] {
+            ws.send(Message::Text(event.to_string().into())).await.unwrap();
+        }
+    }).await;
+    let mut control = Control::connect(endpoint, None, Trace::default()).await.unwrap();
+    control.call("session.bootstrap", json!({"event_scope":"all"})).await.unwrap();
+    assert_eq!(control.events.len(), 1);
+    assert_eq!(control.events[0]["seq"], 2);
+    server.await.unwrap();
+}

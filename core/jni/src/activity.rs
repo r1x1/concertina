@@ -136,6 +136,34 @@ async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::tim
     }
     Ok((items,replaced,partial))
 }
+pub fn view_panes<'a>(session: &'a Value, view: &'a Value) -> impl Iterator<Item=Value> + 'a {
+    view["windows"].as_array().into_iter().flatten().flat_map(move |window| {
+        window["layers"].as_array().into_iter().flatten()
+            .flat_map(|layer| layer["blocks"].as_array().into_iter().flatten())
+            .filter(|block| block["creator_name"] == "com.superlogical.terminal")
+            .map(move |block| json!({
+                "session":{"session_id":session["session_id"],"label":plain(&session["label"],256)},
+                "window":{"window_id":window["window_id"],"label":plain(&window["label"],256)},
+                "block":{"block_id":block["block_id"],"label":plain(&block["label"],256)}
+            }))
+    })
+}
+
+pub async fn views(endpoint: Endpoint, sessions: Vec<Value>, reader: ReaderCache) -> Result<Value> {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let mut control = match reader.take("").await {Some(c)=>c,None=>open(endpoint).await?.0};
+        let queries = sessions.iter().map(|s| ("session.view".into(), json!({"session_id":s["session_id"]}))).collect();
+        let mut changes = json!({});
+        for (session, result) in sessions.iter().zip(control.read_batch(queries).await?) {
+            let view = result?;
+            let id = session["session_id"].as_str().context("missing session")?;
+            changes[id] = json!({"revision":view["revision"],"panes":view_panes(session, &view).take(257).collect::<Vec<_>>()});
+        }
+        reader.park(String::new(), control);
+        Ok(json!({"views":changes}))
+    }).await.context("Activity view refresh timed out")?
+}
+
 pub async fn scan(endpoint: Endpoint, reader: ReaderCache)->Result<Value> {
     tokio::time::timeout(Duration::from_secs(15),async {
         let (mut control,sessions)=match reader.take("").await {
@@ -147,6 +175,7 @@ pub async fn scan(endpoint: Endpoint, reader: ReaderCache)->Result<Value> {
         };
         let sessions=sessions.as_array().context("missing sessions")?;
         let mut panes=Vec::new();
+        let mut revisions=json!({});
         let mut partial=sessions.len()>64;
         let deadline=tokio::time::Instant::now()+Duration::from_secs(10);
         'topology: for batch in sessions[..sessions.len().min(64)].chunks(8) {
@@ -155,20 +184,16 @@ pub async fn scan(endpoint: Endpoint, reader: ReaderCache)->Result<Value> {
             let Ok(views)=tokio::time::timeout_at(deadline,control.read_batch(queries)).await else {partial=true;break;};
             for (session,view) in sessions.into_iter().zip(views?) {
                 let Ok(view)=view else {partial=true;continue;};
-                for window in view["windows"].as_array().into_iter().flatten() {
-                    for block in window["layers"].as_array().into_iter().flatten().flat_map(|l|l["blocks"].as_array().into_iter().flatten()) {
-                        if block["creator_name"]!="com.superlogical.terminal" {continue;}
-                        if panes.len()>=256 {partial=true;break 'topology;}
-                        panes.push(json!({"session":{"session_id":session["session_id"],"label":plain(&session["label"],256)},
-                            "window":{"window_id":window["window_id"],"label":plain(&window["label"],256)},
-                            "block":{"block_id":block["block_id"],"label":plain(&block["label"],256)}}));
-                    }
+                revisions[session["session_id"].as_str().unwrap()] = view["revision"].clone();
+                for pane in view_panes(session, &view) {
+                    if panes.len()>=256 {partial=true;break 'topology;}
+                    panes.push(pane);
                 }
             }
         }
         let (items,replaced,incomplete)=read_panes(&mut control,&panes,deadline).await?;
         if !partial && !incomplete {reader.park(String::new(),control);}
-        Ok::<_,anyhow::Error>(json!({"full":true,"items":items,"replace":replaced,"panes":panes,"partial":partial || incomplete}))
+        Ok::<_,anyhow::Error>(json!({"full":true,"revisions":revisions,"items":items,"replace":replaced,"panes":panes,"partial":partial || incomplete}))
     }).await.context("Activity refresh timed out")?
 }
 pub async fn refresh(endpoint: Endpoint,panes: Vec<Value>,reader: ReaderCache)->Result<Value> {
