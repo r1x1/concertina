@@ -93,8 +93,8 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
             assert_eq!(begin["method"], "com.superlogical.terminal.upload_begin");
             assert_eq!(begin["payload"]["block_id"], "block:original");
             assert_eq!(begin["payload"]["args"]["size"], expected.len());
-            if mode == "missing" || mode == "limit" {
-                control.send(Message::Text(json!({"type":"response","id":begin["id"],"error":{"code":if mode=="missing" {"method_not_found"}else{"too_large"},"message":"fixture rejection"}}).to_string().into())).await.unwrap();
+            if matches!(mode, "method_not_found" | "revision_too_low" | "too_large") {
+                control.send(Message::Text(json!({"type":"response","id":begin["id"],"error":{"code":mode,"message":"fixture rejection"}}).to_string().into())).await.unwrap();
                 return;
             }
             // The upload must start the upgrade before the server releases its ticket.
@@ -110,18 +110,20 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
             let early=if mode=="overlap" {
                 Some(tokio::time::timeout(Duration::from_secs(1),accept(&listener,BYTES)).await.unwrap())
             } else {None};
+            let (ticket, expected_hello) = if file == 0 {
+                ("MDEyMzQ1Njc4OWFiY2RlZg", b"\x010123456789abcdef")
+            } else {
+                ("ZmVkY2JhOTg3NjU0MzIxMA", b"\x01fedcba9876543210")
+            };
             reply(
                 &mut control,
                 &begin,
-                json!({"ticket":"AAAAAAAAAAAAAAAAAAAAAA","expires_in_ms":60000}),
+                json!({"ticket":ticket,"expires_in_ms":60000}),
             )
             .await;
             let mut stream = match early {Some(ws)=>ws,None=>accept(&listener,BYTES).await};
-            let hello = stream.next().await.unwrap().unwrap().into_data();
-            assert_eq!(
-                &hello[..],
-                &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-            );
+            let hello = stream.next().await.unwrap().unwrap();
+            assert_eq!(hello, Message::binary(expected_hello.as_slice()));
             if mode == "cancel" {
                 let _ = started_tx.take().unwrap().send(());
                 let close = stream.next().await.unwrap().unwrap();
@@ -242,17 +244,20 @@ async fn older_servers_are_unsupported_before_reservation() {
     assert_eq!(run("old").await.0, Phase::Unsupported);
 }
 #[tokio::test]
-async fn missing_method_is_the_only_rpc_fallback() {
-    assert_eq!(run("missing").await.0, Phase::Unsupported);
-    assert_eq!(run("limit").await.0, Phase::Failed);
+async fn compatibility_errors_allow_fallback_but_size_limits_do_not() {
+    for code in ["method_not_found", "revision_too_low"] {
+        assert_eq!(run(code).await.0, Phase::Unsupported, "{code}");
+    }
+    assert_eq!(run("too_large").await.0, Phase::Failed);
 }
 #[tokio::test]
-async fn lost_confirmation_is_uncertain_not_retryable() {
-    assert_eq!(run("lost").await.0, Phase::Uncertain);
-}
-#[tokio::test]
-async fn failed_final_close_never_reports_success() {
-    assert_eq!(run("rejected").await.0, Phase::Uncertain);
+async fn missing_or_rejected_confirmation_never_reports_success() {
+    for mode in ["lost", "rejected"] {
+        let (phase, _, events) = run(mode).await;
+        assert_eq!(phase, Phase::Uncertain, "{mode}");
+        assert_eq!(events.last(), Some(&(Phase::Finishing, 70000, 70000)), "{mode}");
+        assert!(!events.iter().any(|e| e.0 == Phase::Done), "{mode}");
+    }
 }
 #[tokio::test]
 async fn cancellation_closes_stream_while_waiting_for_welcome() {

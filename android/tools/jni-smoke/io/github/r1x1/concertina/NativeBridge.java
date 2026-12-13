@@ -1,5 +1,8 @@
 package io.github.r1x1.concertina;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
 /** Host JVM smoke test of the same JNI entry points used by Kotlin. */
 public final class NativeBridge {
     static { System.load(System.getProperty("concertina.native.library")); }
@@ -14,6 +17,7 @@ public final class NativeBridge {
         long handle = create();
         if (handle <= 0) throw new AssertionError("No native handle");
         try {
+            if (command(handle, "not-json").isEmpty()) throw new AssertionError("Invalid request accepted");
             if (!command(handle, "{\"type\":\"preview\"}").isEmpty()) throw new AssertionError("Preview command failed");
             long deadline = System.nanoTime() + 5_000_000_000L;
             while (true) {
@@ -31,6 +35,8 @@ public final class NativeBridge {
             byte[] packet=readUpdate(handle,0);
             if (revision<=0 || packet.length<17) throw new AssertionError("Binary update missing");
             if (packet[0]!='R' || packet[1]!='X' || packet[2]!='T' || packet[3]!='8') throw new AssertionError("Expected RXT8 update header");
+            long delivered = ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN).getLong(4);
+            if (delivered < revision) throw new AssertionError("Update predates its notification");
             String bytes=new String(packet,java.nio.charset.StandardCharsets.UTF_8);
             if (!bytes.contains("λ") || !bytes.contains("🦀")) throw new AssertionError("Binary UTF8 lost");
             final long waitingHandle=handle;
@@ -42,10 +48,9 @@ public final class NativeBridge {
             destroy(other);destroy(handle);waiter.join(500);
             if(waiter.isAlive()) throw new AssertionError("Waiter held registry lock");
             if(waitError.get()!=null) throw new AssertionError("Notification reader failed",waitError.get());
-            if (command(handle, "not-json").isEmpty()) throw new AssertionError("Invalid request accepted");
+            if (command(handle, "{\"type\":\"preview\"}").isEmpty()) throw new AssertionError("Closed handle accepted a command");
         } finally { destroy(handle); }
-        destroy(handle); // Closed handles remain safe.
         if (!poll(handle, 0).isEmpty()) throw new AssertionError("Closed handle returned state");
-        System.out.println("JNI smoke passed: handles, worker, snapshot, Unicode, secret redaction, and cleanup");
+        System.out.println("JNI smoke passed: handles, worker, snapshot, Unicode, revisions and cleanup");
     }
 }

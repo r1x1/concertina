@@ -131,17 +131,17 @@ async fn ordinary_calls_can_dispatch_other_pending_replies_and_keep_rpc_error_co
 
 #[tokio::test]
 async fn request_timeout_does_not_resend_the_request() {
-    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let seen = count.clone();
-    let (endpoint, server) = peer(Duration::from_millis(100), move |mut ws| async move {
+    let (endpoint, server) = peer(Duration::from_millis(100), |mut ws| async move {
+        let mut requests = 0;
         while let Some(Ok(message)) = ws.next().await {
             if message.is_close() {
                 break;
             }
             if message.is_text() {
-                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                requests += 1;
             }
         }
+        assert_eq!(requests, 1);
     })
     .await;
     let mut control = Control::connect(endpoint, None, Trace::default())
@@ -159,7 +159,6 @@ async fn request_timeout_does_not_resend_the_request() {
             .to_string()
             .contains("outcome is unknown")
     );
-    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
     control.close().await.unwrap();
     server.await.unwrap();
 }
@@ -236,7 +235,7 @@ async fn opening_a_pane_overlaps_the_ticket_and_retries_a_premature_upgrade() {
         let ticket=request(&mut ws).await;
         assert_eq!(ticket["method"],"data.connect");
         rejected.await.unwrap();
-        ws.send(Message::text(json!({"type":"response","id":ticket["id"],"payload":{"ticket":"AAAAAAAAAAAAAAAAAAAAAA"}}).to_string())).await.unwrap();
+        ws.send(Message::text(json!({"type":"response","id":ticket["id"],"payload":{"ticket":"MDEyMzQ1Njc4OWFiY2RlZg"}}).to_string())).await.unwrap();
     }).await;
     let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let data_endpoint=Endpoint::new(&format!("http://{}",listener.local_addr().unwrap()),Duration::from_secs(3)).unwrap();
@@ -252,7 +251,7 @@ async fn opening_a_pane_overlaps_the_ticket_and_retries_a_premature_upgrade() {
         let mut ws=accept_hdr_async(socket,|_:&Request,mut response:Response| {
             response.headers_mut().insert("Sec-WebSocket-Protocol",TERMINAL.parse().unwrap());Ok(response)
         }).await.unwrap();
-        assert_eq!(ws.next().await.unwrap().unwrap().into_data().len(),17);
+        assert_eq!(ws.next().await.unwrap().unwrap(), Message::binary(b"\x010123456789abcdef".as_slice()));
         let mut welcome=vec![0;32];welcome[0]=0x81;welcome[24]=1;
         ws.send(Message::Binary(welcome.into())).await.unwrap();
     });

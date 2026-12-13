@@ -370,7 +370,8 @@ mod wire_tests {
         state.revision = 3;
         let delta = encode(&mut state, 1);
         assert_eq!(delta[16], 2);
-        assert!(delta.len() < full.len() / 20);
+        assert_eq!(shift_and_rows(&delta), (0, 1));
+        assert!(delta.windows("λ🦀".len()).any(|w| w == "λ🦀".as_bytes()));
         state.revision = 4;
         let reset = encode(&mut state, 1);
         assert_eq!(
@@ -485,7 +486,10 @@ mod wire_tests {
         state.revision = 3;
         let removed = encode(&mut state, 2);
         assert_eq!(removed[16], 2);
-        assert!(removed.ends_with(&[0, 0]));
+        assert_eq!(shift_and_rows(&removed), (0, 1));
+        // The updated row loses one range (start, end, URI length and URI).
+        assert_eq!(removed.len() + 8 + "https://example.com/two".len(), delta.len());
+        assert!(!removed.windows(8).any(|w| w == b"https://"));
     }
 
     #[test]
@@ -528,7 +532,7 @@ mod wire_tests {
         (i16::from_le_bytes(packet[at..at + 2].try_into().unwrap()), u16::from_le_bytes(packet[at + 2..at + 4].try_into().unwrap()))
     }
     #[test]
-    fn ordinary_typing_reuses_unchanged_overscan_without_resending_history() {
+    fn cursor_movement_reuses_unchanged_overscan_without_resending_history() {
         let mut old=frame();old.above=vec![old.lines[0].clone()];old.below=vec![old.lines[0].clone()];
         let mut next=frame();next.above=old.above.clone();next.below=old.below.clone();next.cursor=Some((1,0));
         let mut delta=Vec::new();encode_frame(&mut delta,&next,Some(&old));
@@ -585,18 +589,21 @@ mod graphics_tests {
             key: "image".into(),
             wire: WireBase::default(),
         };
+        let pixels = [255, 0, 0, 255, 0, 255, 0, 255];
+        let has_pixels = |packet: &[u8]| packet.windows(pixels.len()).any(|w| w == pixels);
         let full = encode(&mut state, 0);
+        assert!(has_pixels(&full));
         terminal.write(b"x").unwrap();
         let next = Arc::new(terminal.frame().unwrap());
         assert!(Arc::ptr_eq(&frame.images[0].image, &next.images[0].image));
         state.frame = Some(next);
         state.revision = 2;
         let delta = encode(&mut state, 1);
-        assert!(delta.len() < full.len());
+        assert!(!has_pixels(&delta));
         state.pending_previews.insert("other".into(), frame);
         state.revision = 3;
         let preview = encode(&mut state, 2);
-        assert!(preview.len() > delta.len());
+        assert!(has_pixels(&preview));
         terminal.write(b"\x1b_Ga=d,d=I,i=7\x1b\\").unwrap();
         state.frame = Some(Arc::new(terminal.frame().unwrap()));
         state.revision = 4;
