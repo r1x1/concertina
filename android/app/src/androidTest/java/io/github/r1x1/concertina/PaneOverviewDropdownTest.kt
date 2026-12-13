@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.pressBack
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -44,7 +45,7 @@ class PaneOverviewDropdownTest {
         }
     }.flatten(), TerminalScroll(1320,1284,36))
 
-    private fun show(compact: Boolean = false) {
+    private fun show(compact: Boolean = false, directory: String = path, toolbarHeight: Int = 0) {
         ui.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, if (compact) 1.5f else 1f)) {
@@ -55,7 +56,7 @@ class PaneOverviewDropdownTest {
                             var open by remember { mutableStateOf(false) }
                             val state = AppState(phase="connected", selectedSession="mobile", selectedBlock=selected,
                                 programs=programs, titles=mapOf("code" to "Review pane gestures"),
-                                directories=mapOf("code" to if (compact) path.repeat(10) else path, "shell" to "/tmp"),
+                                directories=mapOf("code" to directory, "shell" to "/tmp"),
                                 serverInfo=RexServerInfo("0.9.1","linux_amd64",24))
                             val tab = buildSwipeTabs(listOf(window),state).single()
                             val pane = tab.panes.first { it.id == selected }
@@ -68,7 +69,9 @@ class PaneOverviewDropdownTest {
                                 directory=state.directories[selected].orEmpty(), onBrowser={}, onNewPane={}, onMenu={},
                                 modifier=Modifier.testTag("header"), overviewExpanded=open, onOverview={ open=!open },
                             )
-                            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("viewport")) {
+                            PaneBody(Modifier, terminal = {
+                                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("viewport"))
+                            }, overview = {
                                 PaneOverviewDropdown(open, onDismiss={ open=false }) {
                                     PaneOverviewContent(
                                         PaneOverview(tab,pane,"Mobile",state,server,status,activity,true,true),
@@ -76,7 +79,7 @@ class PaneOverviewDropdownTest {
                                         onSelect={ selected=it },onDismiss={ open=false },
                                     )
                                 }
-                            }
+                            }, toolbar = { Spacer(Modifier.height(toolbarHeight.dp).testTag("toolbar")) })
                         }
                     }
                 }
@@ -86,6 +89,10 @@ class PaneOverviewDropdownTest {
 
     private val sheet = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Pane overview")
     private fun panel() = ui.onNode(sheet, useUnmergedTree = true)
+    private fun scrollRange() = ui.onNode(
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasAnyAncestor(sheet),
+        useUnmergedTree = true,
+    ).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
     private fun detail(value: String) = ui.onNode(hasText(value) and hasAnyAncestor(sheet))
     private fun header() = ui.onNode(hasClickAction() and hasAnyAncestor(hasTestTag("header")) and hasText("concertina"))
     private fun checkTabBounds() {
@@ -136,9 +143,23 @@ class PaneOverviewDropdownTest {
         panel().assertDoesNotExist()
     }
 
-    @Test fun stackedHeaderLongDirectoryAndLargeTextKeepFixedBounds() {
-        show(compact = true)
+    @Test fun wrappedDirectoryUsesToolbarSpaceBeforeScrolling() {
+        show(directory = path.repeat(7), toolbarHeight = 160)
+        val viewport = ui.onNodeWithTag("viewport")
+        val original = viewport.getUnclippedBoundsInRoot()
         header().performClick()
+        val bounds = panel().getUnclippedBoundsInRoot()
+        assertEquals(original, viewport.getUnclippedBoundsInRoot())
+        assertTrue(bounds.bottom > original.bottom)
+        assertTrue(bounds.bottom <= ui.onNodeWithTag("toolbar").getUnclippedBoundsInRoot().bottom)
+        assertEquals(0f, scrollRange(), 0f)
+    }
+
+    @Test fun stackedHeaderLongDirectoryAndLargeTextKeepFixedBounds() {
+        show(compact = true, directory = path.repeat(10), toolbarHeight = 48)
+        header().performClick()
+        assertEquals(ui.onNodeWithTag("toolbar").getUnclippedBoundsInRoot().bottom, panel().getUnclippedBoundsInRoot().bottom)
+        assertTrue(scrollRange() > 0f)
         checkTabBounds()
         ui.onNodeWithContentDescription("Copy path").performScrollTo().assertIsDisplayed()
         capture("compact")

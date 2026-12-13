@@ -23,12 +23,12 @@ class WorkspaceDrawerTest {
         val steps = mutableListOf<Int>()
         var taps = 0
         ui.setContent {
-            WorkspaceDrawer(open = false, gesturesEnabled = true, onOpen = { opens++ }, pane = {
+            WorkspaceDrawer(open = false, gesturesEnabled = true, onOpen = { opens++ }, pane = { swipe ->
                 AndroidView(factory = { context -> TerminalView(context).apply {
                     interactive = true
                     onActivate = { taps++ }
                     onPaneSwipe = { steps += it }
-                } }, modifier = Modifier.fillMaxSize().testTag("terminal"))
+                } }, modifier = swipe.fillMaxSize().testTag("terminal"))
             }) {}
         }
         val terminal = ui.onNodeWithTag("terminal")
@@ -63,7 +63,7 @@ class WorkspaceDrawerTest {
         var opens = 0
         ui.setContent {
             WorkspaceDrawer(open = false, gesturesEnabled = true, onOpen = { opens++ },
-                pane = { Box(Modifier.fillMaxSize().testTag("pane")) }) {
+                pane = { swipe -> Box(swipe.fillMaxSize().testTag("pane")) }) {
                 Box(Modifier.fillMaxSize().testTag("workspace"))
             }
         }
@@ -96,7 +96,7 @@ class WorkspaceDrawerTest {
         val open = mutableStateOf(false)
         ui.setContent {
             WorkspaceDrawer(open.value, gesturesEnabled = true, onOpen = { open.value = true },
-                pane = { Box(Modifier.fillMaxSize().testTag("pane")) }) {
+                pane = { swipe -> Box(swipe.fillMaxSize().testTag("pane")) }) {
                 Box(Modifier.fillMaxSize().testTag("workspace"))
             }
         }

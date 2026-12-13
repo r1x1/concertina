@@ -425,7 +425,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                     onOpen = { showBrowser(paneTarget, fromSwipe = true) },
                     sidebar = sidebarOverPane,
                     onReturn = ::returnToPane,
-                    pane = pane@{
+                    pane = pane@{ swipe ->
                         if (recovery != null) {
                             val frozen = remember(client, session, selected, nav.pending) {
                                 if (nav.pending || selected.isBlank()) null else client.screenForLayout(layout)
@@ -482,6 +482,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             PaneSibling(item.id, siblingTitle, siblingProgram, siblingStatus)
                         }
                         PaneStatusBar(
+                            modifier = swipe,
                             title = title,
                             program = program,
                             status = paneStatus,
@@ -543,7 +544,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             },
                         )
                         var noticeHeight by remember { mutableIntStateOf(0) }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                        PaneBody(swipe, terminal = {
                             FocusedPane(
                                 client, state, selected, model.fontSize, controlled, terminalInteractive, model.enterSubmits,
                                 imageCommit, ::pasteClipboard, {openLink(it)}, { terminalView = it },
@@ -575,6 +576,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 }
                                 if (!browsing) ContentNoticeHost()
                             }
+                        }, overview = {
                             if (window != null && boundaryTab != null && currentPane != null) {
                                 PaneOverviewDropdown(overviewOpen, onDismiss = { overviewOpen = false }) {
                                     val frame by client.terminal.collectAsState()
@@ -591,10 +593,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                     )
                                 }
                             }
-                        }
-                    },
-                    toolbar = {
-                        if (recovery == null) Box {
+                        }, toolbar = {
                             PaneInputRow(
                                 model, client, state, controlled, ready, keyboardShown,
                                 ::keyboard, ::pasteClipboard,
@@ -610,10 +609,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                     })
                                 },
                             )
-                            if (overviewOpen) Box(Modifier.matchParentSize()) {
-                                PaneOverviewScrim { overviewOpen = false }
-                            }
-                        }
+                        })
                     },
                 ) { compact ->
                     browserState.SaveableStateProvider("workspaceBrowser") {

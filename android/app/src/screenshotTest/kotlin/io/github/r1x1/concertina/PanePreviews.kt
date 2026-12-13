@@ -1,7 +1,10 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 
 @PreviewTest
@@ -15,5 +18,37 @@ fun ConnectedPaneHeader() {
             phase = "connected", networkAvailable = true, ready = true, controlled = true,
             directory = "~/repos/concertina", onBrowser = {}, onNewPane = {}, onMenu = {}, onOverview = {},
         )
+    }
+}
+
+@PreviewTest
+@Preview(name = "long-path", widthDp = 360, heightDp = 720)
+@Preview(name = "short", widthDp = 360, heightDp = 440)
+@Composable
+fun ExpandedPaneOverview() {
+    val window = WindowItem("tab", "Android", listOf(BlockItem("editor", "Review pane gestures")))
+    val path = "~/repos/concertina/android/app/src/main/java/io/github/r1x1/concertina/" +
+        "terminal/layout/overview/components/preview/fixtures/large-text/working-directory"
+    val state = AppState(phase = "connected", selectedBlock = "editor", directories = mapOf("editor" to path))
+    val tab = buildSwipeTabs(listOf(window), state).single()
+    val pane = tab.panes.single()
+    val status = paneTileStatus(state, null, pane.id, 0)
+    val server = ServerProfile("studio", "Studio", "ssh://studio.local")
+    PreviewTheme {
+        Column {
+            PaneStatusBar(
+                title = pane.title, program = pane.program, status = status, phase = state.phase,
+                networkAvailable = true, ready = true, controlled = true, directory = path,
+                onBrowser = {}, onNewPane = {}, onMenu = {}, overviewExpanded = true, onOverview = {},
+            )
+            PaneBody(Modifier, terminal = {}, overview = {
+                PaneOverviewDropdown(expanded = true, onDismiss = {}) {
+                    PaneOverviewContent(
+                        PaneOverview(tab, pane, "Mobile", state, server, status, null, true, true),
+                        window, state.programs, state.titles, null, emptyMap(), onSelect = {}, onDismiss = {},
+                    )
+                }
+            }, toolbar = { Spacer(Modifier.height(144.dp)) })
+        }
     }
 }

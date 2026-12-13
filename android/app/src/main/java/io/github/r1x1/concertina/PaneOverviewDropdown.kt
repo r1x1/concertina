@@ -30,13 +30,12 @@ private enum class OverviewPage(val label: String) {
     OVERVIEW("Overview"), TERMINAL("Terminal"), CONNECTION("Connection")
 }
 
-@Composable internal fun PaneOverviewScrim(onDismiss: () -> Unit) {
+@Composable private fun PaneOverviewScrim(onDismiss: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .42f))
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
         .clearAndSetSemantics {})
 }
 
-/** Mounted above the terminal, inside its bounds, so the PTY never resizes to make room for details. */
 @Composable internal fun PaneOverviewDropdown(
     expanded: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit,
 ) {
@@ -86,13 +85,13 @@ private enum class OverviewPage(val label: String) {
             compact -> 108.dp
             else -> 148.dp
         }
-        // Size the sheet independently of the selected page. Use one scroll container so long
-        // values, large text and short screens stay reachable with the same gesture.
+        // Reserve room for a typical tab, but let wrapped content use all the space below the header.
+        // Keep the minimum outside the scroll container so unused space never needs scrolling.
         val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
         val floatingToggle = if (map.layout.any { it.floating }) 36.dp else 0.dp
-        val height = mapHeight + floatingToggle + 420.dp * scale
+        val minHeight = mapHeight + floatingToggle + 420.dp * scale
         val gutter = if (maxWidth < 350.dp) 10.dp else 16.dp
-        Column(Modifier.fillMaxWidth().height(height).verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxWidth().heightIn(min = minHeight).verticalScroll(rememberScrollState())
             .padding(horizontal = gutter).padding(top = 12.dp, bottom = 10.dp)) {
             OverviewIdentity(details, onDismiss)
             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
@@ -110,7 +109,7 @@ private enum class OverviewPage(val label: String) {
                 if (id != selected) onSelect(id)
             }
             OverviewTabs(page) { page = it }
-            Crossfade(page, Modifier.fillMaxWidth().heightIn(min = 256.dp * scale),
+            Crossfade(page, Modifier.fillMaxWidth(),
                 animationSpec = tween(FeedbackMillis), label = "Pane details") { current ->
                 Column(Modifier.fillMaxWidth()) {
                     when (current) {

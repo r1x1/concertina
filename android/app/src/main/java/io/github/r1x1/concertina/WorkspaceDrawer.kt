@@ -86,8 +86,7 @@ private fun Modifier.workspaceSwipe(
     onOpen: () -> Unit,
     sidebar: Boolean = false,
     onReturn: () -> Unit = {},
-    pane: @Composable ColumnScope.() -> Unit,
-    toolbar: @Composable () -> Unit = {},
+    pane: @Composable ColumnScope.(swipe: Modifier) -> Unit,
     workspace: @Composable (sidebar: Boolean) -> Unit,
 ) {
     val progress = remember { Animatable(if (open) 1f else 0f) }
@@ -116,9 +115,7 @@ private fun Modifier.workspaceSwipe(
                 })
             } else Modifier
             Column(Modifier.fillMaxSize().then(input)) {
-                // Only the pane owns the two-finger swipe. Toolbar fingers can hold separate keys.
-                Column(Modifier.fillMaxWidth().weight(1f).then(swipe), content = pane)
-                toolbar()
+                pane(swipe)
             }
         }
         if (open || visible) {
@@ -133,5 +130,22 @@ private fun Modifier.workspaceSwipe(
                         role = Role.Button, onClickLabel = "Dismiss sidebar", onClick = onReturn))
             }
         }
+    }
+}
+
+/** Keep the terminal sized above the toolbar while the overview can cover both. */
+@Composable internal fun PaneBody(
+    swipe: Modifier,
+    terminal: @Composable BoxScope.() -> Unit,
+    overview: @Composable () -> Unit,
+    toolbar: @Composable () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            // Keep the workspace swipe off the toolbar so fingers can hold separate keys.
+            Box(Modifier.fillMaxWidth().weight(1f).then(swipe), content = terminal)
+            toolbar()
+        }
+        overview()
     }
 }
