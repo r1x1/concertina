@@ -5,6 +5,7 @@ import java.time.format.DateTimeFormatter
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.android.compose.screenshot") version "0.0.1-alpha16" apply false
 }
 // SOURCE_DATE_EPOCH allows rebuilding an older release with its original UTC date.
 val buildInstant=providers.environmentVariable("SOURCE_DATE_EPOCH").orNull?.let {Instant.ofEpochSecond(it.toLong())} ?: Instant.now()
@@ -106,3 +107,20 @@ val buildRust by tasks.registering(Exec::class) {
     outputs.dir(project.file("src/main/jniLibs/arm64-v8a"))
 }
 tasks.named("preBuild").configure { dependsOn(buildRust) }
+
+// Keep host-side preview tooling out of normal Android builds.
+val screenshotFlag = "android.experimental.enableScreenshotTest"
+if (providers.gradleProperty(screenshotFlag).orNull == "true") {
+    apply(plugin = "com.android.compose.screenshot")
+    android.experimentalProperties[screenshotFlag] = true
+    dependencies {
+        "screenshotTestImplementation"("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha16")
+        "screenshotTestImplementation"("androidx.compose.ui:ui-tooling")
+    }
+    androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) {
+        tasks.named<com.android.compose.screenshot.tasks.PreviewScreenshotUpdateTask>("updateDebugScreenshotTest") {
+            testEngineInput.referenceImageDir.set(layout.buildDirectory.dir("preview-references"))
+            testEngineInput.previewImageOutputDir.set(layout.buildDirectory.dir("previews"))
+        }
+    }
+}

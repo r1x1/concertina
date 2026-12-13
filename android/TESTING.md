@@ -2,6 +2,32 @@
 
 Run commands from the repository root after [setting up the toolchain](../BUILDING.md). Use `task test:android` for JVM unit tests and `task lint` for release lint.
 
+## Compose previews
+
+```sh
+task preview:list             # List groups by filename
+task preview -- Settings      # Render one group
+task preview                  # Render all groups
+```
+
+The task prints absolute PNG paths under `android/app/build/previews/`. Each render replaces the previous set. These local images use the debug app's Compose code and resources in Android Layoutlib. The task skips the native build and requires no device. Check gestures, animation timing, device-specific fonts and system UI on a device.
+
+To add a group, create `<Group>Previews.kt` next to [SettingsPreviews.kt](app/src/screenshotTest/kotlin/io/github/r1x1/concertina/SettingsPreviews.kt). Use a top-level composable with `@PreviewTest` and one or more named `@Preview` annotations. For example, put this in `KeyboardPreviews.kt` with the same package and imports, then run `task preview -- Keyboard`.
+
+```kotlin
+@PreviewTest
+@Preview(name = "phone", widthDp = 360)
+@Preview(name = "large-text", widthDp = 320, fontScale = 1.7f)
+@Composable
+fun KeyboardOptions() {
+    PreviewTheme {
+        SettingsToggleRow("Arrow joystick", "Hold and slide for directional input", checked = true) {}
+    }
+}
+```
+
+`PreviewTheme` selects the app's default light or dark palette from the preview's `uiMode`. Supply fixed sample state and empty callbacks so previews can render without services, files or JNI. The group name is case-sensitive. No registration or Taskfile change is needed.
+
 ## Device tests
 
 Use a dedicated ARM64 device or emulator running Android 9 or later. Instrumentation can replace the debug app and clear its data. Run one job at a time. Replace the sample serial with one from `adb devices`.

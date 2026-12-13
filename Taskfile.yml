@@ -11,6 +11,27 @@ tasks:
   dev:
     desc: Build a debug APK
     cmds: ['{{.GRADLE}} :app:assembleDebug']
+  preview:list:
+    desc: List Compose preview groups
+    silent: true
+    cmds:
+      - find android/app/src/screenshotTest/kotlin -name '*Previews.kt' -exec basename {} Previews.kt \; | sort
+  preview:
+    desc: Render Compose PNGs without a device (task preview -- Settings)
+    silent: true
+    env:
+      PREVIEW_GROUP: '{{.CLI_ARGS}}'
+    cmds:
+      - |
+        if [ -n "$PREVIEW_GROUP" ] && ! task preview:list | grep -Fxq -- "$PREVIEW_GROUP"; then
+          echo "Unknown preview group '$PREVIEW_GROUP'. Available groups:" >&2
+          task preview:list >&2
+          exit 1
+        fi
+      - |
+        {{.GRADLE}} -q -Pandroid.experimental.enableScreenshotTest=true -x :app:buildRust \
+          :app:updateDebugScreenshotTest --tests "*.${PREVIEW_GROUP:-*}PreviewsKt"
+      - find "$PWD/android/app/build/previews" -name '*.png' | sort
   test:
     desc: Run release task, Go, Rust/JNI and Android tests
     cmds:

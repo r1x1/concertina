@@ -20,6 +20,7 @@ Accept the SDK licenses when prompted. Gradle runs the [native build](core/scrip
 | Command | Result |
 | --- | --- |
 | `task dev` | Debug APK in `android/app/build/outputs/apk/debug/`. Its package ends in `.debug`, so it can coexist with the release app. |
+| `task preview` | [Render Compose previews](android/TESTING.md#compose-previews) to PNGs without a device. Use `task preview:list` to see groups. |
 | `task test` | Release script tests, Go race tests, Rust workspace tests, JNI smoke test and Android JVM tests. No device required. |
 | `task lint` | Android release lint. |
 | `task build` | Unsigned APK in `android/app/build/outputs/apk/release/`. |
