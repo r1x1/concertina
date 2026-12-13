@@ -161,7 +161,7 @@ private fun transferTextTransition() =
     fadeIn(tween(FeedbackMillis)) togetherWith fadeOut(tween(DismissMillis))
 
 @Composable internal fun TransferProgressRing(progress: Float, indeterminate: Boolean, color: Color, success: Boolean,
-    modifier: Modifier = Modifier.size(14.dp),
+    modifier: Modifier = Modifier,
 ) {
     val sweep by animateFloatAsState(progress.coerceIn(0f, 1f) * 360f, tween(240), label = "Transfer ring progress")
     val ringWidth by animateFloatAsState(if (success) 1.1f else 2f, tween(180), label = "Transfer ring weight")
@@ -169,7 +169,7 @@ private fun transferTextTransition() =
     val rotation = if (indeterminate) rememberInfiniteTransition(label = "Transfer activity").animateFloat(
         0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "Transfer ring rotation",
     ) else rememberUpdatedState(0f)
-    Canvas(modifier.semantics {
+    Canvas(modifier.size(14.dp).semantics {
         progressBarRangeInfo = if (indeterminate) ProgressBarRangeInfo.Indeterminate else ProgressBarRangeInfo(progress.coerceIn(0f, 1f), 0f..1f)
     }) {
         val stroke = ringWidth.dp.toPx(); val inset = stroke / 2
