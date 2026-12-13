@@ -410,6 +410,10 @@ async fn files_use_detached_blocks_and_close_them_even_on_failure_or_cancel() {
                 welcome[0] = 0x81;
                 welcome[24] = 1;
                 stream.send(Message::binary(welcome)).await.unwrap();
+                if mode == "upload" {
+                    // Rex filesystem uploads half-close their unused output before the first pong.
+                    stream.send(Message::binary("")).await.unwrap();
+                }
                 if mode == "download" {
                     stream.send(Message::binary("archive")).await.unwrap();
                     stream.send(Message::binary("")).await.unwrap();

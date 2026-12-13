@@ -212,6 +212,9 @@ fn acknowledge(
         }
         Message::Ping(_) | Message::Pong(_) => (),
         Message::Close(_) => bail!("Upload connection closed before all bytes were received"),
+        // A filesystem block can half-close its output immediately. Only pongs
+        // acknowledge input and only the final normal close commits the transfer.
+        Message::Binary(bytes) if bytes.is_empty() => (),
         _ => bail!("Unexpected upload response"),
     }
     Ok(false)
@@ -315,6 +318,7 @@ pub(crate) async fn send_file(
                 }
                 Message::Close(_) => bail!("Server refused the file upload"),
                 Message::Ping(_) | Message::Pong(_) => stream.flush().await?,
+                Message::Binary(bytes) if bytes.is_empty() => (),
                 _ => bail!("Unexpected upload response"),
             }
         }
