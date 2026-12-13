@@ -1,5 +1,5 @@
 - Follow `BUILDING.md` for mise setup. Run `task dev` from the repo root to build the debug APK.
 - Reuse existing Compose components and theme tokens.
-- Check UI changes with `task preview:list` and `task preview -- <Group>`.
-- Run the relevant tests (`task test:android`, `task test:native`, or `task test:go`) and `task lint` for Android changes.
+- Preview affected UI with `task preview -- <Group>`. Use `task preview:list` to find a group if needed.
+- Run only the smallest set of tests and checks needed to verify the change. Skip unrelated suites and unnecessary lint runs.
 - Only run `task release` when explicitly requested. It pushes commits and publishes the APK.
