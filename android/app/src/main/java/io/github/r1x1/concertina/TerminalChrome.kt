@@ -114,7 +114,8 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
 internal val MonoUi = FontFamily(Font(R.font.jetbrains_mono_regular),Font(R.font.jetbrains_mono_bold,FontWeight.Bold))
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 internal val PaneSans = FontFamily(
-    Font(R.font.source_sans_3),
+    Font(R.font.source_sans_3, FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))),
     Font(R.font.source_sans_3, FontWeight.SemiBold,
         variationSettings = FontVariation.Settings(FontVariation.weight(630))),
 )

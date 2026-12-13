@@ -1,5 +1,7 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -22,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -203,6 +207,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     onSelectPane: (String) -> Unit = {},
     onMenu: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    overviewExpanded: Boolean = false,
+    onOverview: (() -> Unit)? = null,
     menu: @Composable (Rect) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -217,6 +223,12 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     }
     val selectedIndex = remember(siblings, selectedId) { siblings.indexOfFirst { it.id == selectedId } }
     val showSwitcher = siblings.size > 1 && selectedIndex >= 0
+    val identity = if (onOverview == null) Modifier else Modifier
+        .clip(RoundedCornerShape(10.dp))
+        .background(if (overviewExpanded) colors.primary.copy(alpha = .10f) else Color.Transparent)
+        .clickable(role = Role.Button, onClickLabel = if (overviewExpanded) "Close pane overview" else "Open pane overview",
+            onClick = onOverview)
+        .semantics { stateDescription = if (overviewExpanded) "Expanded" else "Collapsed" }
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     fun textWidth(text: String, style: TextStyle) = with(density) {
@@ -230,7 +242,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
         val rowSpacing = 4.dp
         val rowGaps = rowSpacing * if (showSwitcher) 4 else 3
         // Reserve the icon, gutter and padding inside the inline identity before estimating its text width.
-        val availableTitleWidth = maxWidth - PaneHeaderActionWidth * 3 - switcherWidth - rowGaps - rowSpacing * 2 - 38.dp
+        val availableTextWidth = maxWidth - PaneHeaderActionWidth * 3 - switcherWidth - rowGaps - rowSpacing * 2 - 38.dp
+        val availableTitleWidth = availableTextWidth - if (onOverview != null) 18.dp else 0.dp
         val legibleTitleWidth = with(density) { PaneHeaderTitleStyle.fontSize.toDp() * 7 }
         val badgeWidth = textWidth("Connected", TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)) + 38.dp
         val showConnected = ready && controlled && phase == "connected" &&
@@ -245,7 +258,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                 }
                 textWidth(statusModel.statusLabel, PaneHeaderStatusStyle) + dotWidth + PaneHeaderSubtitleSpacing + separatorWidth
             }
-            maxOf(titleWidth, statusWidth + contextWidth) > availableTitleWidth
+            titleWidth > availableTitleWidth || statusWidth + contextWidth > availableTextWidth
         }
         Column {
             Row(
@@ -266,7 +279,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                 } else {
                     PaneHeaderIdentity(
                         displayTitle, program, statusModel, toneColor, statusTextColor,
-                        modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
+                        modifier = Modifier.weight(1f).then(identity).heightIn(min = 40.dp).padding(horizontal = 2.dp),
+                        expanded = overviewExpanded.takeIf { onOverview != null },
                     )
                 }
                 if (showConnected) ConnectionBadge(live = true)
@@ -298,7 +312,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
             if (stackedIdentity) {
                 PaneHeaderIdentity(
                     displayTitle, program, statusModel, toneColor, statusTextColor,
-                    modifier = Modifier.fillMaxWidth().padding(start = 11.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().then(identity).padding(start = 11.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+                    expanded = overviewExpanded.takeIf { onOverview != null },
                     titleLines = 2,
                 )
             }
@@ -318,6 +333,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     toneColor: Color,
     statusTextColor: Color,
     modifier: Modifier,
+    expanded: Boolean?,
     titleLines: Int = 1,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -337,13 +353,21 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
             ProgramIcon(program, Modifier.size(15.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(
-                title,
-                style = PaneHeaderTitleStyle,
-                color = colors.onSurface,
-                maxLines = titleLines,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    title,
+                    Modifier.weight(1f, fill = false),
+                    style = PaneHeaderTitleStyle,
+                    color = colors.onSurface,
+                    maxLines = titleLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (expanded != null) {
+                    val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(FeedbackMillis), label = "Overview arrow")
+                    ChromeSymbol(ChromeIcon.CHEVRON, Modifier.size(14.dp).rotate(angle),
+                        if (expanded) colors.primary else colors.onSurfaceVariant)
+                }
+            }
             if (status.hasSecondaryLine) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

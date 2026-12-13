@@ -8,6 +8,7 @@ Tap the four-window button or swipe right with two fingers to open **Workspace**
 
 | To | Do this |
 | --- | --- |
+| Inspect a pane | Tap the pane name or path in the terminal header. **Overview** shows activity, the working directory and input control. **Terminal** shows the grid, scrollback and pane ID. **Connection** shows the server and transport. Tap another pane in the map to switch to it. |
 | Switch panes or tabs | Swipe horizontally with one finger. At the first or last pane of a session, pull farther to switch sessions on the same server. |
 | Start a session | Tap **New session** or **+** beside the server. Leave the name blank to let Rex choose it. |
 | Add a tab | Tap **+** beside the active session or **New tab** if the session is empty. |

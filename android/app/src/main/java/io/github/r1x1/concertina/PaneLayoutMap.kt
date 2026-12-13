@@ -32,7 +32,7 @@ internal fun PanePlacement.isSelectableInPaneMap(mapWidth: Dp,mapHeight: Dp): Bo
         (mapHeight-paneMapInset*2)*height-paneMapInset>=paneMapTarget
 
 @Composable internal fun PaneLayoutMap(window: WindowItem,selected: String,programs: Map<String,ProgramIdentity>,titles: Map<String,String>,enabled: Boolean,
-    mapHeight: Dp=88.dp,onSelect: (String)->Unit) {
+    mapHeight: Dp=88.dp, previews: Map<String,TerminalScreen>? = null, onSelect: (String)->Unit) {
     val scheme=MaterialTheme.colorScheme
     var showFloating by remember(window.id) {mutableStateOf(true)}
     val floatingCount=window.layout.count {it.floating}
@@ -60,7 +60,7 @@ internal fun PanePlacement.isSelectableInPaneMap(mapWidth: Dp,mapHeight: Dp): Bo
                 val height=(maxHeight*placement.height-paneMapInset).coerceAtLeast(.5.dp)
                 val usable=width>=paneMapTarget && height>=paneMapTarget
                 val strokeColor=if(active) scheme.primary else if(placement.floating) scheme.onSurfaceVariant else scheme.outlineVariant
-                val shape=RoundedCornerShape(6.dp)
+                val shape=RoundedCornerShape(if (previews == null) 6.dp else 10.dp)
                 Box(Modifier.offset(maxWidth*placement.x+1.5.dp,maxHeight*placement.y+1.5.dp).size(width,height)
                     .clip(shape).background((if(active) scheme.primaryContainer else scheme.surface).copy(alpha=if(placement.floating) .78f else 1f))
                     .then(if(placement.floating) Modifier.drawBehind {
@@ -72,7 +72,9 @@ internal fun PanePlacement.isSelectableInPaneMap(mapWidth: Dp,mapHeight: Dp): Bo
                     .semantics(mergeDescendants=true) {contentDescription="Layout pane $title";stateDescription=listOfNotNull(if(active) "Selected" else null,if(placement.floating) "Floating" else null).joinToString(" · ")},
                     contentAlignment=Alignment.Center) {
                     val iconWidth=minOf(26.dp,width-6.dp,(height-6.dp)*61f/48f)
-                    if(iconWidth>=12.dp) ProgramIcon(program,Modifier.size(iconWidth).clearAndSetSemantics {})
+                    if (previews != null && width >= 74.dp && height >= 36.dp) {
+                        PaneMapPreview(program, title, previews[block.id], active)
+                    } else if(iconWidth>=12.dp) ProgramIcon(program,Modifier.size(iconWidth).clearAndSetSemantics {})
                 }
             }}
         }

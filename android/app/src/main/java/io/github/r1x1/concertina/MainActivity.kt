@@ -348,6 +348,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null
     val showingPane=!browsing && workspaceVisible
+    val visibleBlocks = remember(window) { window?.visiblePanes().orEmpty() }
+    val canInspect = showingPane && recovery == null && visibleBlocks.any { it.id == selected }
+    var overviewOpen by remember(client, session, window?.id, canInspect) { mutableStateOf(false) }
     LaunchedEffect(showingPane, ready, selected) {
         if (showingPane && ready && selected.isNotBlank()) client.rememberFocus(true)
     }
@@ -363,8 +366,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             sidebarOverPane -> returnToPane()
         }
     }
-    LaunchedEffect(ready,selected,showingPane,terminalView,layout.hasScreen) {
-        if(ready && showingPane && terminalView!=null) client.claimActivePane()
+    val terminalInteractive = showingPane && !overviewOpen
+    LaunchedEffect(ready,selected,terminalInteractive,terminalView,layout.hasScreen) {
+        if(ready && terminalInteractive && terminalView!=null) client.claimActivePane()
     }
     fun pasteClipboard(): Boolean = runCatching {
         pasteTerminalClipboard(context,{uri->imageCommit(uri,{})},client::paste)
@@ -417,7 +421,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                     EmptyServerContent(onAdd = { openServerEditor(null) }, onPreview = { model.previewServer(model.activeServerId) })
                 } else WorkspaceDrawer(
                     open = browsing,
-                    gesturesEnabled = showingPane && recovery == null,
+                    gesturesEnabled = showingPane && recovery == null && !overviewOpen,
                     onOpen = { showBrowser(paneTarget, fromSwipe = true) },
                     sidebar = sidebarOverPane,
                     onReturn = ::returnToPane,
@@ -438,7 +442,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             )
                             return@pane
                         }
-                        val visibleBlocks = window?.visiblePanes().orEmpty()
                         val siblings = visibleBlocks.map { it.id }
                         val swipeTabs = remember(windows, state.programs, state.titles) {
                             buildSwipeTabs(windows, state)
@@ -447,6 +450,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         val boundaryTab = remember(swipeTabs, selected) {
                             swipeTabs.firstOrNull { tab -> tab.panes.any { it.id == selected } }
                         }
+                        val currentPane = boundaryTab?.panes?.firstOrNull { it.id == selected }
                         val atSessionEdge = currentSwipeSession != null && boundaryTab != null && (
                             (currentSwipeSession.index > 0 && boundaryTab.index == 0) ||
                             (currentSwipeSession.index < currentSwipeSession.totalSessions - 1 && boundaryTab.index == boundaryTab.totalTabs - 1))
@@ -489,16 +493,26 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             sessionLabel = sessionLabel,
                             siblings = siblingItems,
                             selectedId = selected,
-                            onNewPane = { client.createPane(selected) },
+                            overviewExpanded = overviewOpen,
+                            onOverview = if (canInspect) ({
+                                actionsOpen = false
+                                if (!overviewOpen) dismissInput()
+                                overviewOpen = !overviewOpen
+                            }) else null,
+                            onNewPane = { overviewOpen = false; client.createPane(selected) },
                             onBrowser = ::openWorkspaceFromPane,
                             onSelectPane = { id ->
+                                overviewOpen = false
                                 if (id != selected && focusPaneTarget(id)) {
                                     swipeLocation(swipeTabs, id, currentSwipeSession)?.let { location ->
                                         pickerSelection = SwipePickerSelection((pickerSelection?.serial ?: 0L) + 1L, location)
                                     }
                                 }
                             },
-                            onMenu = if (showingPane && block != null) ({ actionsOpen = !actionsOpen }) else null,
+                            onMenu = if (showingPane && block != null) ({
+                                overviewOpen = false
+                                actionsOpen = !actionsOpen
+                            }) else null,
                             menu = { trigger ->
                                 if (actionsOpen && block != null) {
                                     val resume = ready && state.supportsProgramResume
@@ -531,7 +545,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         var noticeHeight by remember { mutableIntStateOf(0) }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             FocusedPane(
-                                client, state, selected, model.fontSize, controlled, showingPane, model.enterSubmits,
+                                client, state, selected, model.fontSize, controlled, terminalInteractive, model.enterSubmits,
                                 imageCommit, ::pasteClipboard, {openLink(it)}, { terminalView = it },
                                 onSaveFile = {openLink(it,save=true)},
                                 onSwipe = { step ->
@@ -561,24 +575,45 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 }
                                 if (!browsing) ContentNoticeHost()
                             }
+                            if (window != null && boundaryTab != null && currentPane != null) {
+                                PaneOverviewDropdown(overviewOpen, onDismiss = { overviewOpen = false }) {
+                                    val frame by client.terminal.collectAsState()
+                                    PaneOverviewContent(
+                                        details = PaneOverview(boundaryTab, currentPane, sessionLabel, state,
+                                            model.activeServer, paneStatus, activityByBlock[selected], ready, controlled),
+                                        window = window,
+                                        programs = state.programs,
+                                        titles = state.titles,
+                                        screen = frame.takeIf { !nav.pending && (preview || selected == state.selectedBlock) },
+                                        frames = client.paneFrames,
+                                        onSelect = ::openPane,
+                                        onDismiss = { overviewOpen = false },
+                                    )
+                                }
+                            }
                         }
                     },
                     toolbar = {
-                        if (recovery == null) PaneInputRow(
-                            model, client, state, controlled, ready, keyboardShown,
-                            ::keyboard, ::pasteClipboard,
-                            onAttachFile = ::attachFileFromPane,
-                            onAttachImage = ::attachImageFromPane,
-                            onCopyViewport = ::copyViewport,
-                            onKeyboardSettings = { destination ->
-                                go(when (destination) {
-                                    KeyboardSettingsDestination.TOOLBAR -> Page.KEYBOARD
-                                    KeyboardSettingsDestination.CTRL_SHORTCUTS -> Page.CTRL
-                                    KeyboardSettingsDestination.FN_MENU -> Page.FN_MENU
-                                    KeyboardSettingsDestination.FN_MACROS -> Page.FN_MACROS
-                                })
-                            },
-                        )
+                        if (recovery == null) Box {
+                            PaneInputRow(
+                                model, client, state, controlled, ready, keyboardShown,
+                                ::keyboard, ::pasteClipboard,
+                                onAttachFile = ::attachFileFromPane,
+                                onAttachImage = ::attachImageFromPane,
+                                onCopyViewport = ::copyViewport,
+                                onKeyboardSettings = { destination ->
+                                    go(when (destination) {
+                                        KeyboardSettingsDestination.TOOLBAR -> Page.KEYBOARD
+                                        KeyboardSettingsDestination.CTRL_SHORTCUTS -> Page.CTRL
+                                        KeyboardSettingsDestination.FN_MENU -> Page.FN_MENU
+                                        KeyboardSettingsDestination.FN_MACROS -> Page.FN_MACROS
+                                    })
+                                },
+                            )
+                            if (overviewOpen) Box(Modifier.matchParentSize()) {
+                                PaneOverviewScrim { overviewOpen = false }
+                            }
+                        }
                     },
                 ) { compact ->
                     browserState.SaveableStateProvider("workspaceBrowser") {
