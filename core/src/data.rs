@@ -10,6 +10,14 @@ use tokio_tungstenite::tungstenite::Message;
 
 pub use tokio_tungstenite::tungstenite::Bytes;
 
+/// Rex explicitly ends a terminal stream when its block is removed.
+/// An ordinary WebSocket close can still require stream recovery.
+pub fn block_closed(error: &anyhow::Error) -> bool {
+    matches!(error.downcast_ref::<transport::WebSocketClosed>(),
+        Some(transport::WebSocketClosed(Some(frame)))
+            if u16::from(frame.code) == 4000 && frame.reason == "block closed")
+}
+
 /// Some servers require a pending ticket before accepting the data upgrade.
 pub(crate) async fn reserve_with<T, U>(
     reservation: impl Future<Output = Result<T>>,
@@ -197,6 +205,24 @@ fn parse_welcome(bytes: &[u8]) -> Result<Welcome> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_rex_block_close_frame_signals_a_removed_terminal() {
+        use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+        let close = |code: u16, reason: &str| {
+            anyhow::Error::new(transport::WebSocketClosed(Some(CloseFrame {
+                code: code.into(),
+                reason: reason.to_owned().into(),
+            })))
+        };
+        let closed = close(4000, "block closed");
+        assert_eq!(closed.to_string(), "WebSocket closed (4000): block closed");
+        assert!(block_closed(&closed.context("reading terminal")));
+        assert!(!block_closed(&close(4000, "other reason")));
+        assert!(!block_closed(&close(1000, "block closed")));
+        assert!(!block_closed(&transport::WebSocketClosed(None).into()));
+        assert!(!block_closed(&anyhow::anyhow!("block closed")));
+    }
+
     #[test]
     fn welcome_layout_and_rejection() {
         let mut bytes = vec![0; 32];
