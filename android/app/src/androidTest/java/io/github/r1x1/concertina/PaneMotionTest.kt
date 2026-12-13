@@ -26,6 +26,33 @@ class PaneMotionTest {
         override val scaleFactor = 0f
     })
 
+    @Test fun slowSessionSwitchAnnouncesArrivalAfterTheAnimationEnds() {
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val client = ui.runOnIdle { RexConnection(app, scope, "") }
+        val transition = mutableStateOf<TerminalTransition?>(TerminalTransition(TerminalChange(TerminalMove.SESSION, 0), null))
+        val tabs = mutableStateOf(emptyList<SwipeTab>())
+        try {
+            ui.setContent {
+                MaterialTheme {
+                    FocusedPane(client, AppState(selectedSession = "release"), "logs", 10f,
+                        false, true, false, { _, _ -> false }, { false }, {}, {}, onSwipe = {},
+                        tabs = tabs.value, transition = transition.value,
+                        swipeSession = SwipeSession("release", "Release", 1, 2))
+                }
+            }
+            ui.runOnIdle { transition.value = null }
+            ui.onNodeWithContentDescription("Switched to session Release").assertDoesNotExist()
+            ui.runOnIdle {
+                tabs.value = listOf(SwipeTab("services", "Services", 0, 1,
+                    listOf(SwipePane("logs", "Logs", ProgramIdentity.Terminal))))
+            }
+            ui.onNodeWithContentDescription("Switched to session Release").assertIsDisplayed()
+        } finally {
+            ui.runOnIdle { client.close(); scope.cancel() }
+        }
+    }
+
     @Test fun cancelledAndCompletedSwipesWithAnimationsOff() {
         val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
         val app = ApplicationProvider.getApplicationContext<Application>()

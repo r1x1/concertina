@@ -29,6 +29,16 @@ class PaneCatalogTest {
         assertTrue(bySession.last().tabs.isEmpty())
     }
 
+    @Test fun pendingIdentityIsScopedToTheTargetSessionAndHonorsTabNames() {
+        val source = PaneCatalog.collect(server, state)
+        assertEquals("Live pane", source.pendingTerminal("dev", "p")?.title)
+        val destination = source.pendingTerminal("ops", "p")!!
+        assertEquals("Releases", destination.title)
+        assertEquals("/work/kube", destination.directory)
+        assertEquals(ProgramKind.GIT, destination.program.kind)
+        assertNull(source.pendingTerminal("new", "p"))
+    }
+
     @Test fun tabSelectionUsesFullMembershipAndSkipsMinimizedHistory() {
         val window = WindowItem("w", "Shell", listOf(BlockItem("a", "Logs"), BlockItem("b", "Editor")))
         val source = PaneCatalog.collect(server, state.copy(windows = listOf(window)))

@@ -115,7 +115,10 @@ internal fun resolveSwipeNeighbor(
 
 internal fun paneSwipeStep(distance: Float, velocity: Float, threshold: Float, deliberate: Boolean = false): Int {
     val far = abs(distance) >= threshold
-    val fast = !deliberate && abs(distance) >= threshold / 3 && distance * velocity > 0 && abs(velocity) >= threshold * 18
+    val fling = abs(velocity) >= threshold * 18
+    // A decisive flick back toward the origin cancels even after crossing the threshold.
+    if (fling && distance * velocity < 0) return 0
+    val fast = !deliberate && fling && abs(distance) >= threshold / 3 && distance * velocity > 0
     return when {
         !far && !fast -> 0
         distance < 0 -> 1
@@ -194,7 +197,7 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
         private set
     private var settling: Job? = null
 
-    /** Returns true when a boundary drag crosses into or out of the armed commit zone. */
+    /** Returns true once per pull across the commit threshold. */
     fun drag(
         block: String,
         sourceTab: SwipeTab?,
@@ -205,6 +208,7 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
         sourceSession: String = "",
     ): Boolean {
         settling?.cancel()
+        val wasArmed = armed && !committing && target == adjacent
         origin = block
         originSession = sourceSession
         this.width = width
@@ -214,7 +218,6 @@ internal class PaneSwipe(private val scope: CoroutineScope) {
         committing = false
         direction = if (distance < 0f) 1 else if (distance > 0f) -1 else 0
         departingFrame = null
-        val wasArmed = armed
         armed = abs(distance) >= threshold
         offset = swipeOffset(distance, width.toFloat(), threshold, adjacent.crossesSession)
         return armed && !wasArmed

@@ -218,7 +218,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val nav=client.navigationRequest
     val session=nav.session ?: state.selectedSession
     val preview=state.phase=="preview"
-    val selected=nav.block ?: state.selectedBlock.ifBlank {if(preview) "preview" else ""}
+    val selected = nav.block ?: when {
+        preview -> "preview"
+        session == state.selectedSession -> state.selectedBlock
+        else -> ""
+    }
     val windows=when {
         preview -> listOf(WindowItem("preview","Shell",listOf(BlockItem("preview","Shell"))))
         session!=state.selectedSession -> emptyList()
@@ -228,9 +232,16 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val window=windows.firstOrNull {w->w.blocks.any {it.id==selected}}
     val block=window?.blocks?.firstOrNull {it.id==selected}
     val currentSession = preview || session == state.selectedSession
-    val program = if (currentSession) state.programs[selected] ?: ProgramIdentity.Terminal else ProgramIdentity.Loading
+    val pendingTab = remember(client, nav.id, session, selected) {
+        if (currentSession || selected.isBlank()) null
+        else model.paneCatalogSources.firstOrNull { it.server == model.activeServer }
+            ?.pendingTerminal(session, selected)
+    }
+    val program = if (currentSession) state.programs[selected] ?: ProgramIdentity.Terminal
+        else pendingTab?.program ?: ProgramIdentity.Terminal
     val paneTitle = program.paneTitle(block?.label.orEmpty(), state.titles[selected].takeIf { currentSession }.orEmpty())
     val title = when {
+        !currentSession -> pendingTab?.title ?: sessionLabel.ifBlank { program.title }
         window == null -> paneTitle
         window.blocks.size == 1 -> program.tabTitle(window.label, block?.label.orEmpty(), windows.indexOf(window) + 1, state.titles[selected].orEmpty())
         else -> window.label.takeUnless(ProgramIdentity::genericTitle) ?: paneTitle
@@ -511,7 +522,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             ready = ready,
                             controlled = steadyControlled,
                             directory = state.directories[selected].takeIf { currentSession }
-                                ?: destination?.pane?.directory.orEmpty(),
+                                ?: destination?.pane?.directory ?: pendingTab?.directory.orEmpty(),
                             sessionLabel = sessionLabel,
                             siblings = siblingItems,
                             selectedId = selected,
@@ -590,6 +601,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 },
                                 onNotice = { model.notificationNotice = it },
                                 motion = motion, transition = transition,
+                                pendingTab = pendingTab,
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
                                 onOpenPane = ::focusPaneTarget,
                                 swipeSession = currentSwipeSession,
@@ -656,7 +668,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             onPane=::openPane,onOpenCatalog={ target ->
                                 model.openCatalogPane(target).also { if (it && sidebarOverPane) onBrowserQuery("") }
                             }, onSelectSession = { key ->
-                                model.selectSessionTarget(key).also { if (it) returnToPane() }
+                                model.selectSessionTarget(key).also { opened ->
+                                    if (opened) {
+                                        if (sidebarOverPane) onBrowserQuery("")
+                                        model.openFocusedPane = true
+                                    }
+                                }
                             },
                             onCreateTab = { if (client.createTab()) returnToPane() },
                             onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},

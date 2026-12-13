@@ -18,6 +18,9 @@ class PaneGestureTest {
         assertEquals(0, paneSwipeStep(-18f, 1000f, 48f))
         assertEquals(0, paneSwipeStep(8f, 1500f, 48f))
         assertEquals(0, paneSwipeStep(30f, 0f, 48f))
+        assertEquals(0, paneSwipeStep(-75f, 1200f, 56f))
+        assertEquals(1, paneSwipeStep(-75f, 90f, 56f))
+        assertEquals(0, paneSwipeStep(116f, -2400f, 108f, deliberate = true))
     }
 
     @Test fun tapsRemainTapsAndShortDragsDoNotOpenTheKeyboard() {

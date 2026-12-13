@@ -18,12 +18,12 @@ private data class SwitchFrame(val target: SwipeNeighbor, val phase: PaneSwitchP
     phase: PaneSwitchPhase,
     direction: Int,
     armed: Boolean,
-    reveal: Float,
+    reveal: () -> Float,
     topInset: Dp = 0.dp,
 ) {
     var retained by remember { mutableStateOf<SwitchFrame?>(null) }
     var lastDirection by remember { mutableIntStateOf(0) }
-    var latched by remember { mutableStateOf(false) }
+    val currentReveal by rememberUpdatedState(reveal)
     val visible = remember { Animatable(0f) }
     val frame = target?.let { SwitchFrame(it, phase, if (phase == PaneSwitchPhase.DRAGGING) direction else 0, armed) }
     if (frame != null) SideEffect {
@@ -31,27 +31,23 @@ private data class SwitchFrame(val target: SwipeNeighbor, val phase: PaneSwitchP
         if (direction != 0) lastDirection = direction
     }
     LaunchedEffect(phase, frame != null) {
-        if (phase != PaneSwitchPhase.DRAGGING) latched = frame != null
-        else if (visible.value > .5f) latched = true
-    }
-    val liveReveal = reveal.takeIf { phase == PaneSwitchPhase.DRAGGING && !latched }
-    LaunchedEffect(frame != null, liveReveal) {
         when {
             frame == null -> {
                 visible.animateTo(0f, tween(DismissMillis))
                 retained = null
-                latched = false
             }
-            liveReveal != null -> visible.snapTo(liveReveal)
+            // A second swipe while the indicator is still visible keeps it up.
+            phase == PaneSwitchPhase.DRAGGING && visible.value <= .5f ->
+                snapshotFlow { currentReveal() }.collect { visible.snapTo(it) }
             else -> visible.animateTo(1f, tween(FeedbackMillis))
         }
     }
     val shown = frame ?: retained ?: return
-    val alpha = visible.value
-    if (alpha <= .001f) return
+    val showing by remember { derivedStateOf { visible.value > .001f } }
+    if (!showing) return
     Box(Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = topInset + 12.dp)
         .graphicsLayerWithOutsets(12.dp) {
-            this.alpha = alpha
+            alpha = visible.value
             translationY = -8.dp.toPx() * (1f - alpha)
             if (shown.target.crossesSession && shown.phase == PaneSwitchPhase.DRAGGING) {
                 translationX = shown.direction * 48.dp.toPx() * (1f - alpha)

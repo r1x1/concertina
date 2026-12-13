@@ -1,8 +1,16 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
@@ -91,10 +99,45 @@ fun TerminalSwitchIndicators() {
     val session = SwipeSession("ops", "Infrastructure", 1, 3)
     val target = SwipeNeighbor(pane, tab, 0, crossesTab = true, session = session)
     PreviewTheme {
-        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             PaneSwitchPill(target, PaneSwitchPhase.ARRIVED)
             PaneSwitchPill(target.copy(crossesSession = true), PaneSwitchPhase.DRAGGING, direction = 1)
+        }
+    }
+}
+
+@PreviewTest
+@Preview(name = "swipe-midway", widthDp = 360)
+@Composable
+fun TerminalSwipeCards() {
+    val scope = rememberCoroutineScope()
+    val pane = SwipePane("logs", "Logs", ProgramIdentity.resolve(listOf("zsh")))
+    val tab = SwipeTab("deploy", "Deployment logs", 1, 4, listOf(pane))
+    val session = SwipeSession("ops", "Infrastructure", 1, 3)
+    PreviewTheme {
+        Column {
+            for (crossing in listOf(false, true)) {
+                val target = SwipeNeighbor(pane, tab, 0, crossesTab = true, session = session, crossesSession = crossing)
+                val swipe = remember(crossing) {
+                    PaneSwipe(scope).apply {
+                        drag("editor", null, target, if (crossing) -174f else -120f, 360, if (crossing) 108f else 56f)
+                    }
+                }
+                val backdrop = if (crossing) Color(LocalTerminalPalette.current.background).copy(alpha = .75f).compositeOver(Color.Black)
+                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                Box(Modifier.fillMaxWidth().height(260.dp).background(backdrop).clipToBounds()) {
+                    Box(Modifier.swipeCard(swipe, swiping = true, isNeighbor = false)) {
+                        CrossTabCardPlaceholder(ProgramIdentity.resolve(listOf("nvim")), "Editor")
+                    }
+                    Box(Modifier.swipeCard(swipe, swiping = true, isNeighbor = true)) {
+                        CrossTabCardPlaceholder(pane.program, tab.label)
+                    }
+                    Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) {
+                        PaneSwitchPill(target, PaneSwitchPhase.DRAGGING, direction = 1)
+                    }
+                }
+            }
         }
     }
 }

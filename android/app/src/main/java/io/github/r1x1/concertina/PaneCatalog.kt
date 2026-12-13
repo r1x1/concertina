@@ -70,6 +70,14 @@ internal fun BrowserTabGroup.openTarget(selected: String?, remembered: String?):
         ?: visible.firstOrNull() ?: panes.firstOrNull()
 }
 
+/** Snapshot the destination before the drawer releases the catalog. Never reuse a same-ID local pane. */
+internal fun PaneCatalogSource.pendingTerminal(session: String, block: String): SwipePane? {
+    val target = panes.firstOrNull { it.session.id == session && it.pane.block == block } ?: return null
+    val tab = tabs.firstOrNull { it.session == session && it.id == target.pane.tab }
+    val title = tab?.label?.takeUnless(ProgramIdentity::genericTitle) ?: target.title
+    return SwipePane(block, title, target.pane.program, target.pane.directory)
+}
+
 internal object PaneCatalog {
     fun collect(server: ServerProfile, state: AppState, previous: PaneCatalogSource? = null): PaneCatalogSource {
         val sessions = state.sessions.associateBy { it.id }

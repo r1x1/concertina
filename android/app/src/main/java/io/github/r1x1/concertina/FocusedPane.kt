@@ -3,6 +3,8 @@ package io.github.r1x1.concertina
 import android.net.Uri
 import android.view.View
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -93,6 +95,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     onSaveFile: (String)->Unit = {},
     motion: PaneSwipe? = null,
     transition: TerminalTransition? = null,
+    pendingTab: SwipePane? = null,
 ) {
     val layout by client.displayLayout.collectAsState()
     val palette = LocalTerminalPalette.current
@@ -139,6 +142,16 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     val swiping = swipeTarget != null && (showingNeighbor || showingOrigin)
     val sessionChange = swiping && swipeTarget?.crossesSession == true
     val pendingPane = pendingArrival?.takeIf { it.session == session && it.target.pane.id == block }?.target
+    // The session animation can finish before the server sends its tab list.
+    var awaitingSession by remember(client, session, state.connectionEpoch) { mutableStateOf(false) }
+    LaunchedEffect(transition, currentTab?.id) {
+        if (transition?.change?.move == TerminalMove.SESSION) awaitingSession = true
+        if (transition == null && !awaitingSession) return@LaunchedEffect
+        val location = swipeLocation(tabs, block, swipeSession) ?: return@LaunchedEffect
+        val target = location.copy(crossesTab = true, crossesSession = awaitingSession && swipeSession != null)
+        awaitingSession = false
+        pendingArrival = PaneArrival(target, session, navigation.id)
+    }
     LaunchedEffect(pickerSelection?.serial) {
         if (pickerSelection != null && pickerSelection.serial != pickerSerial) {
             pickerSerial = pickerSelection.serial
@@ -155,6 +168,12 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
             val location = swipeLocation(tabs, block, swipeSession ?: requested.target.session)
             arrived = location?.copy(crossesTab = requested.target.crossesTab, crossesSession = requested.target.crossesSession)
                 ?: requested.target
+        } else if (!navigation.pending && requested.target.crossesBoundary && state.connected &&
+            (navigation.id == 0L || navigation.id == requested.requestId)) {
+            // The server rejected a switch during the landing. Reverse the current slide.
+            // After landing, the ordinary tab/session transition handles the restored selection.
+            if (swipe.committing && showingOrigin) swipe.settle(0f)
+            if (state.error.isBlank()) onNotice("The destination changed. Try again.")
         }
         pendingArrival = null
     }
@@ -163,24 +182,6 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         delay(when { shown.crossesSession -> 750L; shown.crossesTab -> 400L; else -> 550L })
         arrived = null
     }
-    // Read drag position inside the layer so moving a page never remeasures the terminal.
-    fun cardModifier(isNeighbor: Boolean): Modifier = Modifier.fillMaxSize().graphicsLayer {
-        val progress = swipe.progress
-        val gap = if (sessionChange) 0f else 8.dp.toPx()
-        val signedTravel = swipe.direction * (size.width + gap)
-        translationX = when {
-            swiping -> signedTravel * ((if (isNeighbor) 1f else 0f) - progress)
-            swipe.target == null -> swipe.offset
-            else -> 0f
-        }
-        val lift = if (sessionChange) sessionLift(progress) else 0f
-        scaleX = 1f - .12f * lift
-        scaleY = scaleX
-        alpha = if (isNeighbor) 1f else 1f - .28f * lift
-        shape = if (sessionChange) RoundedCornerShape((24f * lift).dp) else androidx.compose.ui.graphics.RectangleShape
-        clip = true
-    }
-
     fun commitNeighbor(target: SwipeNeighbor, step: Int, startDistance: Float, frame: TerminalScreen?, velocity: Float = 0f) {
         val committed = when {
             onOpenSwipe != null -> onOpenSwipe(target)
@@ -190,8 +191,10 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         }
         if (!committed) {
             swipe.settle(0f)
+            if (client.state.value.error.isBlank()) onNotice("The destination changed. Try again.")
             return
         }
+        if (!target.crossesSession && !swipe.armed) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         if (width > 0) {
             swipe.drag(block, currentTab, target, startDistance, width, threshold(target), session)
             swipe.settle(end = -step * width.toFloat(), frame = frame, velocity = velocity)
@@ -216,7 +219,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
             val otherSession = if (showingNeighbor) swipe.originSession else destinationSession
             val otherPane = if (showingNeighbor) swipe.originTab?.panes?.firstOrNull { it.id == other } else swipeTarget?.pane
             val otherIsNeighbor = !showingNeighbor
-            Box(cardModifier(isNeighbor = otherIsNeighbor)) {
+            Box(Modifier.swipeCard(swipe, swiping, isNeighbor = otherIsNeighbor)) {
                 val scopedOnly = swipeTarget?.crossesSession == true
                 val snapshot = swipe.departingFrame.takeIf { showingNeighbor } ?: cached(otherSession, other, scopedOnly)
                 if (snapshot != null) {
@@ -228,11 +231,12 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
             }
         }
         if (transition?.change?.move == TerminalMove.OPEN) DepartingTerminal(transition, fontSize)
-        Box(cardModifier(isNeighbor = showingNeighbor).then(transition?.enter() ?: Modifier)) {
+        Box(Modifier.swipeCard(swipe, swiping, isNeighbor = showingNeighbor).then(transition?.enter() ?: Modifier)) {
             key(client, session, block) {
                 val target = client.keyTarget()
                 val frame = client.screenForLayout(layout)
-                if (frame != null && !client.navigationRequest.pending && session == state.selectedSession) {
+                val live = frame != null && !navigation.pending && session == state.selectedSession
+                if (live) {
                     AndroidView(
                         factory = { TerminalView(it) },
                         modifier = Modifier.fillMaxSize(),
@@ -293,12 +297,12 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                                         )
                                         if (thresholdCrossed) {
                                             if (!candidate.crossesSession) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                            else if (swipe.armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                            else haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                                         }
                                     } else {
                                         swipe.pullEdge(distance, width, edgeLimit)
                                     }
-                                } else if (!swipe.committing && swipe.offset != 0f) {
+                                } else if (!swipe.committing && (swipe.offset != 0f || swipe.target != null)) {
                                     swipe.settle(0f)
                                 }
                             }
@@ -325,18 +329,31 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                             if (client.keyboardRequest == block) { view.keyboard(); client.keyboardShown() }
                         }
                     }
-                } else {
-                    val incoming = swipeTarget.takeIf { showingNeighbor } ?: pendingPane
-                    val snapshot = cached(session, block, scopedOnly = incoming?.crossesSession == true)
-                    if (snapshot != null) {
-                        val program = incoming?.pane?.program ?: state.programs[block].takeIf { session == state.selectedSession }
-                        FocusedPanePreview(snapshot, fontSize, program?.supportsHiddenCursorInput == true)
-                    } else if (incoming?.crossesBoundary == true) {
-                        CrossTabCardPlaceholder(incoming.pane.program, incoming.tab.label)
-                    } else if (session == state.selectedSession) {
-                        PaneIdentityPreview(state, block)
-                    } else {
-                        PanePreviewPlaceholder(ProgramIdentity.Loading, minimized = false)
+                }
+                // Only the inert preview fades out. The live view mounts once and owns all input.
+                val incoming = swipeTarget.takeIf { showingNeighbor } ?: pendingPane
+                val pageChange = remember {
+                    incoming?.crossesBoundary == true || transition != null || pendingTab != null || awaitingSession
+                }
+                AnimatedVisibility(
+                    visible = !live, enter = EnterTransition.None,
+                    exit = if (pageChange) fadeOut(tween(DismissMillis)) else ExitTransition.None,
+                ) {
+                    val preview = remember {
+                        cached(session, block, scopedOnly = incoming?.crossesSession == true)
+                    }
+                    val fallback = remember {
+                        incoming?.pane ?: pendingTab ?: currentTab?.panes?.firstOrNull { it.id == block }
+                    }
+                    val label = remember { incoming?.tab?.label ?: currentTab?.label ?: fallback?.title ?: swipeSession?.label }
+                    when {
+                        preview != null -> {
+                            val program = fallback?.program ?: state.programs[block].takeIf { session == state.selectedSession }
+                            FocusedPanePreview(preview, fontSize, program?.supportsHiddenCursorInput == true)
+                        }
+                        pageChange -> CrossTabCardPlaceholder(fallback?.program ?: ProgramIdentity.Terminal, label.orEmpty())
+                        session == state.selectedSession -> PaneIdentityPreview(state, block)
+                        else -> PanePreviewPlaceholder(ProgramIdentity.Loading, minimized = false)
                     }
                 }
                 AnimatedVisibility(
@@ -369,11 +386,8 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         }
         if (transition?.change?.move == TerminalMove.CLOSE) DepartingTerminal(transition, fontSize)
         val dragging = swiping && !swipe.committing
-        val reveal = if (swipeTarget != null && dragging) {
-            // The session card resists more strongly, but its cue should be readable before arming.
-            val revealDistance = threshold(swipeTarget) * if (swipeTarget.crossesSession) .40f else .65f
-            (abs(swipe.offset) / revealDistance.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        } else 1f
+        // The session card resists more strongly, but its cue should be readable before arming.
+        val revealDistance = if (sessionChange) sessionThreshold * .40f else tabThreshold * .65f
         key(swipe) {
             PaneSwitchOverlay(
                 target = if (dragging) swipeTarget else pendingArrival?.target
@@ -385,14 +399,33 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                 },
                 direction = swipe.direction,
                 armed = !dragging || swipe.armed,
-                reveal = reveal,
+                reveal = { (abs(swipe.offset) / revealDistance).coerceIn(0f, 1f) },
                 topInset = swipeIndicatorTop,
             )
         }
     }
 }
 
-@Composable private fun CrossTabCardPlaceholder(program: ProgramIdentity, title: String) {
+// Read drag position inside the layer so moving a page never remeasures the terminal.
+internal fun Modifier.swipeCard(swipe: PaneSwipe, swiping: Boolean, isNeighbor: Boolean): Modifier = fillMaxSize().graphicsLayer {
+    val sessionChange = swiping && swipe.target?.crossesSession == true
+    val progress = swipe.progress
+    val gap = if (sessionChange) 0f else 8.dp.toPx()
+    val signedTravel = swipe.direction * (size.width + gap)
+    translationX = when {
+        swiping -> signedTravel * ((if (isNeighbor) 1f else 0f) - progress)
+        swipe.target == null -> swipe.offset
+        else -> 0f
+    }
+    val lift = if (sessionChange) sessionLift(progress) else 0f
+    scaleX = 1f - .12f * lift
+    scaleY = scaleX
+    alpha = if (isNeighbor) 1f else 1f - .28f * lift
+    shape = if (sessionChange) RoundedCornerShape((24f * lift).dp) else androidx.compose.ui.graphics.RectangleShape
+    clip = true
+}
+
+@Composable internal fun CrossTabCardPlaceholder(program: ProgramIdentity, title: String) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
         PanePreviewPlaceholder(program = program, minimized = false)

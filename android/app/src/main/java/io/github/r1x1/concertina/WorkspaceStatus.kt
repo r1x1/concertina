@@ -128,7 +128,7 @@ internal val TerminalPalette.workingColor: Color get() = Color(ansi[4])
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(active) {
         if (active) {
-            delay(180)
+            delay(250)
             visible = true
         } else {
             visible = false
