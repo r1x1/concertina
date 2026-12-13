@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,6 +112,13 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
 }
 
 internal val MonoUi = FontFamily(Font(R.font.jetbrains_mono_regular),Font(R.font.jetbrains_mono_bold,FontWeight.Bold))
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+internal val PaneSans = FontFamily(
+    Font(R.font.source_sans_3),
+    Font(R.font.source_sans_3, FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(630))),
+)
+internal val PaneMono = FontFamily(Font(R.font.fira_mono))
 internal val PaneStatusBarMinHeight = 44.dp
 internal val ToolbarActionGap = 5.dp
 internal val ToolbarRowGap = ToolbarRailLayout.FIT_GAP_DP.dp

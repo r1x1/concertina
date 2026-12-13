@@ -33,14 +33,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.util.Date
 
-@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private val RecoverySans = FontFamily(
-    Font(R.font.source_sans_3),
-    Font(R.font.source_sans_3, FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(630))),
-)
-private val RecoveryMono = FontFamily(Font(R.font.fira_mono))
-
 private class RecoveryColors(val dark: Boolean) {
     val bar = if (dark) Color(0xff222325) else Color(0xfff8f6f1)
     val surface = if (dark) Color(0xff24272c) else Color(0xfff9f8f5)
@@ -69,7 +61,7 @@ private class RecoveryColors(val dark: Boolean) {
         if (live) Box(Modifier.size(7.dp).background(accent, RoundedCornerShape(50)))
         else Icon(painterResource(R.drawable.lucide_lock_keyhole), null, Modifier.size(14.dp), accent)
         Text(if (live) "Connected" else if (ended) "Input off" else "Input paused",
-            color=accent, fontFamily=RecoverySans, fontWeight=FontWeight.SemiBold, fontSize=13.sp, lineHeight=16.sp)
+            color=accent, fontFamily=PaneSans, fontWeight=FontWeight.SemiBold, fontSize=13.sp, lineHeight=16.sp)
     }
 }
 
@@ -97,7 +89,7 @@ private class RecoveryColors(val dark: Boolean) {
                     !pane.blank && pane.directory.isNotBlank() -> formatCompactPath(pane.directory)
                     else -> listOf(pane.server, pane.session).filter(String::isNotBlank).joinToString(" · ")
                 }
-                Text(context, fontFamily=RecoveryMono, color=colors.quiet, fontSize=12.sp,
+                Text(context, fontFamily=PaneMono, color=colors.quiet, fontSize=12.sp,
                     lineHeight=17.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
             }
             ConnectionBadge(false, pane.kind == RecoveryKind.ENDED)
@@ -126,7 +118,7 @@ private class RecoveryColors(val dark: Boolean) {
             contentColor=if (primary) colors.onAction else colors.text)) {
         Icon(painterResource(icon), null, Modifier.size(17.dp))
         Spacer(Modifier.width(8.dp))
-        Text(label, fontFamily=RecoverySans, fontSize=15.sp, lineHeight=20.sp, fontWeight=FontWeight.SemiBold)
+        Text(label, fontFamily=PaneSans, fontSize=15.sp, lineHeight=20.sp, fontWeight=FontWeight.SemiBold)
     }
 }
 
@@ -225,7 +217,7 @@ private class RecoveryColors(val dark: Boolean) {
     }
     val brief = !expanded && pane.kind == RecoveryKind.RESTORING && !empty
     val reveal by animateFloatAsState(if (brief) 0f else 1f,tween(150),label="Recovery panel")
-    ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(fontFamily=RecoverySans,letterSpacing=0.sp)) {
+    ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(fontFamily=PaneSans,letterSpacing=0.sp)) {
         Column(Modifier.fillMaxSize().background(terminal)) {
             RecoveryHeader(pane,onWorkspace)
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -251,7 +243,7 @@ private class RecoveryColors(val dark: Boolean) {
                             OperationSpinner(color=colors.action,size=18.dp,indeterminateSemantics=true)
                             Text("Restoring ${pane.session.ifBlank { "terminal" }}…",Modifier.weight(1f),color=colors.text,
                                 fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                            TextButton(onClick=onWorkspace) { Text("Workspace",color=colors.action,fontFamily=RecoverySans) }
+                            TextButton(onClick=onWorkspace) { Text("Workspace",color=colors.action,fontFamily=PaneSans) }
                         }
                     } else {
                         RecoveryPanel(pane,empty,compact,short,
@@ -273,8 +265,8 @@ private class RecoveryColors(val dark: Boolean) {
             horizontalArrangement=Arrangement.spacedBy(9.dp)) {
             Icon(painterResource(R.drawable.lucide_circle_question_mark),null,Modifier.size(19.dp),Color(LocalTerminalPalette.current.ansi[3]))
             Column(Modifier.weight(1f).semantics { liveRegion=LiveRegionMode.Polite }) {
-                Text("Last input unconfirmed",fontFamily=RecoverySans,fontWeight=FontWeight.SemiBold,fontSize=15.sp,lineHeight=20.sp)
-                Text("Check the terminal before sending it again.",fontFamily=RecoverySans,fontSize=15.sp,lineHeight=20.sp)
+                Text("Last input unconfirmed",fontFamily=PaneSans,fontWeight=FontWeight.SemiBold,fontSize=15.sp,lineHeight=20.sp)
+                Text("Check the terminal before sending it again.",fontFamily=PaneSans,fontSize=15.sp,lineHeight=20.sp)
             }
             ChromeButton(ChromeIcon.CLOSE,"Dismiss",onClick=onDismiss)
         }
