@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -20,6 +21,21 @@ import androidx.compose.ui.unit.offset
 internal const val DismissMillis = 100
 internal const val FeedbackMillis = 150
 internal const val NavigationMillis = 180
+
+/** Animate only the new identity. Never keep the previous pane's actions or semantics alive. */
+@Composable internal fun paneIdentityMotion(identity: Any, direction: Int = 0): Modifier {
+    val previous = remember { mutableStateOf(identity) }
+    val changed = remember(identity) { previous.value != identity }
+    SideEffect { previous.value = identity }
+    if (!changed) return Modifier
+    val step = remember(identity) { direction }
+    val progress = remember(identity) { Animatable(0f) }
+    LaunchedEffect(progress) { progress.animateTo(1f, tween(FeedbackMillis)) }
+    return Modifier.graphicsLayer {
+        alpha = progress.value
+        translationX = step * 10.dp.toPx() * (1f - progress.value)
+    }
+}
 
 /** Give the fade layer room for the shadow while keeping the surface's layout size. */
 internal fun Modifier.graphicsLayerWithOutsets(

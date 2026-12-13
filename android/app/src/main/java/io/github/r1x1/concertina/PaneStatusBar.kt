@@ -209,6 +209,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     modifier: Modifier = Modifier,
     overviewExpanded: Boolean = false,
     onOverview: (() -> Unit)? = null,
+    sessionId: String = "",
+    direction: Int = 0,
     menu: @Composable (Rect) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -223,12 +225,14 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     }
     val selectedIndex = remember(siblings, selectedId) { siblings.indexOfFirst { it.id == selectedId } }
     val showSwitcher = siblings.size > 1 && selectedIndex >= 0
-    val identity = if (onOverview == null) Modifier else Modifier
+    val arrival = paneIdentityMotion(sessionId to selectedId, direction)
+    val identity = if (onOverview == null) arrival else Modifier
         .clip(RoundedCornerShape(10.dp))
         .background(if (overviewExpanded) colors.primary.copy(alpha = .10f) else Color.Transparent)
         .clickable(role = Role.Button, onClickLabel = if (overviewExpanded) "Close pane overview" else "Open pane overview",
             onClick = onOverview)
         .semantics { stateDescription = if (overviewExpanded) "Expanded" else "Collapsed" }
+        .then(arrival)
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     fun textWidth(text: String, style: TextStyle) = with(density) {
@@ -245,17 +249,12 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
         val availableTextWidth = maxWidth - PaneHeaderActionWidth * 3 - switcherWidth - rowGaps - rowSpacing * 2 - 38.dp
         val availableTitleWidth = availableTextWidth - if (onOverview != null) 18.dp else 0.dp
         val legibleTitleWidth = with(density) { PaneHeaderTitleStyle.fontSize.toDp() * 7 }
-        val stackedIdentity = availableTitleWidth < legibleTitleWidth && run {
+        // Only the identity determines the layout. A transient status must never resize the PTY.
+        val narrow = availableTitleWidth < legibleTitleWidth
+        val stackedIdentity = narrow && run {
             val titleWidth = textWidth(displayTitle, PaneHeaderTitleStyle)
             val contextWidth = textWidth(statusModel.contextLabel, paneHeaderContextStyle(statusModel.contextMono))
-            val statusWidth = if (statusModel.statusLabel.isBlank()) 0.dp else {
-                val dotWidth = if (statusModel.spinning) 10.dp else 5.5.dp
-                val separatorWidth = if (statusModel.contextLabel.isBlank()) 0.dp else {
-                    textWidth("·", PaneHeaderSeparatorStyle) + PaneHeaderSubtitleSpacing * 2
-                }
-                textWidth(statusModel.statusLabel, PaneHeaderStatusStyle) + dotWidth + PaneHeaderSubtitleSpacing + separatorWidth
-            }
-            titleWidth > availableTitleWidth || statusWidth + contextWidth > availableTextWidth
+            titleWidth > availableTitleWidth || contextWidth > availableTextWidth
         }
         Column {
             Row(
@@ -275,7 +274,9 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                     Spacer(Modifier.weight(1f))
                 } else {
                     PaneHeaderIdentity(
-                        displayTitle, program, statusModel, toneColor, statusTextColor,
+                        displayTitle, program,
+                        if (narrow && statusModel.statusLabel.isNotBlank()) statusModel.copy(contextLabel = "") else statusModel,
+                        toneColor, statusTextColor,
                         modifier = Modifier.weight(1f).then(identity).heightIn(min = 40.dp).padding(horizontal = 2.dp),
                         expanded = overviewExpanded.takeIf { onOverview != null },
                     )
@@ -313,11 +314,10 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                     titleLines = 2,
                 )
             }
-            if (statusModel.progress != null) {
-                DeterminateHairlineProgress(progress = statusModel.progress, color = toneColor)
-            } else {
-                HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
-            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
+        }
+        if (statusModel.progress != null) {
+            DeterminateHairlineProgress(statusModel.progress, toneColor, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -364,8 +364,11 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                         if (expanded) colors.primary else colors.onSurfaceVariant)
                 }
             }
-            if (status.hasSecondaryLine) {
+            val subtitleMotion = paneIdentityMotion(status.statusLabel.isNotBlank())
+            Box(Modifier.heightIn(min = with(LocalDensity.current) { PaneHeaderStatusStyle.lineHeight.toDp() })) {
+                if (!status.hasSecondaryLine) return@Box
                 Row(
+                    modifier = subtitleMotion,
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(PaneHeaderSubtitleSpacing),
                 ) {

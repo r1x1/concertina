@@ -465,6 +465,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             } else emptyMap()
                         }
                         var pickerSelection by remember(client) { mutableStateOf<SwipePickerSelection?>(null) }
+                        var sessionSwipe by remember(client, state.connectionEpoch) { mutableStateOf<SwipeNeighbor?>(null) }
+                        val destination = sessionSwipe?.takeIf {
+                            nav.pending && it.session?.id == session && it.pane.id == selected
+                        }
+                        if (sessionSwipe != null && destination == null) SideEffect { sessionSwipe = null }
                         var actionsOpen by remember(paneTarget, showingPane, block != null) { mutableStateOf(false) }
                         val canNavigatePanes = (state.connected && !state.creating) || preview
                         val steadyControlled = rememberSteadyFlag(controlled, state.connected || preview)
@@ -483,14 +488,17 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         }
                         PaneStatusBar(
                             modifier = swipe,
-                            title = title,
-                            program = program,
+                            title = destination?.pane?.title ?: title,
+                            program = destination?.pane?.program ?: program,
+                            sessionId = session,
+                            direction = destination?.sessionStep ?: 0,
                             status = paneStatus,
                             phase = phase,
                             networkAvailable = model.networkAvailable,
                             ready = ready,
                             controlled = steadyControlled,
-                            directory = state.directories[selected].takeIf { currentSession }.orEmpty(),
+                            directory = state.directories[selected].takeIf { currentSession }
+                                ?: destination?.pane?.directory.orEmpty(),
                             sessionLabel = sessionLabel,
                             siblings = siblingItems,
                             selectedId = selected,
@@ -561,7 +569,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 swipeSession = currentSwipeSession,
                                 adjacentSession = { step -> sessionEdges[step] },
                                 onOpenSwipe = { target ->
-                                    if (target.crossesSession) model.openSessionSwipe(client, paneTarget, target)
+                                    if (target.crossesSession) model.openSessionSwipe(client, paneTarget, target).also {
+                                        if (it) sessionSwipe = target
+                                    }
                                     else focusPaneTarget(target.pane.id)
                                 },
                                 swipeThumbnail = { id, pane -> client.paneFrames[catalogThumbnailKey(id, pane)] },

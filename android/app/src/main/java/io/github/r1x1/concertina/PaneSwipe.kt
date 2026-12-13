@@ -18,6 +18,7 @@ internal data class SwipePane(
     val id: String,
     val title: String,
     val program: ProgramIdentity,
+    val directory: String = "",
 )
 
 internal data class SwipeTab(

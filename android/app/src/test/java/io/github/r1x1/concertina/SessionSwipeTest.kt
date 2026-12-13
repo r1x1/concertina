@@ -30,6 +30,15 @@ class SessionSwipeTest {
         assertTrue(previous.crossesSession)
     }
 
+    @Test fun pendingHeaderUsesTheDestinationEvenWhenThePaneIdIsReused() {
+        val entries = catalog.items.map {
+            if (it.session == "s3" && it.block == "shared") it.copy(label = "Build", directory = "~/mobile") else it
+        }
+        val target = adjacentSessionPane(sessions, "s1", catalog.copy(items = entries), 1)!!
+        assertEquals("Build", target.pane.title)
+        assertEquals("~/mobile", target.pane.directory)
+    }
+
     @Test fun missingOrPartialTopologyNeverGuessesOrWraps() {
         assertNull(adjacentSessionPane(sessions, "s3", catalog, 1))
         assertNull(adjacentSessionPane(sessions, "s1", catalog, -1))

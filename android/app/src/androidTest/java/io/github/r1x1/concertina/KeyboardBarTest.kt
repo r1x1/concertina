@@ -34,6 +34,31 @@ import org.junit.Test
 class KeyboardBarTest {
     @get:Rule val ui = createComposeRule()
 
+    @Test fun activityAndProgressLeaveTheTerminalAtTheSameHeight() {
+        var status by mutableStateOf<PaneTileStatus?>(null)
+        ui.setContent {
+            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                Column(Modifier.widthIn(max = 320.dp)) {
+                    PaneStatusBar("Build", ProgramIdentity.Terminal, status, "connected", true, true, true,
+                        directory = "~/app", selectedId = "a", onBrowser = {}, onNewPane = {}, onMenu = {}, onOverview = {},
+                        siblings = listOf(PaneSibling("a", "Build", ProgramIdentity.Terminal),
+                            PaneSibling("b", "Logs", ProgramIdentity.Terminal)))
+                    Box(Modifier.fillMaxWidth().testTag("terminal"))
+                }
+            }
+        }
+        val terminal = ui.onNodeWithTag("terminal")
+        val top = terminal.fetchSemanticsNode().positionInRoot.y
+        ui.onNodeWithText("~/app").assertIsDisplayed()
+        ui.runOnIdle { status = PaneTileStatus(ActivityState.WORKING, "Working · 64%", 64, true, 0, null) }
+        ui.onNodeWithText("Working · 64%").assertIsDisplayed()
+        ui.onNodeWithText("~/app").assertDoesNotExist()
+        assertEquals(top, terminal.fetchSemanticsNode().positionInRoot.y, 0f)
+        ui.runOnIdle { status = null }
+        ui.onNodeWithText("~/app").assertIsDisplayed()
+        assertEquals(top, terminal.fetchSemanticsNode().positionInRoot.y, 0f)
+    }
+
     @Test fun theCompactPaneSwitcherHasItsOwnExpandedTouchTarget() {
         var menuOpens = 0
         ui.setContent {

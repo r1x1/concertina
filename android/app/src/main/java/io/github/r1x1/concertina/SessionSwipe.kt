@@ -25,7 +25,7 @@ internal fun adjacentSessionPane(
             val tabId = tabIds[tabIndex]
             val name = catalogTabs[tabId]?.label.orEmpty()
             val panes = byTab.getValue(tabId).map { entry ->
-                SwipePane(entry.block, entry.program.paneTitle(entry.label, entry.title), entry.program)
+                SwipePane(entry.block, entry.program.paneTitle(entry.label, entry.title), entry.program, entry.directory)
             }
             val tab = SwipeTab(tabId, name.takeUnless { it.isBlank() || ProgramIdentity.genericTitle(it) } ?: "Tab ${tabIndex + 1}",
                 tabIndex, tabIds.size, panes)

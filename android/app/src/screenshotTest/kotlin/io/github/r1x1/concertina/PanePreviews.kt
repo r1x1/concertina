@@ -8,6 +8,23 @@ import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 
 @PreviewTest
+@Preview(name = "activity", widthDp = 320)
+@Composable
+fun NarrowPaneProgress() {
+    PreviewTheme {
+        Column {
+            for (progress in listOf(null, 64)) {
+                val program = ProgramIdentity.Terminal
+                val status = progress?.let { PaneTileStatus(ActivityState.WORKING, "Working · $it%", it, true, 0, null) }
+                PaneStatusBar("Build", program, status, "connected", true, true, true,
+                    directory = "~/app", selectedId = "a", onBrowser = {}, onNewPane = {}, onMenu = {}, onOverview = {},
+                    siblings = listOf(PaneSibling("a", "Build", program), PaneSibling("b", "Logs", program)))
+            }
+        }
+    }
+}
+
+@PreviewTest
 @Preview(name = "phone", widthDp = 392)
 @Preview(name = "wide", widthDp = 640)
 @Composable
