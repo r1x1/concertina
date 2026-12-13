@@ -14,6 +14,17 @@ class RemoteFilesContentTest {
     private val folder = RemoteItem("src", true)
     private val file = RemoteItem("README.md", false)
 
+    @Test fun emptyStatesOfferTheRelevantRecovery() {
+        val browser = RemoteBrowser(pane, RemoteListing("/repo", listOf(RemoteItem(".git", true))))
+        ui.setContent { MaterialTheme { Column { RemoteFilesContent(browser, true, {}, {}) } } }
+        ui.onNodeWithText("Show hidden files").performClick()
+        ui.onNodeWithText(".git").assertIsDisplayed()
+        ui.runOnIdle { browser.filter("src") }
+        ui.onNodeWithText("No matching items").assertIsDisplayed()
+        ui.onNodeWithText("Clear filter").performClick()
+        ui.onNodeWithText(".git").assertIsDisplayed()
+    }
+
     @Test fun backAndClearingAFilterRestoreTheSameRowAfterScrolling() {
         val entries = List(60) { RemoteItem("folder-$it", true) }
         val browser = RemoteBrowser(pane, RemoteListing("/repo", entries))

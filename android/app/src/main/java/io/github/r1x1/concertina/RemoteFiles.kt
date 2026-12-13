@@ -89,6 +89,7 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
     var prefix by mutableStateOf("")
         private set
     var hidden by mutableStateOf(false)
+    val visibleEntries by derivedStateOf { listing?.visible(prefix, hidden).orEmpty() }
     var selecting by mutableStateOf(false)
     var selected by mutableStateOf(setOf<RemoteItem>())
     var upload by mutableStateOf<PendingUpload?>(null)
@@ -152,6 +153,7 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
     }
 
     private fun open(destination: FolderVisit, step: Int, snapshot: RemoteListing?) {
+        clearSelection()
         visit = destination
         direction = step
         prefix = ""
@@ -161,7 +163,6 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
     }
 
     fun refresh() {
-        clearSelection()
         loading = true
         revision++
     }
@@ -181,14 +182,18 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
             }
         }
         if (version != revision) return
-        if (result.crumbs.isNotEmpty() && result.path != path) visit = FolderVisit(result.path)
+        if (result.crumbs.isNotEmpty() && result.path != path) {
+            clearSelection()
+            visit = FolderVisit(result.path)
+        }
         if (result.failure == null) remoteFilter = filter.isNotEmpty() || result.truncated
         listing = result
         if (selecting) {
             selected = selected.intersect(result.entries.toSet())
-            if (result.failure != null || selected.isEmpty()) clearSelection()
+            if (selected.isEmpty()) clearSelection()
         }
-        loading = false
+        // A refresh can discover a newly truncated folder while the user is filtering locally.
+        if (result.truncated && filter != prefix) refresh() else loading = false
     }
 
     fun target(item: RemoteItem): FileDownloadTarget {

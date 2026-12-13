@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -46,7 +47,7 @@ import androidx.compose.ui.unit.dp
     val listing = browser.listing
     val visit = browser.visit
     val prefix = browser.prefix
-    val entries = remember(listing, prefix, browser.hidden) { listing?.visible(prefix, browser.hidden).orEmpty() }
+    val entries = browser.visibleEntries
     val focus = LocalFocusManager.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -browser.direction else browser.direction
     FolderPath(visit.path, listing, direction) {
@@ -60,14 +61,14 @@ import androidx.compose.ui.unit.dp
                 onDownload(browser.selected)
             }
         } else {
-            WorkspaceSearch(prefix, browser::filter, Modifier.fillMaxWidth(), placeholder = "Name starts with…",
-                enabled = listing != null && (listing.failure == null || prefix.isNotEmpty()))
+            val unavailable = listing?.failure != null && prefix.isEmpty()
+            WorkspaceSearch(prefix, browser::filter, Modifier.fillMaxWidth().graphicsLayer { alpha = if (unavailable) .5f else 1f },
+                placeholder = "Name starts with…", enabled = listing != null && !unavailable)
         }
     }
 
-    val awaitingMatches = entries.isEmpty() && prefix.isNotEmpty()
-    val pending = listing == null || browser.loading && (listing.failure != null || awaitingMatches)
-    val arrival = paneIdentityMotion(visit to pending, if (prefix.isEmpty()) direction else 0)
+    val pending = listing == null || browser.loading && entries.isEmpty()
+    val arrival = paneIdentityMotion(Triple(visit, pending, entries.isEmpty()), if (prefix.isEmpty()) direction else 0)
     Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
         // Only placeholders may linger during the handoff. Old filenames must stop accepting taps immediately.
         androidx.compose.animation.AnimatedVisibility(pending, enter = fadeIn(tween(FeedbackMillis, delayMillis = DismissMillis)),
@@ -75,16 +76,44 @@ import androidx.compose.ui.unit.dp
             FolderPlaceholder()
         }
         if (!pending && listing != null) Box(Modifier.fillMaxSize().then(arrival)) {
-            if (listing.failure != null) {
-                Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
-                    Text(listing.failure, style = SettingsType.body)
-                    TextButton(onClick = browser::refresh) { Text("Try again") }
-                }
-            } else key(visit) {
-                FolderEntries(browser, listing, entries, onOpen)
+            when {
+                listing.failure != null -> FolderMessage(ChromeIcon.INFO, listing.failure, "Try again", browser::refresh)
+                entries.isEmpty() -> EmptyFolder(browser, listing)
+                else -> key(visit) { FolderEntries(browser, listing, entries, onOpen) }
             }
         }
         CalmActivityHairline(browser.loading && !pending, Modifier.align(Alignment.TopCenter))
+    }
+}
+
+@Composable private fun EmptyFolder(browser: RemoteBrowser, listing: RemoteListing) {
+    when {
+        browser.prefix.isEmpty() && listing.entries.isNotEmpty() ->
+            FolderMessage(ChromeIcon.FOLDER, "All items are hidden", "Show hidden files") { browser.hidden = true }
+        listing.truncated -> FolderMessage(ChromeIcon.SEARCH, "Type more of the name to search this large folder.")
+        browser.prefix.isNotEmpty() ->
+            FolderMessage(ChromeIcon.SEARCH, "No matching items", "Clear filter") { browser.filter("") }
+        else -> FolderMessage(ChromeIcon.FOLDER, "This folder is empty")
+    }
+}
+
+@Composable private fun FolderMessage(
+    icon: ChromeIcon, message: String, action: String? = null, onClick: () -> Unit = {},
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(48.dp).background(colors.surfaceContainerHigh, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center) {
+                ChromeSymbol(icon, Modifier.size(24.dp), colors.onSurfaceVariant)
+            }
+            Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = SettingsType.body, textAlign = TextAlign.Center)
+            if (action != null) FilledTonalButton(onClick = onClick) { Text(action) }
+        }
     }
 }
 
@@ -167,16 +196,8 @@ import androidx.compose.ui.unit.dp
     val state = if (prefix.isEmpty()) unfiltered else key(prefix) { rememberLazyListState() }
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp)) {
         if (listing.truncated) item {
-            Text("Only some items are shown. Type a longer prefix to narrow the list.",
+            Text("Showing a partial list. Type more of the name to narrow it down.",
                 Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = SettingsType.detail, color = colors.onSurfaceVariant)
-        }
-        if (entries.isEmpty()) item {
-            val text = when {
-                prefix.isNotEmpty() -> "No matching items"
-                listing.entries.isNotEmpty() -> "Only hidden files in this folder"
-                else -> "This folder is empty"
-            }
-            Text(text, Modifier.padding(20.dp), style = SettingsType.body, color = colors.onSurfaceVariant)
         }
         items(entries, key = { it.name }) { entry ->
             RemoteFileRow(entry, browser.selecting, entry in browser.selected,
@@ -218,6 +239,7 @@ import androidx.compose.ui.unit.dp
         if (selected) colors.secondaryContainer else colors.surface,
         tween(FeedbackMillis), label = "FileSelection",
     )
+    val trailing = paneIdentityMotion(selecting)
     val action = if (selecting) {
         Modifier.toggleable(selected, role = Role.Checkbox, onValueChange = { onToggle() })
     } else {
@@ -246,7 +268,7 @@ import androidx.compose.ui.unit.dp
             if (entry.link) Text("Symbolic link", style = SettingsType.detail, color = colors.onSurfaceVariant)
         }
         if (selecting || entry.directory) {
-            Box(Modifier.size(24.dp).then(paneIdentityMotion(selecting)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(24.dp).then(trailing), contentAlignment = Alignment.Center) {
                 if (selecting) Checkbox(selected, onCheckedChange = null)
                 else ChromeSymbol(ChromeIcon.RIGHT, Modifier.size(17.dp), colors.onSurfaceVariant.copy(alpha = .68f))
             }

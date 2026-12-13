@@ -84,7 +84,8 @@ import androidx.compose.ui.unit.dp
             Box {
                 ChromeButton(ChromeIcon.MORE, "File options") { more = true }
                 ContextActionMenu(more, { more = false }) {
-                    MenuAction("Select to download", ChromeIcon.DOWNLOAD, enabled = available && !browser.selecting) {
+                    MenuAction("Select to download", ChromeIcon.DOWNLOAD,
+                        enabled = available && !browser.selecting && browser.visibleEntries.isNotEmpty()) {
                         more = false
                         focus.clearFocus()
                         browser.selecting = true

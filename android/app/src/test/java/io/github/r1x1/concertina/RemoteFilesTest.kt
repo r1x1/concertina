@@ -101,14 +101,32 @@ class RemoteFilesTest {
     @Test fun refreshingKeepsContentAndDropsSelectionsThatDisappear() = runBlocking {
         val folder = RemoteListing("/repo", listOf(RemoteItem("src", true), RemoteItem("old", false)))
         val files = RemoteBrowser(pane, folder)
+        folder.entries.forEach(files::toggle)
         files.refresh()
         assertSame(folder, files.listing)
-        folder.entries.forEach(files::toggle)
+        assertEquals(2, files.selected.size)
         files.load { """{"status":"ok","path":"/repo","entries":[{"name":"src"}]}""" }
         assertEquals(setOf(folder.entries.first()), files.selected)
         files.load { """{"status":"denied"}""" }
         assertFalse(files.selecting)
         assertTrue(files.selected.isEmpty())
+    }
+
+    @Test fun filterEnteredDuringRefreshIsAppliedIfTheFolderHasGrown() = runBlocking {
+        val files = RemoteBrowser(pane, RemoteListing("/repo", listOf(RemoteItem("logs", true))))
+        files.refresh()
+        files.filter("lo")
+        assertEquals("logs", files.visibleEntries.single().name)
+        val revision = files.revision
+        files.load { """{"status":"ok","path":"/repo","truncated":true,"entries":[{"name":"archive"}]}""" }
+        assertTrue(files.loading)
+        assertTrue(files.revision > revision)
+        files.load {
+            assertEquals("lo", JSONObject(it).getString("prefix"))
+            """{"status":"ok","path":"/repo","entries":[{"name":"logs"}]}"""
+        }
+        assertEquals("logs", files.visibleEntries.single().name)
+        assertFalse(files.loading)
     }
 
     @Test fun failedRemoteFilterCanBeCorrectedWithoutLosingThePath() = runBlocking {
