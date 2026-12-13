@@ -44,7 +44,6 @@ private class RecoveryColors(val dark: Boolean) {
     val onAction = if (dark) Color(0xff0f335d) else Color.White
     val tint = if (dark) Color(0xff2e3c51) else Color(0xffe3ecf7)
     val sky = if (dark) Color(0xff99c2fa) else Color(0xff285a97)
-    val green = if (dark) Color(0xffa0d7a0) else Color(0xff154119)
 }
 
 @Composable private fun recoveryColors(): RecoveryColors {
@@ -52,16 +51,14 @@ private class RecoveryColors(val dark: Boolean) {
     return remember(dark) { RecoveryColors(dark) }
 }
 
-@Composable internal fun ConnectionBadge(live: Boolean, ended: Boolean = false) {
+@Composable private fun RecoveryInputBadge(ended: Boolean) {
     val colors = recoveryColors()
-    val accent = if (live) colors.green else colors.action
-    Row(Modifier.background(if (live) accent.copy(alpha=.1f) else colors.tint, RoundedCornerShape(32.dp))
+    Row(Modifier.background(colors.tint, RoundedCornerShape(32.dp))
         .padding(horizontal=10.dp, vertical=5.dp),
         horizontalArrangement=Arrangement.spacedBy(5.dp), verticalAlignment=Alignment.CenterVertically) {
-        if (live) Box(Modifier.size(7.dp).background(accent, RoundedCornerShape(50)))
-        else Icon(painterResource(R.drawable.lucide_lock_keyhole), null, Modifier.size(14.dp), accent)
-        Text(if (live) "Connected" else if (ended) "Input off" else "Input paused",
-            color=accent, fontFamily=PaneSans, fontWeight=FontWeight.SemiBold, fontSize=13.sp, lineHeight=16.sp)
+        Icon(painterResource(R.drawable.lucide_lock_keyhole), null, Modifier.size(14.dp), colors.action)
+        Text(if (ended) "Input off" else "Input paused",
+            color=colors.action, fontFamily=PaneSans, fontWeight=FontWeight.SemiBold, fontSize=13.sp, lineHeight=16.sp)
     }
 }
 
@@ -92,7 +89,7 @@ private class RecoveryColors(val dark: Boolean) {
                 Text(context, fontFamily=PaneMono, color=colors.quiet, fontSize=12.sp,
                     lineHeight=17.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
             }
-            ConnectionBadge(false, pane.kind == RecoveryKind.ENDED)
+            RecoveryInputBadge(ended = pane.kind == RecoveryKind.ENDED)
         }
     }
     HorizontalDivider(thickness=.5.dp, color=colors.line)

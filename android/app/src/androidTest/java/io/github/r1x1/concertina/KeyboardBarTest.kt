@@ -57,6 +57,7 @@ class KeyboardBarTest {
                 )
             }
         }
+        ui.onNodeWithText("Connected").assertDoesNotExist()
         val switcher = ui.onNodeWithContentDescription("Pane 1 of 2, switch pane")
         val menu = ui.onNodeWithContentDescription("Terminal actions")
         val node = switcher.fetchSemanticsNode()

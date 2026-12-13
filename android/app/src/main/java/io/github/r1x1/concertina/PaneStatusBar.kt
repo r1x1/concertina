@@ -245,9 +245,6 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
         val availableTextWidth = maxWidth - PaneHeaderActionWidth * 3 - switcherWidth - rowGaps - rowSpacing * 2 - 38.dp
         val availableTitleWidth = availableTextWidth - if (onOverview != null) 18.dp else 0.dp
         val legibleTitleWidth = with(density) { PaneHeaderTitleStyle.fontSize.toDp() * 7 }
-        val badgeWidth = textWidth("Connected", TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)) + 38.dp
-        val showConnected = ready && controlled && phase == "connected" &&
-            availableTitleWidth - badgeWidth >= minOf(legibleTitleWidth, textWidth(displayTitle, PaneHeaderTitleStyle))
         val stackedIdentity = availableTitleWidth < legibleTitleWidth && run {
             val titleWidth = textWidth(displayTitle, PaneHeaderTitleStyle)
             val contextWidth = textWidth(statusModel.contextLabel, paneHeaderContextStyle(statusModel.contextMono))
@@ -283,7 +280,6 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                         expanded = overviewExpanded.takeIf { onOverview != null },
                     )
                 }
-                if (showConnected) ConnectionBadge(live = true)
                 StatusBarIconButton(
                     icon = ChromeIcon.ADD,
                     description = "New pane",

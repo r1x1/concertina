@@ -93,12 +93,11 @@ class ConnectionChromeTest {
     @Test fun unconfirmedInputWarningStaysUntilDismissed() {
         var show by mutableStateOf(true)
         ui.setContent { MaterialTheme {
-            if (show) UnconfirmedInputNotice { show = false } else ConnectionBadge(true)
+            if (show) UnconfirmedInputNotice { show = false }
         } }
         ui.mainClock.advanceTimeBy(15000)
         ui.onNodeWithText("Last input unconfirmed").assertIsDisplayed()
         ui.onNodeWithContentDescription("Dismiss").performClick()
         ui.onNodeWithText("Last input unconfirmed").assertDoesNotExist()
-        ui.onNodeWithText("Connected").assertIsDisplayed()
     }
 }
