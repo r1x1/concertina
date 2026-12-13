@@ -46,7 +46,8 @@ import kotlinx.coroutines.withContext
     file: ViewerFile,table: PreviewTable,sheetBar: (@Composable ()->Unit)?=null,source: (()->Unit)?,
 ) {
     val colors=MaterialTheme.colorScheme
-    var header by rememberSaveable {mutableStateOf(table.hasHeader)}
+    val options=LocalFileHandling.current
+    var header by rememberSaveable {mutableStateOf(options.tableHeader.useHeader(table))}
     var sort by rememberSaveable {mutableIntStateOf(-1)}
     var descending by rememberSaveable {mutableStateOf(false)}
     var find by remember {mutableStateOf(false)}

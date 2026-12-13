@@ -26,10 +26,11 @@ import kotlinx.coroutines.*
     val html=syntax.mode==TextMode.HTML
     val systemDark=MaterialTheme.colorScheme.surface.luminance()<.5f
     val svg=syntax.mode==TextMode.SVG
-    var darkCanvas by rememberSaveable(systemDark) {mutableStateOf(systemDark)}
+    val options=LocalFileHandling.current
+    var darkCanvas by rememberSaveable(systemDark) {mutableStateOf(options.imageBackground.dark(systemDark))}
     var savedX by rememberSaveable {mutableIntStateOf(0)}
     var savedY by rememberSaveable {mutableIntStateOf(0)}
-    val scripts=LocalFileHandling.current.scriptsFor(syntax.mode)
+    val scripts=options.scriptsFor(syntax.mode)
     var find by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var matches by remember {mutableIntStateOf(0)}

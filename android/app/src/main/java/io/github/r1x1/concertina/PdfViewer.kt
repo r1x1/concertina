@@ -40,7 +40,8 @@ import kotlinx.coroutines.*
 @Composable internal fun PdfViewer(file: ViewerFile,pdf: FilePreview.Pdf) {
     val pager=rememberPagerState {pdf.pages}
     var reading by remember {mutableStateOf(false)}
-    var overview by remember {mutableStateOf(false)}
+    val options=LocalFileHandling.current
+    var overview by remember(pdf) {mutableStateOf(options.pdfThumbnails && pdf.pages>1)}
     var finding by remember {mutableStateOf(false)}
     var match by remember {mutableStateOf<PdfMatch?>(null)}
     val keyboard=LocalSoftwareKeyboardController.current

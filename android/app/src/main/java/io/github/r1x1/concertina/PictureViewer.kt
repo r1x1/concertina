@@ -63,10 +63,11 @@ private const val INLINE_TITLE="Codex image"
     val name=file?.name ?: INLINE_TITLE
     var controls by remember {mutableStateOf(true)}
     var turns by remember {mutableIntStateOf(0)}
-    var light by remember {mutableStateOf(false)}
+    val options=LocalFileHandling.current
+    var light by remember {mutableStateOf(!options.imageBackground.dark(defaultDark=true))}
     var info by remember {mutableStateOf(false)}
     val animation=picture.drawable as? AnimatedImageDrawable
-    var playing by remember {mutableStateOf(true)}
+    var playing by remember {mutableStateOf(options.animateImages)}
     ViewerSystemBars(!controls)
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val sideways=turns%2==1

@@ -321,6 +321,38 @@ class FileViewerTest {
         loaded("Static")
     }
 
+    @Test fun sourceAndTableDefaultsApplyOnOpenAndLocalOverridesStayInTheFile() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/data.csv")
+        val text=indexedText("id,name\n42,Maple")
+        val options=FileHandling(sourceFormats=setOf(SourceFormat.DELIMITED),wrapText=false,lineNumbers=false,
+            codeSize=18,tableHeader=TableHeader.DATA)
+        val session=mutableStateOf(1)
+        ui.setContent {MaterialTheme {
+            CompositionLocalProvider(LocalFileHandling provides options) {
+                key(session.value) {FileViewer(target,text,1f,16,16) {}}
+            }
+        }}
+        ui.onNodeWithText("id,name").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Select line 1").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Wrap long lines").performClick()
+        ui.onNodeWithContentDescription("Reading options").performClick()
+        ui.onNodeWithText("Text size · 18").assertIsDisplayed()
+        ui.onNodeWithText("Go to start").performClick()
+        fun preview() {
+            ui.waitUntil(10_000) {ui.onAllNodesWithContentDescription("Show preview").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithContentDescription("Show preview").performClick()
+        }
+        preview()
+        ui.waitUntil(10_000) {ui.onAllNodesWithText("Column 1").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("First row is a header").assertIsOff().performClick()
+        ui.onNodeWithContentDescription("View source").performClick()
+        ui.onNodeWithContentDescription("Turn off line wrapping").assertIsDisplayed()
+        ui.runOnIdle {session.value++}
+        ui.onNodeWithContentDescription("Wrap long lines").assertIsDisplayed()
+        preview()
+        ui.onNodeWithText("First row is a header").assertIsOff()
+    }
+
     @Test fun jsonUsesOriginalNumbersPathsAndExpandableChildren() {
         val source="""{"samples":[{"test.name":12345678901234567890,"verified":true}]}"""
         val json=requireNotNull(parseJson(source))
@@ -396,11 +428,23 @@ class FileViewerTest {
                 zip.putNextEntry(java.util.zip.ZipEntry("docs/notes.txt"))
                 zip.write("Inside a temporary ZIP".toByteArray())
                 zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("a.html"))
+                zip.write("<title>Archive</title>".toByteArray())
+                zip.closeEntry()
             }
             val size=file.length()
             PreviewArchive.open(file).use {archive->
                 assertTrue(file.delete())
-                ui.setContent {MaterialTheme {FileViewer(target,archive,1f,size,size,{})}}
+                val options=FileHandling(sortArchive=true,sourceFormats=setOf(SourceFormat.HTML))
+                ui.setContent {MaterialTheme {
+                    CompositionLocalProvider(LocalFileHandling provides options) {FileViewer(target,archive,1f,size,size) {}}
+                }}
+                ui.waitUntil(10_000) {ui.onAllNodesWithText("notes.txt").fetchSemanticsNodes().isNotEmpty()}
+                val html=ui.onNodeWithText("a.html")
+                assertTrue(html.getUnclippedBoundsInRoot().top<ui.onNodeWithText("notes.txt").getUnclippedBoundsInRoot().top)
+                html.performClick()
+                ui.waitUntil(10_000) {ui.onAllNodesWithText("<title>Archive</title>").fetchSemanticsNodes().isNotEmpty()}
+                ui.onAllNodesWithContentDescription("Close preview").onLast().performClick()
                 ui.onNodeWithText("notes.txt").performClick()
                 ui.waitUntil(15_000) {ui.onAllNodesWithText("Inside a temporary ZIP").fetchSemanticsNodes().isNotEmpty()}
                 ui.onAllNodesWithContentDescription("Close preview").onLast().performClick()

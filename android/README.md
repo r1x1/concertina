@@ -49,8 +49,14 @@ removes the directory entry before display, and closes any remaining file handle
 If you cancel partway through, the app removes the partial file. Tap **File details** to copy the path.
 If the transfer fails, check the path and server shown in the dialog and retry.
 
+Use **Settings → File handling** to choose how files open. Changes in a viewer last for that preview.
+**Open as source** lets you start HTML, Markdown, SVG, JSON, CSV or TSV in the text viewer. Links
+to specific lines always open as source. You can also set text sizes, wrapping, line numbers,
+image backgrounds and animation, playback, PDF thumbnails, table headers and ZIP sorting.
+These preferences apply to files inside archives too. **Reset file settings** restores the defaults.
+
 - **Images** open at fit. Pinch, double-tap, or hold the second tap and drag to zoom. Fling to pan, tap to stop, and swipe vertically at fit to dismiss. Use the controls to rotate, switch backgrounds, or pause animations. In Codex, tapping a foreground image uses the pixels already in the terminal.
-- **Video and audio** start paused. Drag the timeline or change playback speed. On video, drag horizontally to scrub, double-tap a side to skip ten seconds, or rotate and fill the screen. Embedded captions and alternate audio tracks appear when available. Codec support depends on the device.
+- **Video and audio** start paused by default. Drag the timeline or change playback speed. On video, drag horizontally to scrub, double-tap a side to skip ten seconds, or rotate and fill the screen. Embedded captions and alternate audio tracks appear when available. Codec support depends on the device.
 - **Code, logs and text** support search, wrapping, text size, line numbers and jumps. Tap the gutter to select a line, then tap another to extend the range. Copy the text or its link. Paths ending in `:42` or `#L42-L48` open at that location. Long UTF-8 and BOM-marked UTF-16 files load in blocks. An individual line larger than 4 MiB can cause a partial preview.
 - **HTML, Markdown and SVG** render offline in Android WebView. Switch to source and back without losing your place. HTML requires embedded assets. Embedded JavaScript runs by default in HTML only. Open trusted files or turn off **Settings → File handling → Run JavaScript**. Use **File details → Reload page** to restart an HTML preview. Truncated documents and Markdown over 750,000 characters open as source.
 - **PDFs** support pinch zoom and swipe navigation. Tap the grid for thumbnails or the page counter to jump. Android 15 and newer can find text in PDFs with a text layer.

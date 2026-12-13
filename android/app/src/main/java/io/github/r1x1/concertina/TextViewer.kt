@@ -43,7 +43,9 @@ internal sealed interface StructuredDocument
         else -> false
     }
     val structured=complete && syntax.mode in setOf(TextMode.JSON,TextMode.CSV,TextMode.TSV)
-    var source by remember(text) {mutableStateOf(file.target.line!=null)}
+    val options=LocalFileHandling.current
+    val initialSource=remember(text) {options.openSource(syntax.mode,file.target.line)}
+    var source by remember(text) {mutableStateOf(initialSource)}
     val document by produceState<Result<StructuredDocument?>?>(null,text,syntax) {
         if(structured) value=withContext(Dispatchers.Default) {
             Result.success(when(syntax.mode) {
@@ -57,7 +59,7 @@ internal sealed interface StructuredDocument
     val data=document?.getOrNull()
     val positions=rememberSaveableStateHolder()
     val canSwitch=web || data!=null
-    BackHandler(enabled=canSwitch && source && file.target.line==null) {source=false}
+    BackHandler(enabled=canSwitch && source!=initialSource) {source=initialSource}
     positions.SaveableStateProvider(source) {
         when {
             source || !web && !structured -> {
@@ -88,9 +90,10 @@ internal sealed interface StructuredDocument
     var selection by remember(text) {mutableStateOf(file.target.endLine?.takeIf {initial!=null && it<=index.lineCount}
         ?.let {LineSelection(focusLine,it)})}
     var jump by remember {mutableStateOf(false)}
-    var wrap by rememberSaveable {mutableStateOf(syntax.mode!=TextMode.LOG)}
-    var numbers by rememberSaveable {mutableStateOf(!prose)}
-    var fontSize by rememberSaveable {mutableIntStateOf(if(prose) 17 else 14)}
+    val options=LocalFileHandling.current
+    var wrap by rememberSaveable {mutableStateOf(options.wrap(syntax.mode))}
+    var numbers by rememberSaveable {mutableStateOf(!prose && options.lineNumbers)}
+    var fontSize by rememberSaveable {mutableIntStateOf(if(prose) options.readingSize else options.codeSize)}
     var searching by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var matches by remember(text) {mutableStateOf(TextMatches.Empty)}

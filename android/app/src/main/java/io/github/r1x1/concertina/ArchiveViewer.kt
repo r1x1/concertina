@@ -19,17 +19,25 @@ import kotlinx.coroutines.*
     var query by remember {mutableStateOf("")}
     var selected by remember {mutableStateOf<ArchiveMember?>(null)}
     val filter=query
-    val members=produceState(archive.members,archive,filter) {
-        value=if(filter.isBlank()) archive.members else withContext(Dispatchers.Default) {
-            archive.members.filter {it.path.contains(filter,ignoreCase=true)}
+    val sort=LocalFileHandling.current.sortArchive
+    val ordered=produceState(if(sort) null else archive.members,archive,sort) {
+        value=if(!sort) archive.members else withContext(Dispatchers.Default) {
+            archive.members.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) {it.path})
+        }
+    }.value
+    val members=produceState(ordered,ordered,filter) {
+        value=if(filter.isBlank() || ordered==null) ordered else withContext(Dispatchers.Default) {
+            ordered.filter {it.path.contains(filter,ignoreCase=true)}
         }
     }.value
     Column(Modifier.fillMaxSize()) {
-        if(find) ViewerFind(query,{query=it},"${members.size} files",{query="";find=false},placeholder="Find a file")
-        else ViewerHeader(file,"ZIP · ${members.size} files${if(archive.partial) " · Partial list" else ""}",
+        if(find) ViewerFind(query,{query=it},"${members?.size ?: 0} files",{query="";find=false},placeholder="Find a file")
+        else ViewerHeader(file,"ZIP · ${archive.members.size} files${if(archive.partial) " · Partial list" else ""}",
             compactDetail=if(archive.partial) "Partial list" else null,
             tool=ViewerAction.search("Find a file") {find=true})
-        if(members.isEmpty()) {
+        if(members==null) {
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
+        } else if(members.isEmpty()) {
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                 Text(if(query.isNotBlank()) "No matching files" else "No files to preview",style=SettingsType.body)
             }

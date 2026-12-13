@@ -98,7 +98,16 @@ import kotlinx.coroutines.withContext
         else -> "Video"
     }
     ViewerSystemBars(!show)
+    val options=LocalFileHandling.current
+    // Apply defaults only on the first foreground entry. Coming back to the app
+    // must never resume sound or overwrite the user's volume choice.
+    var firstResume by remember(playback) {mutableStateOf(true)}
     LifecycleResumeEffect(playback) {
+        if(firstResume) {
+            firstResume=false
+            if(options.muteVideos && !audio) playback.player.volume=0f
+            if(options.autoplay) playback.player.play()
+        }
         onPauseOrDispose {playback.pause()}
     }
     DisposableEffect(view,playback.playing) {

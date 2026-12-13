@@ -208,7 +208,7 @@ internal class PreviewPlayback private constructor(
                 }.createMediaSource(MediaItem.fromUri(Uri.EMPTY))
                 player.addListener(playback)
                 player.setMediaSource(source)
-                // Prepare a poster frame. Audio starts only after an explicit play action.
+                // Prepare a poster frame. The foreground viewer decides when to start playback.
                 player.prepare()
                 return playback
             } catch(failure: Exception) {

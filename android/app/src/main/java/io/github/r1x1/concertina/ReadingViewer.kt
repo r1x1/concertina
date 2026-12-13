@@ -55,7 +55,8 @@ private suspend fun OfficeReading.find(query: String)=buildList {
     var search by remember {mutableStateOf(false)}
     var query by remember {mutableStateOf("")}
     var index by remember {mutableIntStateOf(0)}
-    var size by remember {mutableIntStateOf(if(book.slides) 19 else 17)}
+    val options=LocalFileHandling.current
+    var size by remember {mutableIntStateOf(options.documentSize(book.slides))}
     val filter=query
     val results=key(filter) {
         produceState<List<ReadingResult>?>(null) {

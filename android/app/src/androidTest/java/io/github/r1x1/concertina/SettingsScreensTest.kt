@@ -142,6 +142,54 @@ class SettingsScreensTest {
         }
     }
 
+    @Test fun fileDefaultsRoundTripAndResetOnlyAfterConfirmation() {
+        val custom=FileHandling(javaScript=false,sourceFormats=setOf(SourceFormat.MARKDOWN,SourceFormat.JSON),
+            wrapText=false,wrapLogs=true,lineNumbers=false,codeSize=16,readingSize=20,
+            imageBackground=ImageBackground.LIGHT,animateImages=false,autoplay=true,muteVideos=true,
+            pdfThumbnails=true,tableHeader=TableHeader.DATA,sortArchive=true)
+        val saved=app.getSharedPreferences(preferences,0)
+        ui.runOnIdle {
+            model.changeFileHandling(custom)
+            Assert.assertEquals(custom,FileHandling.load(saved))
+        }
+        ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
+            PreferencesForTest(model,page=PreferencesPage.FILES)
+        }}
+        ui.onNodeWithText("Markdown, JSON").performClick()
+        ui.onNodeWithText("Markdown").assertIsOn().performClick()
+        ui.onNodeWithText("CSV and TSV").assertIsOff().performClick()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("JSON, CSV and TSV").assertIsDisplayed()
+        ui.onNodeWithText("Text sizes").performClick()
+        ui.onNodeWithContentDescription("Larger code text").performClick()
+        ui.onNodeWithContentDescription("Smaller reading text").performClick()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("Code 17 · Reading 19").assertIsDisplayed()
+        val list=ui.onNode(hasScrollToIndexAction())
+        fun row(label: String): SemanticsNodeInteraction {
+            list.performScrollToNode(hasText(label))
+            return ui.onNodeWithText(label)
+        }
+        row("Image background").performClick()
+        ui.onNodeWithText("Dark").performClick()
+        row("First row in tables").performClick()
+        ui.onNodeWithText("Column names").performClick()
+        row("Reset file settings").performClick()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.runOnIdle {
+            Assert.assertEquals(custom.copy(sourceFormats=setOf(SourceFormat.JSON,SourceFormat.DELIMITED),
+                codeSize=17,readingSize=19,imageBackground=ImageBackground.DARK,tableHeader=TableHeader.HEADER),
+                FileHandling.load(saved))
+        }
+        row("Reset file settings").performClick()
+        ui.onNodeWithText("Reset").performClick()
+        ui.onNodeWithText("Reset file settings").assertIsNotEnabled()
+        ui.runOnIdle {
+            Assert.assertEquals(FileHandling(),model.fileHandling)
+            Assert.assertEquals(FileHandling(),FileHandling.load(saved))
+        }
+    }
+
     @Test fun headerAndSystemBackReturnToTheSameSettingsPage() {
         var page by mutableStateOf(PreferencesPage.INDEX)
         var editingToolbar by mutableStateOf(false)
