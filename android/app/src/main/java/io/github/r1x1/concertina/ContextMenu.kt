@@ -1,6 +1,7 @@
 package io.github.r1x1.concertina
 
 import android.view.MotionEvent
+import android.view.WindowManager.LayoutParams
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +33,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -47,19 +50,26 @@ private val defaultActionMenuWidth = 256.dp
     focusable: Boolean = false,
     triggerBounds: Rect? = null,
     fitAvailableHeight: Boolean = false,
+    visible: Boolean = true,
+    opacity: State<Float> = checkNotNull(rememberPopupOpacity(true)),
     content: @Composable () -> Unit,
 ) {
-    BackHandler(enabled = !focusable, onBack = onDismissRequest)
+    BackHandler(enabled = visible && !focusable, onBack = onDismissRequest)
     Popup(
         popupPositionProvider = positioner,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = focusable),
+        properties = if (visible) PopupProperties(focusable = focusable) else PopupProperties(
+            flags = LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE,
+            dismissOnClickOutside = false, dismissOnBackPress = false, excludeFromSystemGesture = false,
+        ),
     ) {
         if (triggerBounds != null) KeepPopupOpenOnTriggerPress(triggerBounds)
         val maxHeight = if (fitAvailableHeight) {
             with(LocalDensity.current) { positioner.availableHeight?.toDp() } ?: Dp.Infinity
         } else Dp.Infinity
-        SpeechBubble(positioner, modifier.heightIn(max = maxHeight), content)
+        Box(if (visible) Modifier else Modifier.clearAndSetSemantics {}) {
+            SpeechBubble(positioner, modifier.heightIn(max = maxHeight), opacity, leaving = !visible, content)
+        }
     }
 }
 

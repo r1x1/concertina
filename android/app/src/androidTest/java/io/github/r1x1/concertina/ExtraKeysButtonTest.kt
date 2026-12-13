@@ -85,6 +85,23 @@ class ExtraKeysButtonTest {
         ui.waitUntil(3_000) { ui.onAllNodesWithContentDescription("F12").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun choosingAKeySendsImmediatelyAndCanReopenDuringDismissal() {
+        fixture(menu = listOf(FnMenuSection("input", "Input", listOf(ToolbarKey.ENTER.id))))
+        val send = ui.onNodeWithContentDescription("Send prompt")
+        fn.performClick()
+        send.assertIsDisplayed()
+        ui.mainClock.autoAdvance = false
+        send.performClick()
+        ui.mainClock.advanceTimeBy(DismissMillis / 2L)
+        ui.runOnIdle { assertEquals(listOf("send"), sent) }
+        send.assertDoesNotExist()
+        fn.performClick()
+        ui.mainClock.autoAdvance = true
+        send.assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(listOf("send", "send"), sent) }
+        send.assertDoesNotExist()
+    }
+
     @Test fun flyoutSitsOneBubbleGapAboveFn() {
         fixture()
         fn.performClick()

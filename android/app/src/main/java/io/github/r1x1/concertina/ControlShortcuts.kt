@@ -48,9 +48,11 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
     val rows=((shortcuts.size.coerceAtMost(CONTROL_SHORTCUT_PAGE_SIZE)+CONTROL_SHORTCUT_COLUMNS-1)/CONTROL_SHORTCUT_COLUMNS).coerceAtLeast(1)
     val gridHeight=(rows*44+(rows-1)*4).dp
     val pageControlsHeight=if(pages>1) 32.dp else 0.dp
-    var visible by remember {mutableStateOf(false)}
+    var visible by remember(inputKey) {mutableStateOf(false)}
     var pressed by remember {mutableStateOf(false)}
     var highlighted by remember {mutableIntStateOf(-1)}
+    var chosen by remember(inputKey) { mutableIntStateOf(-1) }
+    if (visible) SideEffect { chosen = -1 }
     var anchor by remember {mutableStateOf(Rect.Zero)}
     var screenAnchor by remember {mutableStateOf(Rect.Zero)}
     var popup by remember {mutableStateOf(IntRect.Zero)}
@@ -72,7 +74,13 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
     LaunchedEffect(used) { if (used) dismiss() }
     fun closeFromTrigger() {dismiss();if(latched) toggle()}
     LaunchedEffect(enabled,gesture,shortcuts,inputKey) {dismiss();pressed=false;pager.scrollToPage(0)}
-    fun choose(index: Int) {if(enabled) shortcuts.getOrNull(index)?.let {send(it.keys)};dismiss()}
+    fun choose(index: Int) {
+        if (enabled && visible) shortcuts.getOrNull(index)?.let {
+            chosen = index
+            send(it.keys)
+        }
+        dismiss()
+    }
     fun shortcutIndex(page: Int, row: Int, column: Int): Int {
         val rowFromCtrl = if (provider.above) rows - 1 - row else row
         return page * CONTROL_SHORTCUT_PAGE_SIZE + rowFromCtrl * CONTROL_SHORTCUT_COLUMNS + column
@@ -155,7 +163,9 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
         },contentAlignment=Alignment.Center) {
         DockKeyLabel("Ctrl",keyPalette.content,emphasized=selected)
         DockKeyHintDot(selected,keyPalette.content)
-        if(visible) ContextMenuPopup(
+        val opacity = rememberPopupOpacity(visible, inputKey)
+        if (opacity != null) ContextMenuPopup(
+            visible = visible, opacity = opacity,
             onDismissRequest = ::dismiss,
             modifier = Modifier.width(244.dp).semantics { contentDescription = "Control shortcuts" },
             positioner = provider,
@@ -171,7 +181,8 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                             Row(Modifier.fillMaxWidth().height(44.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                                 repeat(CONTROL_SHORTCUT_COLUMNS) {col->
                                     val index=shortcutIndex(page,row,col)
-                                    val item=shortcuts.getOrNull(index);val current=highlighted==index
+                                    val item=shortcuts.getOrNull(index)
+                                    val current = (if (visible) highlighted else chosen) == index
                                     if(item==null) Spacer(Modifier.weight(1f).fillMaxHeight())
                                     else {
                                         val tileShape=RoundedCornerShape(10.dp)
@@ -179,7 +190,7 @@ private const val CONTROL_SHORTCUT_PAGE_SIZE=12
                                             .background(if(current) colors.primary else colors.surfaceVariant.copy(alpha=.82f))
                                             .border(1.dp,if(current) colors.primary else colors.outline.copy(alpha=.45f),tileShape)
                                             .semantics {contentDescription=item.description;this.selected=current}
-                                            .clickable(enabled=enabled,role=Role.Button) {choose(index)},contentAlignment=Alignment.Center) {
+                                            .clickable(enabled=enabled && visible,role=Role.Button) {choose(index)},contentAlignment=Alignment.Center) {
                                             Text(item.label,Modifier.padding(horizontal=4.dp),fontFamily=MonoUi,fontSize=if(item.label.length>5) 11.sp else 12.5.sp,fontWeight=FontWeight.SemiBold,
                                                 maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                 color=if(current) colors.onPrimary else colors.onSurface)

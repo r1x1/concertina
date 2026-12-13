@@ -1,5 +1,6 @@
 package io.github.r1x1.concertina
 
+import android.view.WindowManager.LayoutParams
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -132,15 +133,30 @@ private val arrowIcons=mapOf("left" to ChromeIcon.LEFT,"down" to ChromeIcon.DOWN
         },contentAlignment=Alignment.Center) {
         ChromeSymbol(ChromeIcon.ARROWS,Modifier.size(19.dp),keyPalette.content)
         DockKeyHintDot(isSelected,keyPalette.content)
-        if(active && enabled && useJoystick && !popupOpen) Popup(popupPositionProvider=provider,properties=PopupProperties(focusable=false,dismissOnClickOutside=false,dismissOnBackPress=false,clippingEnabled=false)) {
-            ArrowJoystickFace(direction,displacement,if(keyboardVisible) 128.dp else 112.dp,if(keyboardVisible) 14.dp else 12.dp)
+        val steering = active && enabled && useJoystick && !popupOpen
+        val face = rememberPopupOpacity(steering, inputKey)
+        if (face != null && !popupOpen) Popup(popupPositionProvider = provider, properties = PopupProperties(
+            flags = LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            dismissOnClickOutside = false, dismissOnBackPress = false, excludeFromSystemGesture = false,
+        )) {
+            val semantics = if (steering) Modifier else Modifier.clearAndSetSemantics {}
+            Box(semantics.graphicsLayerWithOutsets(8.dp) {
+                alpha = face.value
+                scaleX = .9f + .1f * alpha
+                scaleY = scaleX
+            }) {
+                ArrowJoystickFace(direction,displacement,if(keyboardVisible) 128.dp else 112.dp,if(keyboardVisible) 14.dp else 12.dp)
+            }
         }
-        if(popupOpen && available) ContextMenuPopup(
+        val showPad = popupOpen && available
+        val pad = rememberPopupOpacity(showPad, inputKey)
+        if (pad != null && !steering) ContextMenuPopup(
+            visible = showPad, opacity = pad,
             onDismissRequest = { popupOpen = false },
             modifier = Modifier.width(212.dp).semantics { contentDescription = "Arrow key popup" },
             triggerBounds = screenAnchor,
         ) {
-            ArrowPopupContent(enabled, latest, readable, inputKey, onPrompt)
+            ArrowPopupContent(enabled && showPad, latest, readable, inputKey, onPrompt)
         }
     }
 }

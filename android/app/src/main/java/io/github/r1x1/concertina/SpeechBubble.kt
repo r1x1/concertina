@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
@@ -75,17 +76,38 @@ internal class SpeechBubblePositioner(private val edge: Int,private val tail: In
     return remember(edge,tail) {SpeechBubblePositioner(edge,tail) {latestBounds(it)}}
 }
 
+/** Keep a popup mounted only for its fade. Changing the input target drops it immediately. */
+@Composable internal fun rememberPopupOpacity(visible: Boolean, target: String = ""): State<Float>? {
+    val opacity = remember(target) { Animatable(0f) }
+    val showing by remember(opacity) { derivedStateOf { opacity.value > 0f } }
+    if (!visible && !showing) return null
+    LaunchedEffect(opacity, visible) {
+        opacity.animateTo(if (visible) 1f else 0f, tween(if (visible) FeedbackMillis else DismissMillis))
+    }
+    return opacity.asState()
+}
+
 @Composable internal fun SpeechBubble(
     positioner: SpeechBubblePositioner,
     modifier: Modifier = Modifier,
+    opacity: State<Float> = checkNotNull(rememberPopupOpacity(true)),
+    leaving: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val shape = remember(positioner.tip, positioner.above) { SpeechBubbleShape(positioner.tip, positioner.above) }
-    val opacity = remember(positioner) { Animatable(0f) }
-    LaunchedEffect(opacity) { opacity.animateTo(1f, tween(FeedbackMillis)) }
     Box(
         modifier
-            .graphicsLayerWithOutsets(8.dp) { alpha = opacity.value }
+            .graphicsLayerWithOutsets(8.dp) {
+                alpha = opacity.value
+                // Keep slide-to-select geometry exact while the keys are interactive.
+                if (leaving) {
+                    val inset = 8.dp.toPx()
+                    val tip = (positioner.tip + inset) / size.width.coerceAtLeast(1f)
+                    transformOrigin = TransformOrigin(tip, if (positioner.above) 1f else 0f)
+                    scaleX = .96f + .04f * alpha
+                    scaleY = scaleX
+                }
+            }
             .dropShadow(shape, bubbleShadow)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),

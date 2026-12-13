@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -53,6 +55,7 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
 ) {
     var menu by remember(target) { mutableStateOf(ExtraKeysMenu.CLOSED) }
     var highlighted by remember(target) { mutableStateOf<String?>(null) }
+    var chosen by remember(target) { mutableStateOf<String?>(null) }
     val expanded = menu != ExtraKeysMenu.CLOSED
     var trigger by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var screenAnchor by remember { mutableStateOf(Rect.Zero) }
@@ -61,12 +64,16 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
     val activate by rememberUpdatedState(onActivate)
     val buttons by rememberUpdatedState(catalog)
     fun choose(item: ToolbarButton, held: Boolean) {
+        if (menu == ExtraKeysMenu.CLOSED) return
         if (item == ToolbarKey.ARROWS) {
             menu = ExtraKeysMenu.ARROWS
             return
         }
         if (held || item is ToolbarButton.Macro || item == ToolbarKey.ENTER ||
-            item is ToolbarKey && item.isFunction) menu = ExtraKeysMenu.CLOSED
+            item is ToolbarKey && item.isFunction) {
+            chosen = item.id
+            menu = ExtraKeysMenu.CLOSED
+        }
         activate(item)
     }
     val colors = MaterialTheme.colorScheme
@@ -123,7 +130,9 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
         ) {
             DockKeyLabel("Fn", keyPalette.content, emphasized = expanded)
         }
-        if (expanded) {
+        val opacity = rememberPopupOpacity(expanded, target)
+        if (opacity != null) {
+            if (expanded) SideEffect { chosen = null }
             val groups = remember(sections, catalog) {
                 sections.mapNotNull { section ->
                     val items = section.buttons.mapNotNull(catalog::get)
@@ -131,9 +140,12 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
                 }
             }
             val grid = rememberLazyGridState()
-            val arrows = menu == ExtraKeysMenu.ARROWS
+            var lastPage by remember { mutableStateOf(menu) }
+            if (expanded) SideEffect { lastPage = menu }
+            val arrows = (if (expanded) menu else lastPage) == ExtraKeysMenu.ARROWS
             ContextMenuPopup(
                 onDismissRequest = { menu = ExtraKeysMenu.CLOSED },
+                visible = expanded, opacity = opacity,
                 modifier = Modifier.width(292.dp).semantics { contentDescription = "Fn menu" },
                 triggerBounds = screenAnchor,
                 fitAvailableHeight = true,
@@ -155,7 +167,7 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
                     }
                     when {
                         arrows -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                            ArrowPopupContent(controlled, { code ->
+                            ArrowPopupContent(controlled && expanded, { code ->
                                 activate(ToolbarKey.entries.first { it.terminal == code })
                             }, controlled, target, onPrompt)
                         }
@@ -169,6 +181,7 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
                             }
                             DisposableEffect(item.id) { onDispose { cells.remove(item.id) } }
                             FnButton(item, enterAction, enabled, highlighted == item.id || isActive(item),
+                                pressed = highlighted == item.id || (!expanded && chosen == item.id), interactive = expanded,
                                 target, Modifier.onGloballyPositioned {
                                     if (enabled) cells[item.id] = it else cells.remove(item.id)
                                 }) { choose(item, held = false) }
@@ -234,6 +247,8 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
     enterAction: ToolbarEnterAction,
     enabled: Boolean,
     active: Boolean,
+    pressed: Boolean,
+    interactive: Boolean,
     target: String,
     modifier: Modifier,
     onClick: () -> Unit,
@@ -241,15 +256,20 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
     val label = if (item == ToolbarKey.ENTER) enterAction.label else item.label
     val icon = if (item == ToolbarKey.ENTER) enterAction.icon else item.icon.takeIf { item.showsIcon }
     val named = item !is ToolbarKey || item.isFunction || item == ToolbarKey.ENTER
-    val palette = rememberDockKeyPalette(active, enabled, accented = item is ToolbarButton.Macro)
+    val interaction = remember { MutableInteractionSource() }
+    val down by interaction.collectIsPressedAsState()
+    val colors = MaterialTheme.colorScheme
+    val palette = if (pressed || down) DockKeyPalette(colors.primary, colors.primary, colors.onPrimary)
+        else rememberDockKeyPalette(active, enabled, accented = item is ToolbarButton.Macro)
     Row(modifier.heightIn(min = 48.dp).clip(DockKeyShape).background(palette.container)
         .border(1.dp, palette.border, DockKeyShape)
         .semantics(mergeDescendants = true) {
             contentDescription = label
             selected = active
         }
-        .then(if (item in RepeatToolbarKeys) Modifier.repeatKey(enabled, target, onKey = onClick)
-            else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick))
+        .then(if (item in RepeatToolbarKeys) Modifier.repeatKey(enabled && interactive, target, onKey = onClick)
+            else Modifier.clickable(enabled = enabled && interactive, role = Role.Button,
+                interactionSource = interaction, indication = null, onClick = onClick))
         .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
