@@ -18,6 +18,7 @@ use std::{
 use tokio::sync::mpsc;
 use crate::metadata_reader::ReaderCache;
 use crate::input_queue::{Commands,Target,is_input};
+use crate::shell_directory::{Directory, WslDirectories, is_wsl, shell_prompt};
 
 pub struct Shared {
     pub revision: u64,
@@ -403,6 +404,20 @@ fn collect_splits(node: &Value,ids: &BTreeSet<&str>,depth: usize,out: &mut Vec<V
 type ConnectTask = Pin<Box<dyn Future<Output = Result<Control>>>>;
 type ProgramTask = Pin<Box<dyn Future<Output = Result<Value>>>>;
 type SummaryTask = Pin<Box<dyn Future<Output = Result<Value>>>>;
+// Polls return directory evidence separately. Only display strings go into published JSON.
+#[derive(Clone)]
+struct PaneMetadata<K> {
+    value: Value,
+    directories: Vec<(K, Directory)>,
+}
+struct StreamedTitle {
+    owner: Value,
+    text: String,
+    // The shell can start a program before the corresponding pwd reply arrives.
+    pending_prompt: Option<String>,
+}
+type CatalogTask = Pin<Box<dyn Future<Output = Result<PaneMetadata<usize>>>>>;
+type ProgramStream = Pin<Box<dyn Stream<Item = Result<PaneMetadata<String>>>>>;
 // One inactive floating terminal stays live while its tiled pane is viewed.
 // It never owns input, publishes pixels, or delivers clipboard side effects.
 struct RetainedFloating {
@@ -521,7 +536,7 @@ struct Actor {
     preview_task: Option<PreviewTask>,
     catalog_previews: Option<CatalogPreviews>,
     summary_task: Option<SummaryTask>,
-    pane_catalog_task: Option<SummaryTask>,
+    pane_catalog_task: Option<CatalogTask>,
     pane_catalog: Value,
     pane_catalog_open: bool,
     pane_catalog_stale: bool,
@@ -545,15 +560,16 @@ struct Actor {
     attention_count: usize,
     activity_error: String,
     activity_partial: bool,
-    program_task: Option<Pin<Box<dyn Stream<Item = Result<Value>>>>>,
+    program_task: Option<ProgramStream>,
     program_pending: BTreeSet<String>,
     program_debounce: tokio::time::Instant,
     programs: Value,
     directories: Value,
+    wsl_directories: WslDirectories,
     titles: Value,
     working: Value,
     title_owners: Value,
-    title_events: BTreeMap<String, Value>,
+    title_events: BTreeMap<String, StreamedTitle>,
     process_events: BTreeMap<String, Value>,
     program_refresh: tokio::time::Instant,
     preview_updates: BTreeMap<String, Arc<Frame>>,
@@ -624,6 +640,7 @@ impl Actor {
             program_task: None, program_pending: BTreeSet::new(), program_debounce: tokio::time::Instant::now(),
             programs: json!({}),
             directories: json!({}),
+            wsl_directories: BTreeMap::new(),
             titles: json!({}),
             working: json!([]),
             title_owners: json!({}),
@@ -928,7 +945,7 @@ impl Actor {
                 result=async {match &mut self.pane_catalog_task {Some(task)=>task.await,None=>pending().await}}=>{
                     self.pane_catalog_task=None;
                     match result {
-                        Ok(catalog)=>self.pane_catalog=catalog,
+                        Ok(catalog)=>self.apply_pane_catalog(catalog),
                         Err(_)=> {
                             if self.pane_catalog.is_null() {self.pane_catalog=json!({});}
                             self.pane_catalog["error"]=json!(true);
@@ -1080,8 +1097,8 @@ impl Actor {
         self.program_reader=ReaderCache::default();self.program_task = None;self.program_pending.clear();
         self.preview_updates.clear();
         self.session_details = json!({});self.activity=json!([]);self.activity_dirty=true;self.activity_panes=json!([]);self.activity_titles.clear();self.attention_count=0;self.activity_pending.clear();self.activity_inflight.clear();self.activity_initialized=false;self.activity_full=false;self.activity_error.clear();self.activity_partial=false;
-        self.programs = json!({});
-        self.directories = json!({});self.titles=json!({});self.working=json!([]);self.title_owners=json!({});self.title_events.clear();self.process_events.clear();
+        self.clear_program_metadata();
+        self.wsl_directories.clear();
         self.retry = None;
         self.uncertain_input = None;
         self.control_token = None;
@@ -1141,8 +1158,18 @@ impl Actor {
         }
         self.publish();
     }
+    fn clear_program_metadata(&mut self) {
+        self.programs = json!({});
+        self.directories = json!({});
+        self.titles = json!({});
+        self.working = json!([]);
+        self.title_owners = json!({});
+        self.title_events.clear();
+        self.process_events.clear();
+    }
     fn clear_ended_session(&mut self, session: String) {
         self.cancel_stream_recovery();
+        self.wsl_directories.remove(&session);
         if self.selected_session == session { self.recent_close = None; }
         self.owned_blocks.clear();
         self.input_acks.retain(|ack| ack.target.session != session);
@@ -1169,13 +1196,7 @@ impl Actor {
         if let Ok(mut shared) = self.shared.lock() {
             shared.pending_previews.clear();
         }
-        self.programs = json!({});
-        self.directories = json!({});
-        self.titles = json!({});
-        self.working = json!([]);
-        self.title_owners = json!({});
-        self.title_events.clear();
-        self.process_events.clear();
+        self.clear_program_metadata();
         if let Some(sessions) = self.sessions.as_array_mut() {
             sessions.retain(|item| item["session_id"] != self.stale_session);
         }
@@ -1192,7 +1213,9 @@ impl Actor {
         fn ids(value: &Value) -> BTreeSet<&str> {
             value.as_array().into_iter().flatten().filter_map(|s|s["session_id"].as_str()).collect()
         }
-        if ids(&self.sessions)!=ids(&next) {
+        let live = ids(&next);
+        if ids(&self.sessions) != live {
+            self.wsl_directories.retain(|id, _| live.contains(id.as_str()));
             self.invalidate_pane_catalog();
         }
         self.sessions=next;
@@ -1407,6 +1430,9 @@ impl Actor {
         };
         let previous=ids(&self.windows);
         let live=ids(&next);
+        if let Some(panes) = self.wsl_directories.get_mut(&self.selected_session) {
+            panes.retain(|id, _| live.contains(id));
+        }
         if previous!=live {
             self.program_pending.retain(|id|live.contains(id));
             self.program_pending.extend(live.difference(&previous).cloned());
@@ -1497,11 +1523,26 @@ impl Actor {
         self.publish();
         Ok(())
     }
-    fn apply_program_details(&mut self, details: Value) {
+    fn apply_pane_catalog(&mut self, catalog: PaneMetadata<usize>) {
+        let mut value = catalog.value;
+        for (index, directory) in catalog.directories {
+            let pane = &mut value["items"][index];
+            let session = pane["session"].as_str().unwrap_or_default();
+            let id = pane["block"].as_str().unwrap_or_default();
+            let title = pane["title"].as_str().unwrap_or_default();
+            // Passive reads can finish after a live title or process change.
+            // Never replace the live pane's evidence with a catalog snapshot.
+            let remember = !self.pane_catalog_stale && session != self.selected_session;
+            pane["directory"] = json!(directory.display(&mut self.wsl_directories, session, id, title, remember));
+        }
+        self.pane_catalog = value;
+    }
+    fn apply_program_details(&mut self, batch: PaneMetadata<String>) {
+        let details = batch.value;
         if !self.progress_reports.is_empty() {self.activity_dirty=true;}
         let live:BTreeSet<_>=self.windows.as_array().into_iter().flatten().flat_map(|w|
             w["blocks"].as_array().into_iter().flatten().filter_map(|b|b["id"].as_str())).collect();
-        for (dest, key) in [(&mut self.programs,"programs"), (&mut self.directories,"directories"),
+        for (dest, key) in [(&mut self.programs,"programs"),
             (&mut self.titles,"titles"), (&mut self.title_owners,"owners")] {
             if let Some(values)=details[key].as_object() {
                 for (id,value) in values { if live.contains(id.as_str()) {dest[id] = value.clone();} }
@@ -1515,12 +1556,54 @@ impl Actor {
             if !same_process(&self.title_owners[id],owner) {self.titles[id]=json!("");}
             self.title_owners[id]=owner.clone();
         }
+        for (id, directory) in batch.directories {
+            if !live.contains(id.as_str()) {
+                continue;
+            }
+            if let Directory::Wsl(wsl) = &directory && !wsl.owned_by(&self.title_owners[&id]) {
+                continue;
+            }
+            let prompt = self.title_events.get_mut(&id).and_then(|event| {
+                event.pending_prompt.take().filter(|_| same_process(&event.owner, &self.title_owners[&id]))
+            });
+            let title = prompt.as_deref().or_else(|| self.titles[&id].as_str()).unwrap_or_default();
+            self.directories[&id] = json!(directory.display(
+                &mut self.wsl_directories, &self.selected_session, &id, title, true,
+            ));
+        }
         // A slow polling response must never replace a newer streamed title frame.
         for (id,event) in &self.title_events {
-            if same_process(&self.title_owners[id],&event["owner"]) {
-                apply_streamed_title(&mut self.titles, &mut self.directories, id, event);
+            if same_process(&self.title_owners[id],&event.owner) {
+                self.titles[id] = json!(event.text);
             }
         }
+    }
+    fn streamed_title(&mut self, id: &str, payload: &Value) {
+        let owner = &payload["owner"];
+        let text: String = payload["title"].as_str().unwrap_or_default().chars()
+            .filter(|c| !c.is_control()).take(256).collect();
+        let current = same_process(&self.title_owners[id], owner);
+        let mut pending_prompt = None;
+        if is_wsl(owner) {
+            if shell_prompt(&text).is_some() {
+                let mut confirmed = false;
+                if current && let Some(dir) = self.wsl_directories.get_mut(&self.selected_session)
+                    .and_then(|panes| panes.get_mut(id)).filter(|dir| dir.owned_by(owner))
+                {
+                    confirmed = dir.observe_title(&text);
+                    self.directories[id] = json!(dir.display());
+                }
+                pending_prompt = (!confirmed).then(|| text.clone());
+            } else if let Some(previous) = self.title_events.get_mut(id)
+                && same_process(&previous.owner, owner)
+            {
+                pending_prompt = previous.pending_prompt.take();
+            }
+        }
+        if current {
+            self.titles[id] = json!(text);
+        }
+        self.title_events.insert(id.into(), StreamedTitle { owner: owner.clone(), text, pending_prompt });
     }
     fn program_event(&mut self, id: &str, name: &str, payload: &Value) {
         if !self.windows.as_array().into_iter().flatten().any(|w|
@@ -1528,14 +1611,19 @@ impl Actor {
         match name {
             "progress_report" => {if crate::progress::update(&mut self.progress_reports,&self.selected_session,id,payload) {self.activity_dirty=true;}},
             // Changing directory inside WSL leaves the Windows launcher unchanged.
-            "pwd_changed" if crate::shell_directory::is_wsl(&payload["owner"]) => {
+            "pwd_changed" if is_wsl(&payload["owner"]) => {
                 self.program_pending.insert(id.to_owned());
             }
             "process_changed" => {
                 let owner=json!({"pid":payload["foreground"]["pid"],"name":payload["foreground"]["name"]});
+                if let Some(panes) = self.wsl_directories.get_mut(&self.selected_session)
+                    && panes.get(id).is_some_and(|dir| !dir.owned_by(&owner)) {
+                    panes.remove(id);
+                    self.directories[id] = json!("");
+                }
                 if !same_process(&self.title_owners[id],&owner) && self.progress_reports.remove(&crate::activity::pane_key(&self.selected_session,id)).is_some() {self.activity_dirty=true;}
                 self.title_owners[id]=owner.clone();self.process_events.insert(id.into(),owner);
-                if self.title_events.get(id).is_some_and(|event|!same_process(&self.title_owners[id],&event["owner"])) {
+                if self.title_events.get(id).is_some_and(|event|!same_process(&self.title_owners[id],&event.owner)) {
                     self.title_events.remove(id);self.titles[id]=json!("");
                 }
                 self.program_pending.insert(id.to_owned());
@@ -1543,13 +1631,15 @@ impl Actor {
             "title_changed" => {
                 if self.progress_reports.contains_key(&crate::activity::pane_key(&self.selected_session,id)) {self.activity_dirty=true;}
                 if self.title_owners[id]["pid"].is_number() && !same_process(&self.title_owners[id],&payload["owner"]) {return;}
-                self.title_events.insert(id.into(),payload.clone());
-                if same_process(&self.title_owners[id],&payload["owner"]) {
-                    apply_streamed_title(&mut self.titles, &mut self.directories, id, payload);
-                }
+                self.streamed_title(id, payload);
                 if crate::activity::apply_title(&mut self.activity,&self.selected_session,id,payload) {self.activity_dirty=true;}
             }
-            "child_exited" => {if self.progress_reports.remove(&crate::activity::pane_key(&self.selected_session,id)).is_some() {self.activity_dirty=true;}self.program_pending.insert(id.to_owned());},
+            "child_exited" => {
+                if let Some(panes) = self.wsl_directories.get_mut(&self.selected_session) { panes.remove(id); }
+                self.title_events.remove(id);
+                if self.progress_reports.remove(&crate::activity::pane_key(&self.selected_session,id)).is_some() {self.activity_dirty=true;}
+                self.program_pending.insert(id.to_owned());
+            },
             "program_status_changed" | "program_status_removed" => { self.program_pending.insert(id.to_owned()); },
             _=>()
         }
@@ -1570,12 +1660,13 @@ impl Actor {
         }
         if event["type"] == "session_event" {
             let inner = &event["payload"]["event"];
+            let sid = event["payload"]["session_id"].as_str().unwrap_or_default();
             if inner["type"]=="session_label_changed" {
                 self.sessions=self.control.as_mut().context("not connected")?.call("session.list",json!({})).await?["sessions"].clone();
                 self.activity_full=true;
             }
             if inner["type"]=="block_event" {
-                let block=&inner["payload"];let sid=event["payload"]["session_id"].as_str().unwrap_or("");
+                let block=&inner["payload"];
                 if block["creator_name"]=="com.superlogical.terminal" && let (Some(id),Some(name))=(block["block_id"].as_str(),block["name"].as_str()) {
                     if name=="program_resume_changed" {
                         let target = self.input_target();
@@ -1610,6 +1701,11 @@ impl Actor {
                     if sid==self.selected_session {
                         self.program_event(id,name,&block["payload"]);
                         if matches!(name,"title_changed"|"process_changed"|"program_status_changed"|"program_status_removed"|"child_exited") {self.publish();}
+                    } else if matches!(name, "child_exited" | "process_changed")
+                        && let Some(panes) = self.wsl_directories.get_mut(sid)
+                        && (name == "child_exited" || panes.get(id).is_some_and(|dir| !dir.owned_by(&block["payload"]["foreground"])))
+                    {
+                        panes.remove(id);
                     } else if name=="title_changed" && crate::activity::apply_title(&mut self.activity,sid,id,&block["payload"]) {
                         self.activity_dirty=true;self.publish();
                     }
@@ -1619,6 +1715,13 @@ impl Actor {
             if inner["type"]=="session_view_changed" || inner["type"]=="block_closed" {self.activity_full=true;}
             if matches!(inner["type"].as_str(),Some("session_view_changed"|"block_closed")) &&
                 event["payload"]["session_id"]!=self.selected_session {
+                if inner["type"] == "block_closed" && let Some(panes) = self.wsl_directories.get_mut(sid) {
+                    if let Some(id) = inner["payload"]["block_id"].as_str() {
+                        panes.remove(id);
+                    } else {
+                        panes.clear();
+                    }
+                }
                 self.invalidate_pane_catalog();
             }
             if matches!(
@@ -2073,6 +2176,7 @@ impl Actor {
                 self.recent_close = None;
                 self.program_reader=ReaderCache::default();
                 self.program_task=None;self.program_pending.clear();
+                self.clear_program_metadata();
                 self.program_refresh=tokio::time::Instant::now();
                 self.selected_session = id;
                 self.selected_block.clear();
@@ -2172,8 +2276,7 @@ impl Actor {
                     self.preview_task = None;
                     self.summary_task = None;
                     self.program_reader=ReaderCache::default();self.program_task = None;self.program_pending.clear();
-                    self.programs = json!({});
-                    self.directories = json!({});self.titles=json!({});self.working=json!([]);self.title_owners=json!({});self.title_events.clear();self.process_events.clear();
+                    self.clear_program_metadata();
                     self.program_refresh = tokio::time::Instant::now();
                     self.preview_updates.clear();
                     self.release_session_panes().await?;
@@ -2934,17 +3037,6 @@ fn clear_ownership_error(error: &mut String) {
     if matches!(error.as_str(),"Take control before typing"|"Take control before typing or resizing") {error.clear();}
 }
 fn same_process(a: &Value,b: &Value) -> bool {a["pid"].is_number() && a["name"].is_string() && a["pid"]==b["pid"] && a["name"]==b["name"]}
-fn apply_streamed_title(titles: &mut Value, directories: &mut Value, id: &str, event: &Value) {
-    let title: String = event["title"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(256).collect();
-    // A shell can restore its title after a command without changing directory.
-    if crate::shell_directory::is_wsl(&event["owner"])
-        && let Some(cwd) = directories[id].as_str()
-        && let Some(path) = crate::shell_directory::abbreviate_wsl_home(cwd, &title)
-    {
-        directories[id] = json!(path);
-    }
-    titles[id] = json!(title);
-}
 fn program_working(process: &Value, status: &Value) -> bool {
     let foreground=&process["foreground"];
     foreground["pid"].is_number() && foreground["name"].is_string() &&
@@ -2965,7 +3057,7 @@ pub(super) fn terminal_read(session: &str, block: &str, method: &str) -> (String
     (format!("com.superlogical.terminal.{method}"), json!({"session_id":session,"block_id":block,"args":{}}))
 }
 
-fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: ReaderCache) -> Pin<Box<dyn Stream<Item=Result<Value>>>> {
+fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: ReaderCache) -> ProgramStream {
     let initial = async move {
         let control=match reader.take(&session).await {
             Some(control)=>control,
@@ -2990,7 +3082,8 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: R
             .collect();
         let mut paths=control.read_batch(pwd_calls).await?.into_iter();
         let mut results=results.into_iter();
-        let mut details=json!({"programs":{},"titles":{},"owners":{},"directories":{},"working":[]});
+        let mut details=json!({"programs":{},"titles":{},"owners":{},"working":[]});
+        let mut directories = Vec::new();
         for id in batch {
             let process=results.next().unwrap();
             let status=results.next().unwrap().unwrap_or(Value::Null);
@@ -3000,12 +3093,12 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: R
                 details["owners"][&id]=json!({"pid":process["foreground"]["pid"],"name":process["foreground"]["name"]});
                 let title=program_title(&process,&status,&title);
                 let pwd=crate::shell_directory::needs_reported_directory(&process).then(||paths.next().unwrap().ok()).flatten();
-                details["directories"][&id]=json!(crate::shell_directory::display(&process,pwd.as_ref().and_then(|p|p["pwd"].as_str()),&title));
+                directories.push((id.clone(), crate::shell_directory::directory(&process, pwd.as_ref())));
                 details["titles"][&id]=json!(title);
                 if program_working(&process,&status) { details["working"].as_array_mut().unwrap().push(json!(id)); }
             }
         }
-        Ok(Some((details,(control,session,ids,reader))))
+        Ok(Some((PaneMetadata { value: details, directories },(control,session,ids,reader))))
     })).try_flatten())
 }
 fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask {
@@ -3115,7 +3208,7 @@ fn collect_catalog_session(session: &str, view: &Value, tabs: &mut Vec<Value>, i
     }
 }
 
-fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
+fn pane_catalog_task(endpoint: Endpoint) -> CatalogTask {
     Box::pin(async move {
         use tokio::time::{Instant, timeout, timeout_at};
 
@@ -3128,6 +3221,7 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
         }).await??;
 
         let mut items = Vec::new();
+        let mut directories = Vec::new();
         let mut tabs = Vec::new();
         let mut partial = false;
         let mut timed_out = false;
@@ -3144,7 +3238,8 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
         }
         if !timed_out {
             let metadata_deadline = Instant::now() + Duration::from_secs(6);
-            for batch in items.chunks_mut(4) {
+            const BATCH_SIZE: usize = 4;
+            for (page, batch) in items.chunks_mut(BATCH_SIZE).enumerate() {
                 let result=timeout_at(metadata_deadline,async {
                     let calls=batch.iter().flat_map(|item| ["process","title"].map(|m|terminal_read(
                         item["session"].as_str().unwrap_or_default(),item["block"].as_str().unwrap_or_default(),m))).collect();
@@ -3156,16 +3251,15 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
                         .collect();
                     let mut paths=control.read_batch(pwd_calls).await?.into_iter();
                     let mut results=results.into_iter();
-                    for item in batch {
+                    for (index, item) in batch.iter_mut().enumerate() {
                         let process=results.next().unwrap();
                         let title=results.next().unwrap().unwrap_or(Value::Null);
                         match process {
                             Ok(process)=>{
                                 let pwd=crate::shell_directory::needs_reported_directory(&process).then(||paths.next().unwrap().ok()).flatten();
                                 let title=program_title(&process,&Value::Null,&title);
-                                let directory=crate::shell_directory::display(&process,pwd.as_ref().and_then(|p|p["pwd"].as_str()),&title);
+                                directories.push((page * BATCH_SIZE + index, crate::shell_directory::directory(&process, pwd.as_ref())));
                                 item["programs"]=program_candidates(&process,&Value::Null,&Value::Null);
-                                item["directory"]=json!(directory);
                                 item["title"]=json!(title);
                             }
                             Err(error) if missing_terminal(&error)=>(),
@@ -3178,7 +3272,7 @@ fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
             }
         }
         let _ = timeout(Duration::from_secs(1), control.close()).await;
-        Ok(json!({"tabs":tabs,"items":items,"partial":partial}))
+        Ok(PaneMetadata { value: json!({"tabs":tabs,"items":items,"partial":partial}), directories })
     })
 }
 
@@ -3544,17 +3638,106 @@ mod tests {
         assert_eq!(program_title(&process,&json!({}),&json!({"owner":{"pid":12,"name":"fish"},"title":"Old shell"})),"");
         assert_eq!(program_title(&json!({}),&status,&terminal),"");
     }
+    fn wsl_directory(pid: u64) -> Directory {
+        let owner = json!({"pid":pid,"name":"wsl.exe"});
+        crate::shell_directory::directory(
+            &json!({"foreground":owner}), Some(&json!({"pwd":"file://pc/home/al/src","owner":owner})),
+        )
+    }
+    fn wsl_metadata(pid: u64, title: &str) -> PaneMetadata<String> {
+        PaneMetadata {
+            value: json!({"titles":{"a":title},"owners":{"a":{"pid":pid,"name":"wsl.exe"}}}),
+            directories: vec![("a".into(), wsl_directory(pid))],
+        }
+    }
     #[test]
     fn wsl_shell_title_can_arrive_after_the_directory() {
-        let session = Session::spawn().unwrap();
-        let mut actor = Actor::new(session.shared.clone(), session.updates.clone());
+        let mut actor = navigation_actor();
         actor.windows = json!([{"blocks":[{"id":"a"}]}]);
         let owner = json!({"pid":42,"name":"wsl.exe"});
-        let details = json!({"directories":{"a":"/home/al/src"},"titles":{"a":"editor"},"owners":{"a":owner}});
+        let details = wsl_metadata(42, "editor");
         actor.apply_program_details(details.clone());
+        assert_eq!(actor.directories["a"], "/home/al/src");
         actor.program_event("a","title_changed",&json!({"owner":owner,"title":"al@pc:~/src"}));
         assert_eq!(actor.directories["a"], "~/src");
+        actor.apply_program_details(details.clone());
+        assert_eq!(actor.directories["a"], "~/src");
+        actor.program_event("a","title_changed",&json!({"owner":owner,"title":"Codex"}));
         actor.apply_program_details(details);
+        assert_eq!(actor.titles["a"], "Codex");
+        assert_eq!(actor.directories["a"], "~/src");
+    }
+    #[test]
+    fn wsl_shell_title_is_checked_when_the_directory_poll_catches_up() {
+        let mut actor = navigation_actor();
+        actor.windows = json!([{"blocks":[{"id":"a"}]}]);
+        let owner = json!({"pid":42,"name":"wsl.exe"});
+        actor.program_event("a", "title_changed", &json!({"owner":owner,"title":"al@pc:~/src"}));
+        actor.program_event("a", "title_changed", &json!({"owner":owner,"title":"Codex"}));
+        actor.apply_program_details(wsl_metadata(42, "Codex"));
+        assert_eq!(actor.titles["a"], "Codex");
+        assert_eq!(actor.directories["a"], "~/src");
+    }
+    #[tokio::test]
+    async fn wsl_catalog_forgets_a_background_pane_when_it_closes() {
+        let mut actor = navigation_actor();
+        actor.selected_session = "other".into();
+        actor.pane_catalog_stale = false;
+        let catalog = |title: &str| PaneMetadata {
+            value: json!({"items":[{"session":"s","block":"a","title":title}]}),
+            directories: vec![(0, wsl_directory(42))],
+        };
+        actor.apply_pane_catalog(catalog("al@pc:~/src"));
+        actor.apply_pane_catalog(catalog("Codex"));
+        assert_eq!(actor.pane_catalog["items"][0]["directory"], "~/src");
+        actor.event(json!({"payload":{"type":"session_event","payload":{"session_id":"s",
+            "event":{"type":"block_closed","payload":{"block_id":"a"}}}}})).await.unwrap();
+        actor.apply_pane_catalog(catalog("Codex"));
+        assert_eq!(actor.pane_catalog["items"][0]["directory"], "/home/al/src");
+    }
+    #[tokio::test]
+    async fn wsl_home_is_forgotten_after_process_replacement_pane_close_or_disconnect() {
+        let mut actor = navigation_actor();
+        actor.selected_session = "s".into();
+        let view = json!({"windows":[{"layers":[{"blocks":[{"block_id":"a","creator_name":"com.superlogical.terminal"}]}]}]});
+        actor.set_view(&view);
+        actor.apply_program_details(wsl_metadata(42, "al@pc:~/src"));
+        let next = json!({"pid":43,"name":"wsl.exe"});
+        actor.program_event("a", "process_changed", &json!({"foreground":next}));
+        actor.apply_program_details(wsl_metadata(43, "Codex"));
+        actor.apply_program_details(wsl_metadata(42, "al@pc:~/src"));
+        assert_eq!(actor.directories["a"], "/home/al/src", "late poll from previous launcher");
+        actor.apply_program_details(wsl_metadata(43, "al@pc:~/src"));
+        assert_eq!(actor.directories["a"], "~/src");
+        actor.set_view(&json!({"windows":[]}));
+        actor.set_view(&view);
+        actor.apply_program_details(wsl_metadata(43, "Codex"));
+        assert_eq!(actor.directories["a"], "/home/al/src");
+        actor.apply_program_details(wsl_metadata(43, "al@pc:~/src"));
+        actor.disconnect().await;
+        actor.apply_program_details(wsl_metadata(43, "Codex"));
+        assert_eq!(actor.directories["a"], "/home/al/src");
+    }
+    #[test]
+    fn wsl_catalog_reuses_the_right_session_and_cannot_replace_live_evidence() {
+        let mut actor = navigation_actor();
+        actor.selected_session = "s".into();
+        actor.windows = json!([{"blocks":[{"id":"a"}]}]);
+        actor.apply_program_details(wsl_metadata(42, "al@pc:~/src"));
+        actor.apply_pane_catalog(PaneMetadata {
+            value: json!({"items":[
+                {"session":"s","block":"a","title":"Codex"},
+                {"session":"other","block":"a","title":"Codex"}
+            ]}),
+            directories: vec![(0, wsl_directory(42)), (1, wsl_directory(42))],
+        });
+        assert_eq!(actor.pane_catalog["items"][0]["directory"], "~/src");
+        assert_eq!(actor.pane_catalog["items"][1]["directory"], "/home/al/src");
+        actor.apply_pane_catalog(PaneMetadata {
+            value: json!({"items":[{"session":"s","block":"a","title":"Codex"}]}),
+            directories: vec![(0, wsl_directory(41))],
+        });
+        actor.apply_program_details(wsl_metadata(42, "Codex"));
         assert_eq!(actor.directories["a"], "~/src");
     }
     #[test]
@@ -3573,7 +3756,10 @@ mod tests {
         let mut actor=Actor::new(session.shared.clone(),session.updates.clone());
         actor.windows=json!([{"blocks":[{"id":"a"}]}]);
         let owner=json!({"pid":12,"name":"codex"});
-        let details=json!({"programs":{},"directories":{},"titles":{"a":"Static task"},"working":[],"owners":{"a":owner}});
+        let details=PaneMetadata {
+            value: json!({"programs":{},"titles":{"a":"Static task"},"working":[],"owners":{"a":owner}}),
+            directories: vec![],
+        };
         actor.apply_program_details(details.clone());
         actor.program_event("a","title_changed",&json!({"owner":owner,"title":"⠋ Task"}));
         assert_eq!(actor.titles["a"],"⠋ Task");

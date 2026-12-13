@@ -351,9 +351,40 @@ async fn pane_header_displays_the_wsl_directory_reported_by_rex() {
     let metadata = program_task(peer.endpoint.clone(), "session:test".into(), ids,ReaderCache::default())
         .next().await.unwrap()
         .unwrap();
+    let (mut actor, _) = peer.actor(8, true).await;
+    actor.windows = json!([{"blocks":expected.iter().map(|(id,_)|json!({"id":id})).collect::<Vec<_>>()}]);
+    actor.apply_program_details(metadata);
     for (id, directory) in expected {
-        assert_eq!(metadata["directories"][id], directory, "{id}");
+        assert_eq!(actor.directories[id], directory, "{id}");
     }
+}
+
+#[tokio::test]
+async fn wsl_home_survives_a_codex_title_and_metadata_refresh_but_shells_use_the_full_path() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let (mut actor, shared) = peer.actor(1, false).await;
+    let block = "block:wsl-home";
+    actor.selected_block = block.into();
+    actor.windows = json!([{"blocks":[{"id":block}]}]);
+    actor.server_version = ServerVersion::from_reply(&json!({"platform":"windows_amd64"}));
+    let read = || program_task(peer.endpoint.clone(), "session:test".into(), vec![block.into()], ReaderCache::default());
+    actor.apply_program_details(read().next().await.unwrap().unwrap());
+    let title = "Polish high-traffic UI transitions | concertina";
+    actor.program_event(block, "title_changed", &json!({"owner":{"pid":42,"name":"wsl.exe"},"title":title}));
+    // The next poll has no shell title to establish the mapping again.
+    *peer.missing_method.lock().unwrap() = Some("com.superlogical.terminal.title");
+    actor.apply_program_details(read().next().await.unwrap().unwrap());
+    actor.publish();
+    let state: Value = serde_json::from_str(&shared.lock().unwrap().json).unwrap();
+    assert_eq!(state["titles"][block], title);
+    assert_eq!(state["directories"][block], "~/repos/concertina");
+    assert!(!state.to_string().contains("/home/anon"));
+    assert!(peer.writes.lock().unwrap().is_empty());
+
+    actor.execute_command(json!({"type":"new_tab","session":"session:test","windowsShell":"wsl"})).await;
+    let request = peer.creations.lock().unwrap().pop().unwrap();
+    assert_eq!(request["payload"]["layout"]["block"]["options"]["args"],
+        json!(["--cd", "/home/anon/repos/concertina"]));
 }
 
 #[tokio::test]
@@ -871,7 +902,9 @@ async fn incremental_metadata_keeps_other_panes_and_updates_targeted_status() {
     actor.set_view(&view);
     assert_eq!(actor.directories["p0"],"/work/p0");
     assert_eq!(actor.program_pending,BTreeSet::from(["new".to_owned()]));
-    actor.apply_program_details(json!({"programs":{"p9":["old"]},"working":["p9"]}));
+    actor.apply_program_details(PaneMetadata {
+        value: json!({"programs":{"p9":["old"]},"working":["p9"]}), directories: vec![],
+    });
     assert!(actor.programs.get("p9").is_none());
     assert!(actor.working.as_array().unwrap().is_empty());
     assert!(pages.next().await.is_none());
