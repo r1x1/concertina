@@ -23,12 +23,23 @@ class TerminalClipboardDeliveryTest {
         delivery.deliver(original.copy(phase="reconnecting",clipboardWrite=original.clipboardWrite!!.copy(local=true)),true)
         assertEquals(listOf("hello\n🦀"),copies)
     }
+    @Test fun remoteLimitCountsUtf8Bytes() {
+        val copies=mutableListOf<String>()
+        val delivery=TerminalClipboardDelivery {copies+=it}
+        val limit="🦀".repeat(65536)
+        delivery.deliver(state(1,limit+"x"),true,true)
+        delivery.deliver(state(2,limit),true,true)
+        assertEquals(listOf(limit),copies)
+    }
     @Test fun backgroundAndStalePaneRequestsNeverReplayLater() {
         val copies=mutableListOf<String>();val delivery=TerminalClipboardDelivery {copies+=it}
         val requests=listOf(state(1),state(2).copy(selectedBlock="pane-b"),state(3).copy(connectionEpoch=4),
-            state(4).copy(navigationId=5),state(5).copy(phase="disconnected"),state(6,"x".repeat(262145)))
-        requests.forEachIndexed {index,state->delivery.deliver(state,index!=0,true);delivery.deliver(state(),true)}
-        assertTrue(copies.isEmpty())
-        delivery.deliver(state(7,"valid"),true,true);assertEquals(listOf("valid"),copies)
+            state(4).copy(navigationId=5),state(5).copy(phase="disconnected"))
+        requests.forEachIndexed {index,request->
+            delivery.deliver(request,index!=0,true)
+            delivery.deliver(state().copy(clipboardWrite=request.clipboardWrite),true,true)
+            assertTrue("Replayed rejected request ${index+1}",copies.isEmpty())
+        }
+        delivery.deliver(state(6,"valid"),true,true);assertEquals(listOf("valid"),copies)
     }
 }

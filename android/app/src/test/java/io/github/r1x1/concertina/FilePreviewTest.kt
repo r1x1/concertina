@@ -36,7 +36,7 @@ class FilePreviewTest {
         assertEquals(PREVIEW_TEXT_BYTES-2,cut.rows.sumOf {it.length})
         assertEquals(512 to 256,previewSize(512,256))
         assertEquals(4096 to 256,previewSize(16384,1024))
-        assertTrue(previewSize(15000,15000).first<=2450)
+        assertEquals(2449 to 2449,previewSize(15000,15000))
     }
 
     @Test fun unsupportedFilesCanBeReadAsTextAfterUnlinking()=runBlocking {
@@ -82,7 +82,9 @@ class FilePreviewTest {
                 assertFalse(file.exists())
             }
         }
-        assertTrue(runCatching {TemporaryDownloads.stage(cache) {error("interrupted")}}.isFailure)
+        val failure=IllegalStateException("interrupted")
+        assertSame(failure,runCatching {TemporaryDownloads.stage(cache) {throw failure}}.exceptionOrNull())
+        assertTrue(orphan.parentFile!!.listFiles()!!.isEmpty())
         val job=launch(start=CoroutineStart.UNDISPATCHED) {
             TemporaryDownloads.stage(cache) {file->file.writeText("partial");awaitCancellation()}
         }

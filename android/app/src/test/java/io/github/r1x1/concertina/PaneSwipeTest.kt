@@ -55,76 +55,33 @@ class PaneSwipeTest {
         assertEquals(1f, paneSwitchTrack(1000, 1001).fraction!!, .001f)
     }
 
-    @Test fun singleTabSwipesLinearlyBetweenPanesWithoutCycling() {
-        val tabs = listOf(tab("w1", "Code", 0, 1, "a", "b", "c"))
-
+    @Test fun swipesFollowPaneOrderInBothDirectionsAndStopAtSessionEnds() {
+        val code = tab("w1", "Code", 0, 3, "a", "b")
+        val server = tab("w2", "Server", 1, 3, "c")
+        val tests = tab("w3", "Tests", 2, 3, "d", "e")
+        val tabs = listOf(code, server, tests)
+        fun expect(from: String, step: Int, target: SwipeTab, index: Int, crossesTab: Boolean) {
+            assertEquals("from $from stepping $step",
+                SwipeNeighbor(target.panes[index], target, index, crossesTab),
+                resolveSwipeNeighbor(tabs, from, step))
+        }
         assertNull(resolveSwipeNeighbor(tabs, "a", -1))
-        val ab = resolveSwipeNeighbor(tabs, "a", 1)!!
-        assertEquals("b", ab.pane.id)
-        assertFalse(ab.crossesTab)
-        assertEquals(1, ab.paneIndexInTab)
-
-        val ba = resolveSwipeNeighbor(tabs, "b", -1)!!
-        assertEquals("a", ba.pane.id)
-        assertFalse(ba.crossesTab)
-
-        val bc = resolveSwipeNeighbor(tabs, "b", 1)!!
-        assertEquals("c", bc.pane.id)
-        assertFalse(bc.crossesTab)
-
-        assertNull(resolveSwipeNeighbor(tabs, "c", 1))
-        val cb = resolveSwipeNeighbor(tabs, "c", -1)!!
-        assertEquals("b", cb.pane.id)
-        assertFalse(cb.crossesTab)
+        expect("a", 1, code, 1, false)
+        expect("b", -1, code, 0, false)
+        expect("b", 1, server, 0, true)
+        expect("c", -1, code, 1, true)
+        expect("c", 1, tests, 0, true)
+        expect("d", -1, server, 0, true)
+        expect("d", 1, tests, 1, false)
+        expect("e", -1, tests, 0, false)
+        assertNull(resolveSwipeNeighbor(tabs, "e", 1))
     }
 
-    @Test fun multiTabCrossesTabBoundariesLinearlyAndStopsAtSessionEnds() {
-        val tabs = listOf(
-            tab("w1", "Code", 0, 3, "a", "b"),
-            tab("w2", "Server", 1, 3, "c"),
-            tab("w3", "Tests", 2, 3, "d", "e"),
-        )
-
-        // Start of first tab does not cycle to last tab.
+    @Test fun singleTabNeverWrapsAtEitherEnd() {
+        val tabs = listOf(tab("w1", "Code", 0, 1, "a", "b", "c"))
         assertNull(resolveSwipeNeighbor(tabs, "a", -1))
-
-        // Within first tab -> pane transition.
-        val aToB = resolveSwipeNeighbor(tabs, "a", 1)!!
-        assertEquals("b", aToB.pane.id)
-        assertEquals("Code", aToB.tab.label)
-        assertFalse(aToB.crossesTab)
-
-        // Last pane of Tab 1 -> first pane of Tab 2 (cross-tab).
-        val bToC = resolveSwipeNeighbor(tabs, "b", 1)!!
-        assertEquals("c", bToC.pane.id)
-        assertEquals("Server", bToC.tab.label)
-        assertEquals(0, bToC.paneIndexInTab)
-        assertTrue(bToC.crossesTab)
-
-        // Single-pane Tab 2 -> forward into first pane of Tab 3, backward into last pane of Tab 1.
-        val cToD = resolveSwipeNeighbor(tabs, "c", 1)!!
-        assertEquals("d", cToD.pane.id)
-        assertEquals("Tests", cToD.tab.label)
-        assertEquals(0, cToD.paneIndexInTab)
-        assertTrue(cToD.crossesTab)
-
-        val cToB = resolveSwipeNeighbor(tabs, "c", -1)!!
-        assertEquals("b", cToB.pane.id)
-        assertEquals("Code", cToB.tab.label)
-        assertEquals(1, cToB.paneIndexInTab)
-        assertTrue(cToB.crossesTab)
-
-        // First pane of Tab 3 -> backward into Tab 2, forward into second pane of Tab 3.
-        val dToC = resolveSwipeNeighbor(tabs, "d", -1)!!
-        assertEquals("c", dToC.pane.id)
-        assertTrue(dToC.crossesTab)
-
-        val dToE = resolveSwipeNeighbor(tabs, "d", 1)!!
-        assertEquals("e", dToE.pane.id)
-        assertFalse(dToE.crossesTab)
-
-        // End of last tab does not cycle to first tab.
-        assertNull(resolveSwipeNeighbor(tabs, "e", 1))
+        assertEquals("b", resolveSwipeNeighbor(tabs, "c", -1)?.pane?.id)
+        assertNull(resolveSwipeNeighbor(tabs, "c", 1))
     }
 
     @Test fun buildSwipeTabsSkipsEmptyTabsAndUsesDefaultNumberedLabels() {

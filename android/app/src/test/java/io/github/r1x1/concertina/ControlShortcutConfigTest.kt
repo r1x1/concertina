@@ -24,7 +24,7 @@ class ControlShortcutConfigTest {
     }
     @Test fun invalidSequencesAndDuplicateLabelsAreRejected() {
         for(text in listOf("","Ctrl","Space +", "Space ++ L","NotAKey","C\nC","Name = C\nName = D","Name = \u001b","😀")) {
-            assertTrue("Must reject $text",runCatching {ControlShortcutConfig.parse(text)}.isFailure)
+            assertThrows("Must reject $text",IllegalArgumentException::class.java) {ControlShortcutConfig.parse(text)}
         }
     }
     @Test fun namedNavigationKeysAndPlainPlusAreSupported() {
@@ -39,7 +39,7 @@ class ControlShortcutConfigTest {
         assertEquals("Ctrl+Space",keys[0].chip(0));assertEquals("L",keys[1].chip(1))
         val item=ControlKeyRecorder.item("Workspace",keys)
         assertEquals("Workspace",item.label);assertEquals("\u0000l\r",ControlShortcutConfig.decode(item.keys))
-        assertTrue(runCatching {ControlKeyRecorder.item("Empty",emptyList())}.isFailure)
+        assertThrows(IllegalArgumentException::class.java) {ControlKeyRecorder.item("Empty",emptyList())}
         assertEquals("Plus",ControlKeyRecorder.token('+'))
     }
 

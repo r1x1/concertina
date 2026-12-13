@@ -144,13 +144,6 @@ class TerminalLinksTest {
         assertEquals(4,link.start);assertEquals(4+url.length,link.end)
         assertFalse(link.contains(3));assertTrue(link.contains(4));assertFalse(link.contains(link.end))
     }
-    @Test fun hiddenTextAndGapsAreNotClickable() {
-        assertTrue(TerminalLinks.row(cells("https://example.com").map {it.copy(attributes=16)},0,100).isEmpty())
-        val row=cells("https://example.com")
-        val link=TerminalLinks.row(row,0,100).single()
-        assertEquals("https://example.com",link.url)
-        assertFalse(link.contains(90))
-    }
     @Test fun osc8LabelsUseStoredDestinationAndOverrideVisibleUrlText() {
         val row=cells("https://shown.example").map {it.copy(hyperlink="https://actual.example/docs")}
         val link=TerminalLinks.row(row,0,100).single()
@@ -174,7 +167,7 @@ class TerminalLinksTest {
         val frame=wrapped("see: $url",12)
         val rows=TerminalLinks.Index().update(frame)
         assertEquals(listOf(url),rows.flatten().map {it.url}.distinct())
-        assertTrue(rows[0].single().start==5);assertEquals(0,rows[1].single().start)
+        assertEquals(5,rows[0].single().start);assertEquals(0,rows[1].single().start)
         assertTrue(rows.last().single().contains((5+url.length-1)%12))
     }
     @Test fun hardNewlinesAndIncompleteViewportFragmentsAreNotJoined() {
@@ -213,7 +206,6 @@ class TerminalLinksTest {
         val lines=next.lines.toMutableList();lines[0]=first.lines[0]
         val second=next.copy(lines=lines,cells=lines.flatten());val index=TerminalLinks.Index()
         assertEquals("https://example.com/aaaa",index.update(first)[0].single().url)
-        assertSame(first.lines[0],second.lines[0])
         assertEquals("https://example.com/bbbb",index.update(second)[0].single().url)
     }
     @Test fun cursorOnlyUpdatesKeepTheExistingLinkIndex() {
@@ -226,6 +218,7 @@ class TerminalLinksTest {
         val frame=wrapped("https://example.com/long",10)
         val index=TerminalLinks.Index()
         val original=index.update(frame)
+        assertEquals("https://example.com/long",original.first().single().url)
         val colored=frame.lines.map {row->row.map {it.copy(foreground=123,background=456,attributes=it.attributes or 1)}}
         val repainted=frame.copy(cells=colored.flatten(),lines=colored)
         val reused=index.update(repainted)

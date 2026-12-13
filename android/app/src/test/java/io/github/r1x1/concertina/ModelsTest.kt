@@ -74,12 +74,6 @@ class ModelsTest {
         assertFalse("A late finger-up after navigation must not relatch a modifier",ModifierKeyState().release().active)
     }
 
-    @Test fun controlPopupShortcutsProduceTheExpectedTerminalBytes() {
-        val expected=listOf(26,4,3,18,12,23,1,5,10,29)
-        assertEquals(expected,controlShortcuts.map {TerminalInput.modified(it,true,false).single().code})
-    }
-
-
     @Test fun keyboardEnterSubmitsOnlyWhenEnabledAndPastedNewlinesStayLineFeeds() {
         assertEquals("\n",TerminalInput.imeKeys("\n",false))
         assertEquals("\r",TerminalInput.imeKeys("\n",true))

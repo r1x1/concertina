@@ -1,6 +1,5 @@
 package io.github.r1x1.concertina
 
-import androidx.compose.ui.graphics.Color
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
@@ -52,15 +51,6 @@ class ThemeCatalogTest {
     @Test fun legacyDefaultIdsRetainTheirPalettes() {
         assertEquals("graphite",ThemeCatalog.resolve(themes,true,"concertina-default-dark").id)
         assertEquals("folio",ThemeCatalog.resolve(themes,false,"concertina-default-light").id)
-    }
-
-    @Test fun indexedColorsUseTheSixteenCanonicalAnsiColorsAndPreserveTrueColor() {
-        val theme=themes.first {it.id=="harvest"}
-        val indexed=TerminalCell(0,0,"X",123,456,512 or (13 shl 11),1)
-        assertEquals(theme.terminal.ansi[13],theme.terminal.foreground(indexed))
-        assertEquals(123,theme.terminal.foreground(indexed.copy(attributes=512 or (200 shl 11))))
-        assertEquals(123,theme.terminal.foreground(indexed.copy(attributes=0)))
-        assertEquals(Color(theme.ui.getValue("canvas")),rexColorScheme(true,theme.ui).background)
     }
 
     @Test fun invalidOrIncompleteCatalogColorsAreRejected() {

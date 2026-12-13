@@ -40,12 +40,13 @@ class SshKeyLibraryTest {
         assertEquals("unreadable",library.secret(library.selected("ssh://user@c")!!))
         assertEquals(3,library.list().size)
     }
-    @Test fun selectingNoKeyDoesNotDeleteTheKeyAndInvalidIdsAreRejected() {
+    @Test fun invalidKeyIdsAndNamesLeaveTheSavedKeyUnchanged() {
         val library=SshKeyLibrary();val id=library.add("Work","a","ssh-rsa","cipher")
-        library.assign("ssh://a",id);library.assign("ssh://a",null)
-        assertEquals(1,library.list().size);assertNull(library.selected("ssh://a"))
-        assertTrue(runCatching {library.assign("ssh://a","missing")}.isFailure)
-        assertTrue(runCatching {library.rename(id,"")}.isFailure)
-        assertTrue(runCatching {library.add("x".repeat(81),"b","ssh-rsa","cipher")}.isFailure)
+        library.assign("ssh://a",id)
+        assertThrows(IllegalArgumentException::class.java) {library.assign("ssh://a","missing")}
+        assertThrows(IllegalArgumentException::class.java) {library.rename(id,"")}
+        assertThrows(IllegalArgumentException::class.java) {library.add("x".repeat(81),"b","ssh-rsa","cipher")}
+        assertEquals(id,library.selected("ssh://a"))
+        assertEquals("Work",library.list().single().name)
     }
 }

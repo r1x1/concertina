@@ -9,6 +9,12 @@ import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
+internal fun contrast(a: Color,b: Color): Float {
+    val light=maxOf(a.luminance(),b.luminance())
+    val dark=minOf(a.luminance(),b.luminance())
+    return (light+.05f)/(dark+.05f)
+}
+
 class ThemeColorsTest {
     private val themes=ThemeCatalog.parse(sequenceOf(File("src/main/assets/themes/palettes.json"),File("app/src/main/assets/themes/palettes.json"))
         .first {it.exists()}.readText())
@@ -71,7 +77,7 @@ class ThemeColorsTest {
             assertRole("background","base",scheme.background);assertRole("surface","base",scheme.surface)
             assertRole("surface container","mantle",scheme.surfaceContainer)
             assertRole("raised surface","raised",scheme.surfaceVariant)
-            assertRole("highest surface","surface",scheme.surfaceContainerHigh)
+            assertRole("high surface","surface",scheme.surfaceContainerHigh)
             assertRole("lowest surface","night",scheme.surfaceContainerLowest)
             assertRole("text","text",scheme.onSurface);assertRole("muted text","muted",scheme.onSurfaceVariant)
             assertRole("primary","beam",scheme.primary);assertRole("selection","selection",scheme.primaryContainer)
@@ -87,12 +93,6 @@ class ThemeColorsTest {
         assertEquals(themes[1].colors,DefaultUiTokens.lightColors)
         assertEquals(themes[0].ui,DefaultUiTokens.dark)
         assertEquals(themes[1].ui,DefaultUiTokens.light)
-    }
-
-    private fun contrast(a: Color,b: Color): Float {
-        val light=maxOf(a.luminance(),b.luminance())
-        val dark=minOf(a.luminance(),b.luminance())
-        return (light+.05f)/(dark+.05f)
     }
 
     @Test fun everyTextAndControlPairKeepsReadableContrast() {

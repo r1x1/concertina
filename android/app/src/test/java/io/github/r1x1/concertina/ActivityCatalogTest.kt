@@ -8,8 +8,11 @@ class ActivityCatalogTest {
     private fun record(state: String,id: String=""): ActivityRecord = ActivityRecord.parse(JSONObject().put("session","s").put("block","b")
         .put("state",state).put("id",id).put("app","codex").put("title","Task").put("message","Details"))!!
     @Test fun recordKeysPreserveExactPaneTargets() {
-        val items=listOf(record("working"),record("done","done"),record("blocked","worker"),record("error","error"))
-        assertTrue(items.map {it.key}.distinct().size==4)
+        val item=record("working","agent")
+        assertNotEquals(item.key,item.copy(session="other").key)
+        assertNotEquals(item.key,item.copy(block="other").key)
+        assertNotEquals(item.key,item.copy(id="child").key)
+        assertEquals(item.key,record("done","agent").key)
     }
     @Test fun malformedStateAndUnsafePresentationAreHandled() {
         assertNull(ActivityRecord.parse(JSONObject("""{"session":"s","block":"b","state":"future"}""")))
@@ -18,7 +21,7 @@ class ActivityCatalogTest {
         assertEquals("Title",parsed.title);assertEquals("Approval",parsed.stateLabel);assertNull(parsed.progress);assertEquals(0L,parsed.timestamp)
     }
     @Test fun activityMetadataParsesAndUnknownRecordsDoNotBecomeIdle() {
-        val state=AppState.parse("""{"activity":[{"session":"s","block":"b","state":"working","progress":42},{"state":"future"}],"activityLoading":true,"activityPartial":true}""")
+        val state=AppState.parse("""{"activity":[{"session":"s","block":"b","state":"working","progress":42},{"session":"s","block":"other","state":"future"}],"activityLoading":true,"activityPartial":true}""")
         assertEquals(1,state.activity.size);assertEquals(42,state.activity.single().progress)
         assertTrue(state.activityLoading);assertTrue(state.activityPartial)
     }

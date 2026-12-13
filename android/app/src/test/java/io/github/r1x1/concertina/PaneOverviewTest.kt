@@ -27,7 +27,7 @@ class PaneOverviewTest {
         assertEquals("studio.local:2222",result.host)
         assertEquals("Checking gestures",result.message)
         assertEquals(68,result.status.progress)
-        assertTrue(result.updated > 0)
+        assertEquals(java.time.Instant.parse("2026-01-01T01:31:00Z").toEpochMilli(),result.updated)
     }
 
     @Test fun previewAndPendingPanesDoNotInheritLiveIdentityOrInput() {

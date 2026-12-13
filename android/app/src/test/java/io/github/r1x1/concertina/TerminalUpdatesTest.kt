@@ -1,8 +1,6 @@
 package io.github.r1x1.concertina
 
 import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -25,8 +23,9 @@ class TerminalUpdatesTest {
     @Test fun deltasReuseUntouchedRowsAndPreserveUnicode() {
         val decoder=TerminalUpdates()
         val first=decoder.decode(packet(1,3,mapOf(0 to "λ",1 to "🦀"),"""{"phase":"connected","selectedBlock":"a"}"""))
+        assertEquals(listOf("λ","🦀"),first.screen!!.lines.map {it.single().text})
         val second=decoder.decode(packet(4,2,mapOf(1 to "\uDB80\uDF1D")))
-        assertSame(first.screen!!.lines[0],second.screen!!.lines[0])
+        assertSame(first.screen.lines[0],second.screen!!.lines[0])
         assertEquals("\uDB80\uDF1D",second.screen.lines[1][0].text)
         assertEquals("a",second.selectedBlock);assertEquals(4L,decoder.revision)
         val unchanged=decoder.decode(packet(5,0,emptyMap(),"""{"phase":"paused"}"""))
@@ -35,20 +34,16 @@ class TerminalUpdatesTest {
     }
     @Test fun unknownBaseTruncationAndDuplicateRevisionAreRejectedWithoutAdvancing() {
         val decoder=TerminalUpdates()
-        assertTrue(runCatching {decoder.decode(packet(1,2,mapOf(0 to "x")))}.isFailure)
+        assertThrows(IllegalArgumentException::class.java) {decoder.decode(packet(1,2,mapOf(0 to "x")))}
         val full=packet(1,3,mapOf(0 to "x",1 to "y"))
-        assertTrue(runCatching {decoder.decode(full.copyOf(full.size-1))}.isFailure)
+        assertThrows(IllegalArgumentException::class.java) {decoder.decode(full.copyOf(full.size-1))}
         assertEquals(0L,decoder.revision)
         decoder.decode(full)
-        assertTrue(runCatching {decoder.decode(full)}.isFailure)
+        assertThrows(IllegalArgumentException::class.java) {decoder.decode(full)}
         assertEquals(1L,decoder.revision)
     }
     @Test fun versionTwoCarriesApplicationInputModes() {
-        val legacy=packet(1,3,mapOf(0 to "x",1 to "y"))
-        val at=17+44 // frame flag/header, then input-mode byte before changed-row count
-        val current=legacy.copyOfRange(0,at)+byteArrayOf(3)+legacy.copyOfRange(at,legacy.size)
-        current[3]='2'.code.toByte()
-        val frame=TerminalUpdates().decode(current).screen!!
+        val frame=TerminalUpdates().decode(packet(1,3,mapOf(0 to "x",1 to "y"),version=2)).screen!!
         assertEquals(3,frame.inputFlags);assertTrue(frame.applicationScroll)
     }
 
@@ -67,7 +62,7 @@ class TerminalUpdatesTest {
         for(ranges in listOf(listOf(Triple(1,1,"https://example.com")),listOf(Triple(0,3,"https://example.com")),
             listOf(Triple(0,1,"https://a.example"),Triple(0,1,"https://b.example")))) {
             val decoder=TerminalUpdates()
-            assertTrue(runCatching {decoder.decode(packet(1,3,mapOf(0 to "x",1 to "y"),version=3,links=mapOf(0 to ranges)))}.isFailure)
+            assertThrows(IllegalArgumentException::class.java) {decoder.decode(packet(1,3,mapOf(0 to "x",1 to "y"),version=3,links=mapOf(0 to ranges)))}
             assertEquals(0L,decoder.revision)
         }
     }
@@ -76,6 +71,8 @@ class TerminalUpdatesTest {
         val decoder=TerminalUpdates()
         val first=decoder.decode(packet(1,1,emptyMap(),"""{"activity":[{"session":"s","block":"b","state":"blocked","title":"Task"}]}"""))
         val next=decoder.decode(packet(2,1,emptyMap(),"""{"titles":{"b":"New title"}}"""))
+        assertEquals("Task",first.activity.single().title)
+        assertEquals("New title",next.titles["b"])
         assertSame(first.activity,next.activity)
         assertTrue(decoder.decode(packet(3,1,emptyMap(),"""{"activity":null}""")).activity.isEmpty())
     }
@@ -108,8 +105,14 @@ class TerminalUpdatesTest {
         assertTrue(decoder.decode(graphicsPacket(4,2,asset=false,placements=false)).screen!!.images.isEmpty())
     }
     @Test fun malformedImagesCannotCommitADecoderRevisionOrReuseAnUnknownBase() {
-        for(bytes in listOf(graphicsPacket(1,badLength=true),graphicsPacket(1,badCrop=true),graphicsPacket(1,asset=false))) {
-            val decoder=TerminalUpdates {_,_,_->null};assertTrue(runCatching {decoder.decode(bytes)}.isFailure);assertEquals(0L,decoder.revision)
+        for((bytes,exception) in listOf(
+            graphicsPacket(1,badLength=true) to IllegalArgumentException::class.java,
+            graphicsPacket(1,badCrop=true) to IllegalArgumentException::class.java,
+            graphicsPacket(1,asset=false) to IllegalStateException::class.java,
+        )) {
+            val decoder=TerminalUpdates {_,_,_->null}
+            assertThrows(exception) {decoder.decode(bytes)}
+            assertEquals(0L,decoder.revision)
             assertEquals(1,decoder.decode(graphicsPacket(1)).screen!!.images.size)
         }
     }
@@ -126,7 +129,7 @@ class TerminalUpdatesTest {
         val steady=decoder.decode(packet(2,2,2)).screen!!
         assertEquals(2,steady.cursorStyle);assertFalse(steady.cursorBlinking)
         assertEquals(first.lines,steady.lines)
-        assertTrue(runCatching {TerminalUpdates().decode(packet(1,3,8))}.isFailure)
+        assertThrows(IllegalArgumentException::class.java) {TerminalUpdates().decode(packet(1,3,8))}
     }
     /** RXT5 packet: [shift], changed rows (each one cell of [text]) and overscan rows. */
     private fun rxt5(revision: Long,flag: Int,rows: Int,shift: Int,changed: Map<Int,String>,above: List<String> = emptyList(),below: List<String> = emptyList(),reuseOverscan: Boolean=false): ByteArray {
@@ -150,7 +153,7 @@ class TerminalUpdatesTest {
         decoder.decode(rxt5(1,3,2,0,mapOf(0 to "a",1 to "b"),above=listOf("z"),below=listOf("c")))
         val next=decoder.decode(rxt5(2,2,2,0,mapOf(0 to "x"),reuseOverscan=true)).screen!!
         assertEquals("z",next.above.single().single().text);assertEquals("c",next.below.single().single().text)
-        assertTrue(runCatching {TerminalUpdates().decode(rxt5(1,3,2,0,mapOf(0 to "a",1 to "b"),reuseOverscan=true))}.isFailure)
+        assertThrows(IllegalArgumentException::class.java) {TerminalUpdates().decode(rxt5(1,3,2,0,mapOf(0 to "a",1 to "b"),reuseOverscan=true))}
     }
     @Test fun shiftedRowsMoveWithTheirContentAndOverscanRowsDecode() {
         val decoder=TerminalUpdates()
@@ -164,8 +167,8 @@ class TerminalUpdatesTest {
         // Scrolling back down by two needs both uncovered top rows.
         val back=decoder.decode(rxt5(3,2,4,-2,mapOf(0 to "y",1 to "z"))).screen!!
         assertEquals(listOf("y","z","b","c"),back.lines.map {it.single().text})
-        assertTrue(runCatching {decoder.decode(rxt5(4,2,4,1,emptyMap()))}.isFailure)
-        assertTrue(runCatching {decoder.decode(rxt5(4,3,4,1,mapOf(0 to "a",1 to "b",2 to "c",3 to "d")))}.isFailure)
+        assertThrows(IllegalArgumentException::class.java) {decoder.decode(rxt5(4,2,4,1,emptyMap()))}
+        assertThrows(IllegalArgumentException::class.java) {decoder.decode(rxt5(4,3,4,1,mapOf(0 to "a",1 to "b",2 to "c",3 to "d")))}
     }
     @Test fun rxt7KeepsHiddenInputAnchorSeparateFromTheVisibleCursor() {
         fun packet(rev: Long,anchorX: Int,anchorY: Int): ByteArray {
@@ -182,7 +185,7 @@ class TerminalUpdatesTest {
         val decoder=TerminalUpdates();val frame=decoder.decode(packet(1,1,1)).screen!!
         assertNull(frame.cursorX);assertNull(frame.cursorY);assertEquals(1,frame.cursorAnchorX);assertEquals(1,frame.cursorAnchorY)
         val absent=decoder.decode(packet(2,-1,-1)).screen!!;assertNull(absent.cursorAnchorX);assertNull(absent.cursorAnchorY)
-        assertTrue(runCatching {decoder.decode(packet(3,2,1))}.isFailure)
+        assertThrows(IllegalArgumentException::class.java) {decoder.decode(packet(3,2,1))}
         assertEquals(2L,decoder.revision)
     }
 
@@ -207,7 +210,7 @@ class TerminalUpdatesTest {
         val withState=decoder.decodeUpdate(update(3,"b",3,mapOf(0 to "B",1 to "old"),"""{"navigationId":9}""")) as TerminalUpdate.Full
         assertEquals(9L,withState.state.navigationId)
         assertSame(initial.screen,withState.state.screen)
-        assertTrue(runCatching {decoder.decodeUpdate(update(4,"missing",2,mapOf(1 to "new")))}.isFailure)
+        assertThrows(IllegalArgumentException::class.java) {decoder.decodeUpdate(update(4,"missing",2,mapOf(1 to "new")))}
         assertEquals(3L,decoder.revision)
         val cleared=decoder.decodeUpdate(update(5,"a",2,mapOf(1 to "new"),mainFlag=1)) as TerminalUpdate.Full
         val next=cleared.state.previewFrames.getValue("a")

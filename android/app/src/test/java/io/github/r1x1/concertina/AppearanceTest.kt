@@ -1,5 +1,6 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -33,7 +34,7 @@ class AppearanceTest {
         val green = (resolved ushr 8) and 255
         val blue = resolved and 255
         assertTrue("The text stays amber while darkening against the pale prompt",
-            red in 100..135 && red > green && green > blue)
+            red > green && green > blue && contrast(Color(resolved),Color(prompt.background)) >= 4.5f)
         assertEquals(prompt.background, amber.background(prompt))
         assertEquals(TerminalPalette.Light.foreground, textColors.foreground(TerminalPalette.Light, prompt))
     }
@@ -44,7 +45,7 @@ class AppearanceTest {
         val foreground = 0xff202328.toInt()
         val pinnedText = cell(256, foreground, 0xff151a20.toInt())
         val adjusted = textColors.foreground(dark, pinnedText)
-        assertTrue((adjusted and 255) > 110)
+        assertTrue(contrast(Color(adjusted),Color(dark.background)) >= 4.5f)
         assertEquals(foreground, textColors.foreground(dark, pinnedText.copy(attributes = 0)))
         assertEquals(adjusted, textColors.foreground(dark.copy(foreground = dark.background),
             pinnedText.copy(attributes = 8 or 128, background = foreground)))
