@@ -1,22 +1,32 @@
-# Connecting Concertina
+# Connect to Rex
 
-From Workspace, open **⋮ → Servers** and tap **Add server** to enter your Rex server URL. The default **Phone network / VPN** route uses the phone's network, including a VPN that is already connected. Each server has its own route.
-
-To edit a saved connection, tap the pencil beside its name in **Servers**. Tap **Save** to apply your changes. If you change the URL of a connected server, Concertina reconnects using the new address. Offline servers stay offline.
+1. Tap **Add server** on the welcome screen. To add another, open **Workspace → ⋮ → Servers** and tap **+**.
+2. Enter an [SSH address](#ssh) or the **Server URL** for a direct connection, such as `https://rex.example.com` or `wss://rex.example.com:8443`. For HTTPS and WSS, use the server root without credentials, queries or fragments. The editor accepts HTTP and WS only for `127.0.0.1` and `[::1]`.
+3. Choose a **Connection network**. **Phone network / VPN** uses your existing connection. For Concertina’s own tailnet connection, [set up built-in Tailscale](#built-in-tailscale-and-headscale).
+4. Tap **Save & connect**. Open a session in **Workspace** or tap **New session**.
 
 ## SSH
 
-Enter `ssh://user@host`, optionally with a port such as `ssh://user@host:2222`. The host needs Rex installed and an SSH server that permits Unix socket forwarding. On Linux and macOS, Concertina uses the remote Rex CLI to find or start the user's Rex server. To use a specific socket, supply its absolute path, for example `ssh://user@host/tmp/rex.sock`.
+Use `ssh://user@host` or `ssh://user@host:2222`. The SSH server must allow Unix socket forwarding. Concertina looks for `rex` on the remote user’s PATH or in `~/.local/bin`. It can start Rex when you connect. To use an existing socket directly, include its absolute path, as in `ssh://user@host/tmp/rex.sock`.
 
-For key authentication, add an OpenSSH or PEM private key in **Settings → SSH keys**, then select that key in the server editor. Supply the passphrase during import if the key is encrypted. Concertina stores the key encrypted with Android Keystore. To erase the stored key, delete it in **SSH keys**.
+- **Private key.** Under **SSH key**, select a saved key or choose **Import new key** or **Paste new key**. Enter the passphrase if the key is encrypted.
+- **Tailscale SSH.** Select **No key (Tailscale SSH)** and follow any sign-in prompt. Your tailnet policy must allow keyless access.
 
-For Tailscale SSH, leave the key unset. The host's policy must permit keyless authentication for your tailnet identity. If browser approval is required, the app shows the server's SSH sign-in message.
+Check the host fingerprint through a separate trusted channel before choosing **Trust host**. If the key changes, verify the new fingerprint before replacing the saved one.
 
-Before trusting the first connection, check the displayed fingerprint against the SSH host. A changed host key prompts for trust again. Removing the last profile for an endpoint clears its key assignment and clipboard permission. Removing the last SSH profile for a host and port clears its trusted fingerprint.
+Concertina encrypts each private key using Android Keystore. Removing a server leaves the key available to other servers. Delete it in **Settings → SSH keys** to erase the stored copy and clear its assignments.
 
 ## Built-in Tailscale and Headscale
 
-1. Open **Settings → Network**. Leave **Control server** blank for Tailscale or enter your Headscale HTTPS URL. Each control server keeps its own sign-in state.
-2. Choose the tailnet device name or keep `concertina-android`. Tap **Set up** or **Sign in** and complete sign-in in the browser. If the tailnet requires device approval, approve the phone in the admin console.
-3. In the server editor, choose **Built-in Tailscale** and save. Enter a hostname or IP address reachable on that tailnet. Tailnet access rules apply.
-4. Open **Settings → Network** to see the current server route and active peer connections. To return a server to the phone's network, select **Phone network / VPN** in that server's editor.
+1. Select **Built-in Tailscale** in the server editor and tap **Tailscale settings**, or open **Settings → Network**.
+2. Leave **Control server** blank for Tailscale or enter your Headscale HTTPS URL. Each control server has its own sign-in state. The default device name is `concertina-android`.
+3. Tap **Set up** or **Sign in** and finish in the browser. Approve the device in the admin console if prompted.
+4. Save the server with a URL reachable on that tailnet. To switch back, choose **Phone network / VPN** in the same editor.
+
+The built-in client connects to the control server and network services needed to reach peers. The Android build disables Tailscale log uploads.
+
+## Manage a saved server
+
+In **Workspace → ⋮ → Servers**, tap the pencil beside a server. Changing its URL removes its saved port forwards and cancels active file transfers. When you tap **Save**, connected servers reconnect at the new address. Disconnected servers stay offline.
+
+**Remote clipboard** is off by default. To let the active server replace the phone’s clipboard, enable it in **Settings → Network**. Removing a server clears that URL’s clipboard permission and SSH key assignment. Removing the last SSH entry for a host and port also clears its trusted fingerprint.

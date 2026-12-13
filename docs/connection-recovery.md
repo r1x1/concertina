@@ -1,65 +1,27 @@
-# Connection recovery in Concertina
+# Connection recovery
 
-## Opening the app
+Concertina pauses terminal input during recovery. You can still open **Workspace** to switch panes or servers. A dimmed terminal shows the last screen held in memory. Use its timestamp to check how old it is.
 
-[RexModel](../android/app/src/main/java/io/github/r1x1/concertina/RexModel.kt)
-starts the active server first, then the other servers the user chose to
-keep connected. Each [native client](../core/jni/src/engine.rs) runs one
-control handshake at a time. Resuming an already active client, validating
-the same route or tapping **Retry now** just as a handshake begins leaves
-that attempt running. A successful handshake clears the retry deadline.
+**If you see “Last input unconfirmed,” check the pane before repeating a command.** Rex may have received it. Concertina does not resend the input. The warning stays on the affected pane until you dismiss it.
 
-A route replacement can cancel a pending handshake. A healthy connection
-stays up through route callbacks until I/O fails. Without an available
-network, the app waits for the next route instead of running a retry timer.
-
-## Activity and process lifetime
-
-When Android replaces the activity, the old view loses input immediately.
-The retained model keeps its connections. If the replacement never starts,
-a one-second timeout releases control and pauses the clients.
-
-Leaving the app normally pauses the clients immediately. They attempt a
-bounded release of owned panes and drop the sockets. A new process must
-open fresh connections. The app remembers the session label and whether
-the terminal was open per endpoint. Recovery uses terminal contents only
-from the current process's memory.
-
-## Terminal output
-
-If the selected output stream fails while control is healthy, the
-[stream recovery code](../core/jni/src/stream_recovery.rs) tries to resume
-from the last received byte. A known-expired token skips that request.
-Rejection falls back to a fresh snapshot on the same control connection.
-If the replacement fails before any output arrives, or control fails, the
-client uses normal reconnect backoff. Navigation cancels obsolete work.
-
-This adds no polling or keepalives. A rejected resume can cost one extra
-request. The loopback tests count data tickets and control connections.
-They do not measure total bandwidth on a real network.
-
-## What the user sees
-
-| Situation | Presentation |
+| What you see | What to do |
 | --- | --- |
-| Returning to the same pane | A compact restoring bar expands after 400 ms. The previous frame is dimmed and timestamped. |
-| Waiting between attempts | The countdown uses the native retry deadline. Retry disappears during a handshake. |
-| No network | A static illustration and Workspace action replace the countdown. |
-| Reopening the app | The saved destination appears on an empty surface until the pane is ready. |
-| Creating a session | An empty screen identifies the server. Creation uses the connected server and is never replayed. |
-| Lost input acknowledgment | A warning remains on the affected pane after recovery until dismissed. The client never resends that input. |
-| Session ended | The client forgets that session and offers Workspace and New session. |
-| Connected | A controlled pane accepts input again. A pane controlled elsewhere keeps its read-only controls. |
+| **Waiting for network** | Restore connectivity. Concertina waits for a network before trying again. |
+| **Reconnecting** | Wait for the countdown or tap **Retry now**. The button reads **Reconnect** if input is unconfirmed. It disappears while a connection attempt is in progress. |
+| **Starting a session** | If the connection drops, check Workspace for the new session before creating another. Concertina sends the request only once. |
+| **Session ended** | Choose another session in **Workspace** or tap **New session**. |
+| A live, read-only pane | Another client may have control. Choose **⋮ → Take control** to type. |
 
-During recovery the terminal preview has no input connection, mouse actions
-or toolbar. Workspace remains available for switching servers. The retry
-clock updates locally and only the heading announces phase changes.
+## How recovery works
 
-## Verification
+[Android’s workspace model](../android/app/src/main/java/io/github/r1x1/concertina/RexModel.kt) reconnects the active server first, then the other servers marked for connection. Each [native client](../core/jni/src/engine.rs) runs one control handshake at a time. A route change can replace a pending attempt. Healthy connections stay open across network callbacks until I/O fails.
 
-Run `task test` and `task lint`. The native tests exercise delayed welcome,
-route changes, session loss, stream resumption and snapshot fallback.
-[Android testing](../android/TESTING.md) covers the device setup for the
-Compose and activity recreation tests. On a phone, also check light and dark
-themes, a process restart, rotation, switching apps during heavy output and
-recovery while another client owns the pane.
+If only the selected pane’s [output stream](../core/jni/src/stream_recovery.rs) breaks, the client tries to resume from the last byte received. An expired or rejected token triggers a fresh snapshot on the same control connection. Switching panes cancels recovery for the previous pane.
+
+The client reconnects with increasing delays of up to 15 seconds if the snapshot request fails, the replacement stream breaks before delivering output, or the control connection drops.
+
+During activity recreation, the old view loses input immediately. The model keeps connections open for up to one second while waiting for the replacement activity. When the app goes into the background, workspace clients pause, try to release their panes and close their sockets. A new process restores the saved destination and waits for fresh terminal content.
+
+## Test recovery
+
+`task test:native` covers [startup and session loss](../core/jni/src/reconnect_tests.rs) and [stream recovery](../core/jni/src/latency_tests.rs). For [device tests](../android/TESTING.md), check rotation, process restart, switching apps during heavy output and reconnecting while another client owns the pane.

@@ -1,74 +1,63 @@
-# Concertina Android
+# Using Concertina on Android
 
-Native Kotlin/Compose UI, Canvas terminal rendering and Android input/lifecycle
-integration for the unofficial Concertina client. Open this directory in Android
-Studio. Gradle builds the Rust workspace in `../core/` automatically.
+On the welcome screen, choose **Try preview** to explore offline or **Add server** to [connect to Rex](../docs/connections.md). Once connected, open **Workspace → ⋮** to manage servers, set up port forwarding or open **Settings**.
 
-See [root README](../README.md) and [BUILDING.md](../BUILDING.md) for complete
-toolchain requirements, reproducible commands and licensing.
+## Navigate Workspace
 
-From the repository root, use `task dev`, `task test` and `task lint`. Build a
-signed ARM64 APK at `android/dist/concertina-release-<sha>.apk` with `task release:local`.
-Verify it with `task verify`. The Android package is `io.github.r1x1.concertina`.
+Tap the four-window button or swipe right with two fingers to open **Workspace**. Expand a server, session and tab to see its panes. Search by name, program or directory, then tap a pane to open it. With the keyboard hidden, Android Back opens Workspace from the terminal or clears an active search.
 
-## Usage
+| To | Do this |
+| --- | --- |
+| Switch panes or tabs | Swipe horizontally with one finger. At the first or last pane of a session, pull farther to switch sessions on the same server. |
+| Start a session | Tap **New session** or **+** beside the server. Leave the name blank to let Rex choose it. |
+| Add a tab | Tap **+** beside the active session or **New tab** if the session is empty. |
+| Split a pane | Tap **+** in the terminal header or choose **New pane** from the tab menu. New panes open to the right. To stack them vertically, select **Settings → Display → New pane direction → Below**. |
+| Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. Supported servers offer **Undo** after closing a tab or pane. |
+| Reorder servers | Open **Workspace → ⋮ → Servers → Reorder**. |
 
-- Add your first HTTPS or SSH server from the welcome screen. Open **Workspace → ⋮ → Servers** to add or edit saved connections. Concertina
-  can keep several servers connected at once. [Connection setup](../docs/connections.md)
-- Tap the four-window button or drag right with two fingers on the terminal to open the Workspace sidebar. Expand servers, sessions, and tabs to browse panes. Search by server, session, tab, pane, program, or directory. Tap a pane to open its terminal or use the header arrow to return to the pane you left. Android Back clears Workspace search first. Android Back from a terminal opens Workspace.
-- Swipe horizontally in the terminal to switch between panes and adjacent tabs. A longer pull at the outermost edge switches to the neighboring session on the same server. The indicator shows your session, tab, and pane position.
-- Tap **+** in the terminal header or choose **New pane** from a pane’s menu. New panes open to the right by default. Choose **Below** in **Settings → Display → New pane direction** to change their placement.
-- Use a tab or pane’s menu to rename, reorder or close it. Floating panes can be minimized or docked from their menus. Supported servers offer Undo after closing a pane or tab.
-- Opening a live pane requests control and the phone’s grid size. The terminal menu offers Take control and Release control.
-- Tap a highlighted file path or a Codex image to [preview it on your phone](#file-previews). Long-press a file link and choose **Save as…** to keep a copy.
-- For a Windows server running WSL, set **WSL distribution for file links** in the server editor if your distribution differs from the default, Debian. Paths under `/mnt/c/` use the corresponding Windows drive.
-- The terminal streams snapshot plus incremental VT, with real Ghostty
-  scrollback, copy selection, OSC 8/printed links, Nerd Fonts and mouse-aware
-  full-screen scrolling. Shared PTY dimensions affect other attached clients.
-- Typing uses Rex’s ordered key-event stream with up to eight requests in flight.
-  Delayed acknowledgments no longer stop terminal output or rendering. Adjacent
-  queued plain text can be combined without delaying the first keystroke.
-- The keyboard dock offers modifiers, a hold-and-slide arrow joystick, a dedicated Enter key,
-  hold/repeat, Ctrl shortcuts and an expandable panel with F1–F12. Hold **Shift**, **Alt** or **Ctrl** with one finger
-  and move the joystick with another to send modified arrow keys. In **Settings → Keyboard → Keyboard toolbar**,
-  add rows of keys, functions, Ctrl shortcuts or macros. New rows start at the top. Drag the grip beside a row to move it.
-- Open **Settings → Keyboard → Fn menu** or long-press the keyboard button and choose **Fn menu**.
-  Add a section or tap an existing one, then use **Choose buttons** to search for keys, actions, Ctrl shortcuts and macros.
-  Drag a grip to reorder buttons or whole sections, or tap it for move actions. Changes save automatically.
-  Create and edit macros in **Settings → Keyboard → Macros**. Tap **Fn** to scroll through your sections. Hold **Fn** and slide to a visible button to use it on release.
-- In **Settings → Display → Appearance**, choose **Light**, **Dark**, or **System**. Tap a palette to preview it immediately. The light and dark choices are saved separately, and **System** follows the device’s light or dark mode. **Device colors** is the light default. **Device dim** is the dark default and uses softer backgrounds. **Device black** uses the original near-black backgrounds and keeps any previously saved dark **Device colors** selection. These palettes use Android’s dynamic colors on Android 12 and later and standard Material colors on earlier versions. The terminal uses Graphite’s dark ANSI colors and Folio’s light ANSI colors.
-- During [connection recovery](../docs/connection-recovery.md), the terminal pauses input and shows the time of its last update. You can still open **Workspace**. **Retry now** is available between attempts. If your last input is unconfirmed, check the pane before sending it again.
+To reorder items, drag a grip or tap it for **Move up** and **Move down**. Moves save immediately. Tap **Done** to finish. Server and session order stays on this device. Moving tabs or panes changes the active Rex session for other clients too.
 
-See [protocol details](PROTOCOL.md) and [device testing](TESTING.md).
+## Control a terminal
+
+Opening a live pane requests control and resizes the shared terminal to fit your screen. Use **⋮ → Release control** to watch or **⋮ → Take control** to type again. During [connection recovery](../docs/connection-recovery.md), input pauses and Workspace stays available. Check the pane before repeating unconfirmed input.
+
+The terminal supports scrollback, text selection, links and Kitty graphics. Tap an inline Codex image to inspect it without downloading a file.
+
+- **Keyboard.** Hold and slide the arrow joystick. Hold **Shift**, **Alt** or **Ctrl** with another finger for modified arrows. Tap **Fn** to browse keys or hold it and slide to a button.
+- **Shortcuts.** In **Settings → Keyboard**, edit the toolbar, Ctrl shortcuts and macros. To customize **Fn**, open **Fn menu**, select or add a section and tap **Choose buttons**. Drag grips to reorder buttons or sections.
+- **Voice typing.** By default, Concertina asks the keyboard to suppress suggestions and personalized learning. Enabling **Settings → Keyboard → Terminal voice typing** lets the keyboard apply its usual learning settings to terminal input.
+- **Display.** In **Settings → Display → Appearance**, choose **System**, **Light** or **Dark**. Light and dark palettes are saved separately.
+- **Alerts.** With a server connected, enable **Settings → Background alerts → Notify about task updates** for completions and requests for attention. Allow notifications when prompted. Concertina shows a monitoring notification while alerts are on.
 
 ## File previews
 
-A tap on a file link uses the pane’s Rex server. The app stages the file in private temporary storage,
-removes the directory entry before display, and closes any remaining file handles when you leave.
-If you cancel partway through, the app removes the partial file. Tap **File details** to copy the path.
-If the transfer fails, check the path and server shown in the dialog and retry.
+Tap a highlighted path to preview the file from the pane’s server. Long-press it and choose **Save as…** to keep a copy. **File details → Copy path** copies the remote path. If a preview is unavailable, try **View as text** when offered.
 
-Use **Settings → File handling** to choose how files open. Text and code both
-start at size 12. The **Aa** controls save your reading size separately from your code and log size.
-Word uses the reading size. PowerPoint shows slides two steps larger, up to size 26.
-Other changes in a viewer last for that preview.
-**Open as source** lets you start HTML, Markdown, SVG, JSON, CSV or TSV in the text viewer. Links
-to specific lines always open as source. You can also set text sizes, wrapping, line numbers,
-image backgrounds and animation, playback, PDF thumbnails, table headers and ZIP sorting.
-These preferences apply to files inside archives too. **Reset file settings** restores the defaults.
+Downloads use private temporary storage. Each download is limited to 256 MiB or the space available after reserving 64 MiB, whichever is smaller. Canceling removes the partial file.
 
-- **Images** open at fit. Pinch, double-tap, or hold the second tap and drag to zoom. Fling to pan, tap to stop, and swipe vertically at fit to dismiss. Use the controls to rotate, switch backgrounds, or pause animations. In Codex, tapping a foreground image uses the pixels already in the terminal.
-- **Video and audio** start paused by default. Drag the timeline or change playback speed. On video, drag horizontally to scrub, double-tap a side to skip ten seconds, or rotate and fill the screen. Embedded captions and alternate audio tracks appear when available. Codec support depends on the device.
-- **Code, logs and text** support search, wrapping, text size, line numbers and jumps. Tap the gutter to select a line, then tap another to extend the range. Copy the text or its link. Paths ending in `:42` or `#L42-L48` open at that location. Long UTF-8 and BOM-marked UTF-16 files load in blocks. An individual line larger than 4 MiB can cause a partial preview.
-- **HTML, Markdown and SVG** render offline in Android WebView. Switch to source and back without losing your place. HTML requires embedded assets. Embedded JavaScript runs by default in HTML only. Open trusted files or turn off **Settings → File handling → Run JavaScript**. Use **File details → Reload page** to restart an HTML preview. Truncated documents and Markdown over 750,000 characters open as source.
-- **PDFs** support pinch zoom and swipe navigation. Tap the grid for thumbnails or the page counter to jump. Android 15 and newer can find text in PDFs with a text layer.
-- **JSON** has expandable fields and searchable keys and values. Tap a value to copy it or its path. **CSV, TSV and Excel** support filtering, sorting, header selection and row details. Excel shows stored results without evaluating formulas.
-- **Word and PowerPoint** use a reading view with search, headings or slide navigation, and tappable pictures. Desktop page layouts and animations aren’t reproduced. Macros never run.
-- **ZIP** previews one entry at a time, up to 32 MiB per entry and 5,000 listed files. Nested archives aren’t supported. Office files that exceed reading limits can open in this package browser.
+For a Windows server using WSL, set **WSL distribution for file links** in the server editor if you use a distribution other than Debian. Paths such as `/mnt/c/work` map to the corresponding Windows drive.
 
-## File and image uploads
+**HTML previews run embedded JavaScript by default.** Open only trusted files or disable **Settings → File handling → Run JavaScript**.
 
-In a pane, use **⋮ → Attach file** to choose one or more files or **⋮ → Attach image** to choose one or
-more photos. You can also paste an image from the clipboard or a supported keyboard. Uploads use
-the connected Rex server and require Rex API revision 11 or newer. Concertina uploads selected items
-one at a time, and Rex inserts each path into the pane where you started the upload. [Upload validation](../BUILDING.md#native-upload-checks)
+- **Text, code and logs.** Search or jump to a line. Tap two line numbers to select a range and copy its text or link. Paths ending in `:42` or `#L42-L48` open at that location. Lines over 4 MiB may result in a partial preview.
+- **HTML, Markdown and SVG.** Previews run offline. Embed assets in HTML. Use **File details → Reload page** to restart a page. Truncated documents and Markdown over 750,000 characters open as source.
+- **Images.** Pinch or double-tap to zoom. When the whole image fits on screen, swipe up or down to dismiss it.
+- **Video and audio.** Playback starts paused. Drag the timeline or change speed. Double-tap either side of a video to skip ten seconds. Available codecs and tracks depend on the device and file.
+- **PDF.** Pinch to zoom, swipe between pages or tap the page count to jump. Text search requires Android 15 or later and a text layer.
+- **JSON, CSV and TSV.** Search JSON keys and values or copy a value’s path. Filter and sort tables and choose whether the first row contains headers.
+- **Office documents.** Read Word documents and PowerPoint slides in a simplified layout. Excel shows stored results. The viewer supports DOCX, PPTX, XLSX and their macro-enabled variants. It never runs macros or evaluates formulas.
+- **ZIP.** Browse up to 5,000 files and preview one entry at a time, up to 32 MiB each. Nested archives are unsupported. Large Office documents may open as ZIP files.
+
+**Settings → File handling** controls viewer defaults. Use **Open as source** for HTML, Markdown, SVG, JSON, CSV or TSV. Line links always open as source. **Aa** saves separate sizes for reading and for code and logs. Both start at 12. PowerPoint uses the reading size plus two, up to 26. **Reset file settings** restores all defaults.
+
+## Upload files and images
+
+While you control a pane, choose **⋮ → Attach file** or **⋮ → Attach image**. You can also paste an image or send one from a supported keyboard.
+
+Uploads require Rex API revision 11 or later. Files must be nonempty and at most 100 MiB each. The server may set a lower limit. Concertina sends files in order and Rex inserts each path into the original pane. If confirmation is lost, check that pane before uploading again.
+
+## Forward a port
+
+Connect to a server with a session and Rex API revision 14 or later. Tap a localhost link in the terminal or open **Workspace → ⋮ → Port forwarding → +**. Enter the remote port. Under **Advanced**, set the phone port to `0` to use any available port. Leaving it blank requests the same port as the remote service.
+
+Confirm with **Open port**. Other apps on the phone can reach the listener. Use services with their own authentication. Forwarding can continue in the background, so tap **Stop** in **Port forwarding** when finished.
