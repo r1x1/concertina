@@ -3,6 +3,7 @@ package io.github.r1x1.concertina
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -154,8 +155,9 @@ internal class PagedText private constructor(
                     buffer=ByteArray(buffer.size*2)
                     continue
                 }
-                val source=decoder.decode(ByteBuffer.wrap(buffer,0,end)).toString()
-                if('\u0000' in source) error("Unsupported binary document.")
+                val source=try {decoder.decode(ByteBuffer.wrap(buffer,0,end)).toString()}
+                    catch(_: CharacterCodingException) {throw BinaryContent()}
+                if('\u0000' in source) throw BinaryContent()
                 val index=TextIndex(source)
                 if(index.end!=source.length) return null
                 blocks+=Block(offset,end,row,start)

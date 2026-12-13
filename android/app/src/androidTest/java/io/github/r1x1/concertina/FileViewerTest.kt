@@ -456,6 +456,9 @@ class FileViewerTest {
                 zip.putNextEntry(java.util.zip.ZipEntry("a.html"))
                 zip.write("<title>Archive</title>".toByteArray())
                 zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("data.bin"))
+                zip.write("start\u0000end".toByteArray())
+                zip.closeEntry()
             }
             val size=file.length()
             PreviewArchive.open(file).use {archive->
@@ -474,6 +477,11 @@ class FileViewerTest {
                 ui.waitUntil(15_000) {ui.onAllNodesWithText("Inside a temporary ZIP").fetchSemanticsNodes().isNotEmpty()}
                 ui.onAllNodesWithContentDescription("Close preview").onLast().performClick()
                 ui.onNodeWithText("Inside a temporary ZIP").assertDoesNotExist()
+                ui.onNodeWithText("data.bin").performClick()
+                ui.waitUntil(10_000) {ui.onAllNodesWithText("View as text").fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithText("View as text").performClick()
+                ui.waitUntil(10_000) {ui.onAllNodesWithText("start�end").fetchSemanticsNodes().isNotEmpty()}
+                ui.onAllNodesWithContentDescription("Close preview").onLast().performClick()
                 ui.onNodeWithText("notes.txt").assertIsDisplayed()
             }
         } finally {file.delete()}

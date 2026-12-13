@@ -47,7 +47,8 @@ internal data class CompletedDownload(
     val bytesTotal: Long,
 )
 
-internal data class PreviewFailure(val target: FileDownloadTarget,val message: String,val received: Boolean)
+internal data class PreviewFailure(val target: FileDownloadTarget,val message: String,val received: Boolean,
+    val fallback: TextFallback?=null)
 
 internal class FileDownloads(private val context: Context,private val scope: CoroutineScope,
     private val receive: suspend (FileDownloadTarget, File, (Long, Long)->Unit)->Unit = ::receiveDownload,
@@ -158,10 +159,14 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                             receivedFile=true
                             showTemporaryPreview(file,target.name) {content->
                                 withContext(Dispatchers.Main.immediate) {
-                                    bytesTotal=size
-                                    preview=content
-                                    // Keep seekable descriptors alive until dismissal.
-                                    awaitCancellation()
+                                    if(content is TextFallback) {
+                                        failure=PreviewFailure(target,TextFallback.MESSAGE,true,content)
+                                    } else {
+                                        bytesTotal=size
+                                        preview=content
+                                        // Keep seekable descriptors alive until dismissal.
+                                        awaitCancellation()
+                                    }
                                 }
                             }
                         } else saveFile(file,destination)
@@ -260,12 +265,19 @@ private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,prog
         return
     }
     downloads.failure?.let {failure->
+        val fallback=failure.fallback
+        var viewText by remember(failure) {mutableStateOf(false)}
+        if(viewText && fallback!=null) {
+            FileViewer(failure.target,fallback,1f,fallback.length,fallback.length,downloads::cancel)
+            return
+        }
         val context=LocalContext.current
         AlertDialog(onDismissRequest=downloads::cancel,title={
             Text(if(failure.received) "Preview unavailable" else "File unavailable",style=SettingsType.title)
         },text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(failure.message,style=SettingsType.body)
+                if(fallback!=null) FilledTonalButton(onClick={viewText=true}) {Text("View as text")}
                 Text(failure.target.server.label,style=SettingsType.section,color=scheme.primary)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text(failure.target.path,Modifier.weight(1f),style=SettingsType.paneDetail.copy(fontFamily=MonoUi))

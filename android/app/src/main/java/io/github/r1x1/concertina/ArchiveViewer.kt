@@ -85,7 +85,13 @@ import kotlinx.coroutines.*
         }
     }
     val message=error
-    if(message==null) FileViewer(target,preview,null,0,member.size,close)
+    var viewText by remember(member) {mutableStateOf(false)}
+    if(preview is TextFallback && !viewText) {
+        AlertDialog(onDismissRequest=close,title={Text(member.name,maxLines=2,overflow=TextOverflow.Ellipsis)},
+            text={Text(TextFallback.MESSAGE)},
+            confirmButton={TextButton(onClick={viewText=true}) {Text("View as text")}},
+            dismissButton={TextButton(onClick=close) {Text("Close")}})
+    } else if(message==null) FileViewer(target,preview,null,0,member.size,close)
     else AlertDialog(onDismissRequest=close,title={Text(member.name,maxLines=2,overflow=TextOverflow.Ellipsis)},
         text={Text(message)},confirmButton={TextButton(onClick=close) {Text("OK")}})
 }

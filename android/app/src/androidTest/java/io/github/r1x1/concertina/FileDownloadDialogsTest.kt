@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -95,12 +96,35 @@ class FileDownloadDialogsTest {
             ui.runOnIdle {downloads.open(target)}
             ui.waitUntil(15_000) {ui.runOnUiThread {downloads.failure!=null}}
             ui.onNodeWithText("Couldn’t find output.txt on Desktop.").assertIsDisplayed()
+            ui.onNodeWithText("View as text").assertDoesNotExist()
             ui.onNodeWithText(target.path).assertIsDisplayed()
             ui.onNodeWithContentDescription("Copy path").assertIsDisplayed()
             ui.onNodeWithText("Try again").performClick()
             ui.waitUntil(15_000) {ui.runOnUiThread {downloads.preview!=null}}
             ui.onNodeWithText("Preview after retry").assertIsDisplayed()
             ui.runOnIdle {assertNull(downloads.failure);assertNull(downloads.completed);downloads.cancel()}
+        } finally {scope.cancel()}
+    }
+
+    @Test fun unsupportedFileOpensAsPlainTextWithoutDownloadingAgain() {
+        val scope=CoroutineScope(Dispatchers.Main)
+        val target=FileDownloadTarget(ServerProfile.create("Desktop","http://127.0.0.1"),"s","b","/tmp/page.html")
+        var requests=0
+        val downloads=FileDownloads(InstrumentationRegistry.getInstrumentation().targetContext,scope) {_,file,_->
+            requests++
+            file.writeText("<title>Example</title>\u0000")
+        }
+        try {
+            ui.setContent {MaterialTheme {FileDownloadDialogs(downloads) {error("Unexpected picker")}}}
+            ui.runOnIdle {downloads.open(target)}
+            ui.waitUntil(15_000) {ui.runOnUiThread {downloads.failure!=null && downloads.active==null}}
+            ui.onNodeWithText("No preview for this format.").assertIsDisplayed()
+            ui.onNodeWithText("Save as…").assertIsDisplayed()
+            ui.onNodeWithText("View as text").performClick()
+            ui.waitUntil(10_000) {ui.onAllNodesWithText("<title>Example</title>�").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithContentDescription("Find in file").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Close preview").performClick()
+            ui.runOnIdle {assertEquals(1,requests);assertNull(downloads.failure);assertNull(downloads.prompt)}
         } finally {scope.cancel()}
     }
 

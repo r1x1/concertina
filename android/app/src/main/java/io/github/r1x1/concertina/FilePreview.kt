@@ -156,7 +156,10 @@ internal suspend fun showTemporaryPreview(
         }
         PreviewKind.AUDIO,PreviewKind.VIDEO -> FilePreview.Media(
             ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY),kind==PreviewKind.AUDIO)
-        PreviewKind.TEXT -> openPreviewText(file)
+        PreviewKind.TEXT -> try {openPreviewText(file)} catch(binary: BinaryContent) {
+            val length=file.length()
+            binary.fallback ?: file.inputStream().use {TextFallback(readPreviewBytes(it,length),length)}
+        }
     }
     try {
         check(file.delete() || !file.exists()) {"Couldn’t remove the temporary file."}

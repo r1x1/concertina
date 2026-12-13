@@ -4,6 +4,7 @@ import java.io.DataInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 import java.util.regex.Pattern
 import kotlin.math.min
 import kotlinx.coroutines.currentCoroutineContext
@@ -115,9 +116,26 @@ internal fun indexedText(source: String,encoding: String="UTF-8",truncated: Bool
     return FilePreview.Text(source.take(index.end),index,encoding,truncated || index.end<source.length)
 }
 
-internal fun previewText(input: InputStream,length: Long): FilePreview.Text {
+/** Keep only the preview prefix after unlinking. Decode it when the user opts in. */
+internal class TextFallback(private val bytes: ByteArray,val length: Long): FilePreview {
+    fun decode()=decodeText(bytes,length,allowBinary=true)
+
+    companion object {
+        const val MESSAGE="No preview for this format."
+    }
+}
+
+internal class BinaryContent(val fallback: TextFallback?=null): IllegalStateException(TextFallback.MESSAGE)
+
+internal fun readPreviewBytes(input: InputStream,length: Long): ByteArray {
     val bytes=ByteArray(min(length,PREVIEW_TEXT_BYTES.toLong()).toInt())
     DataInputStream(input).readFully(bytes)
+    return bytes
+}
+
+internal fun previewText(input: InputStream,length: Long)=decodeText(readPreviewBytes(input,length),length,allowBinary=false)
+
+private fun decodeText(bytes: ByteArray,length: Long,allowBinary: Boolean): FilePreview.Text {
     val truncated=length>bytes.size
     val charset=when {
         bytes.size>=2 && bytes[0]==(-1).toByte() && bytes[1]==(-2).toByte() -> Charsets.UTF_16LE
@@ -127,10 +145,12 @@ internal fun previewText(input: InputStream,length: Long): FilePreview.Text {
     // A byte limit may cut through the last character.
     val buffer=ByteBuffer.wrap(bytes)
     val chars=CharBuffer.allocate(bytes.size)
-    val decoded=charset.newDecoder().decode(buffer,chars,!truncated)
+    val decoder=charset.newDecoder()
+    if(allowBinary) decoder.onMalformedInput(CodingErrorAction.REPLACE).onUnmappableCharacter(CodingErrorAction.REPLACE)
+    val decoded=decoder.decode(buffer,chars,!truncated)
     val text=chars.flip().toString().removePrefix("\uFEFF")
-    if(decoded.isError || '\u0000' in text) error("No preview for this format. Long-press the link and choose Save as… to keep a copy.")
-    return indexedText(text,charset.name(),truncated)
+    if(!allowBinary && (decoded.isError || '\u0000' in text)) throw BinaryContent(TextFallback(bytes,length))
+    return indexedText(if(allowBinary) text.replace('\u0000','\uFFFD') else text,charset.name(),truncated)
 }
 
 internal class TextMatches(val query: String,val offsets: IntArray,val more: Boolean) {

@@ -39,6 +39,35 @@ class FilePreviewTest {
         assertTrue(previewSize(15000,15000).first<=2450)
     }
 
+    @Test fun unsupportedFilesCanBeReadAsTextAfterUnlinking()=runBlocking {
+        val cases=listOf(
+            "before\u0000after".toByteArray() to "before�after",
+            ("café".toByteArray()+0xff.toByte()+"\nlast".toByteArray()) to "café�\nlast",
+            ("\uFEFFfirst\u0000last".toByteArray(Charsets.UTF_16LE)+1.toByte()) to "first�last�",
+        )
+        for((bytes,expected) in cases) {
+            val file=temp.newFile()
+            file.writeBytes(bytes)
+            showTemporaryPreview(file,"notes.html") {preview->
+                assertFalse(file.exists())
+                val text=(preview as TextFallback).decode()
+                assertEquals(expected,text.source)
+                assertFalse(text.truncated)
+            }
+        }
+    }
+
+    @Test fun binaryPagedFilesOfferABoundedPartialPreview()=runBlocking {
+        val file=temp.newFile()
+        file.writeBytes("start\n".toByteArray()+ByteArray(PREVIEW_TEXT_BYTES))
+        showTemporaryPreview(file) {preview->
+            val text=(preview as TextFallback).decode()
+            assertTrue(text.truncated)
+            assertEquals(PREVIEW_TEXT_BYTES,text.source.length)
+            assertTrue(text.source.startsWith("start\n�"))
+        }
+    }
+
     @Test fun stagingCleansUpAfterSuccessFailureCancellationAndProcessRestart()=runBlocking {
         val cache=temp.root
         val orphan=File(cache,"terminal-downloads/old.part")

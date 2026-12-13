@@ -29,6 +29,8 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val close: ()->Unit) {
     val name=target.name
@@ -73,6 +75,15 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
                             }
                             is FilePreview.Pdf -> PdfViewer(file,preview)
                             is PreviewArchive -> ArchiveViewer(file,preview)
+                            is TextFallback -> {
+                                val decoded=produceState<FilePreview.Text?>(null,preview) {
+                                    value=withContext(Dispatchers.Default) {preview.decode()}
+                                }.value
+                                if(decoded==null) {
+                                    ViewerHeader(file,file.size)
+                                    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
+                                } else SourceReader(file,decoded,SourceSyntax("Text",TextMode.PROSE))
+                            }
                             is FilePreview.Text -> TextDocument(file,preview)
                             is PagedText -> SourceReader(file,preview,sourceSyntax(file.name))
                             else -> Unit
