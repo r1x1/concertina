@@ -156,6 +156,7 @@ internal fun mergeWorkspaceCatalog(
     visibleToUser: Boolean = true,
     onReturnToTerminal: (() -> Unit)? = null,
     onEditServer: ((String) -> Unit)? = null,
+    onCreateTab: () -> Unit = { client.createTab() },
 ) {
     val preview = state.phase == "preview"
     val server = if (preview && activeServer == ServerProfile.Empty) activeServer.copy(label = "On this device") else activeServer
@@ -590,7 +591,7 @@ internal fun mergeWorkspaceCatalog(
                                 preview = preview && current,
                                 status = sessionRowStatus(records, seen),
                                 canCreateTab = current && ready && !preview && !(expanded && showNewTab),
-                                onNewTab = client::createTab,
+                                onNewTab = onCreateTab,
                                 onReorder = if (activeOrder == null && fullGroup.sessions.size > 1) ({
                                     beginReorder(WorkspaceOrderParent(group.server), target.session.id)
                                 }) else null,
@@ -614,7 +615,7 @@ internal fun mergeWorkspaceCatalog(
                             WorkspaceBranchBody(sessionAppearance) {
                                 Box(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
                                     FilledTonalButton(
-                                        onClick = client::createTab,
+                                        onClick = onCreateTab,
                                         shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                     ) {

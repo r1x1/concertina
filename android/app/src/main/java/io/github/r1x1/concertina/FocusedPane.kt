@@ -92,6 +92,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     swipeIndicatorTop: Dp = 0.dp,
     onSaveFile: (String)->Unit = {},
     motion: PaneSwipe? = null,
+    transition: TerminalTransition? = null,
 ) {
     val layout by client.displayLayout.collectAsState()
     val palette = LocalTerminalPalette.current
@@ -226,7 +227,8 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                 }
             }
         }
-        Box(cardModifier(isNeighbor = showingNeighbor)) {
+        if (transition?.change?.move == TerminalMove.OPEN) DepartingTerminal(transition, fontSize)
+        Box(cardModifier(isNeighbor = showingNeighbor).then(transition?.enter() ?: Modifier)) {
             key(client, session, block) {
                 val target = client.keyTarget()
                 val frame = client.screenForLayout(layout)
@@ -365,6 +367,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                 }
             }
         }
+        if (transition?.change?.move == TerminalMove.CLOSE) DepartingTerminal(transition, fontSize)
         val dragging = swiping && !swipe.committing
         val reveal = if (swipeTarget != null && dragging) {
             // The session card resists more strongly, but its cue should be readable before arming.

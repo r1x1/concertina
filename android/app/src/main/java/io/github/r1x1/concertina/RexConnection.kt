@@ -611,12 +611,13 @@ internal class RexConnection(application: Application, private val scope: Corout
         resetModifiers()
         return true
     }
-    fun createTab() {
+    fun createTab(): Boolean {
         val current = state.value
         if (current.connected && !current.creating && !navigationRequest.pending && current.selectedSession.isNotBlank()) {
             activation.navigate();resizeJob?.cancel();cancelKeyRepeats()
-            command("new_tab", "session" to current.selectedSession, "windowsShell" to windowsShell.key)
+            return command("new_tab", "session" to current.selectedSession, "windowsShell" to windowsShell.key)
         }
+        return false
     }
     fun createPane(anchor: String, keepTiled: Boolean = false) {
         val current = state.value

@@ -213,6 +213,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     sessionId: String = "",
     direction: Int = 0,
     motion: PaneSwipe? = null,
+    transition: TerminalTransition? = null,
     menu: @Composable (Rect) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -239,7 +240,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                 scaleY = scaleX
             }
         }
-    } else paneIdentityMotion(sessionId to selectedId, direction)
+    } else transition?.enter(header = true) ?: paneIdentityMotion(sessionId to selectedId, direction)
     val identity = if (onOverview == null) arrival else Modifier
         .clip(RoundedCornerShape(10.dp))
         .background(if (overviewExpanded) colors.primary.copy(alpha = .10f) else Color.Transparent)

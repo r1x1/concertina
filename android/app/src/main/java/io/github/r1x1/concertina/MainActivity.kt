@@ -373,6 +373,13 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         }
     }
     val terminalInteractive = showingPane && !overviewOpen
+    val motionScope = rememberCoroutineScope()
+    val motion = remember(client, terminalInteractive, state.connectionEpoch) { PaneSwipe(motionScope) }
+    val tabOrder = remember(windows) { windows.map { it.id } }
+    val transition = rememberTerminalTransition(
+        TerminalLocation(session, window?.id, selected, tabOrder), state.connectionEpoch, motion,
+        enabled = showingPane && recovery == null && !preview, openingServer = model.openFocusedPane,
+    ) { old -> terminalView?.screen ?: client.paneFrames[old] }
     LaunchedEffect(ready,selected,terminalInteractive,terminalView,layout.hasScreen) {
         if(ready && terminalInteractive && terminalView!=null) client.claimActivePane()
     }
@@ -448,8 +455,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             )
                             return@pane
                         }
-                        val motionScope = rememberCoroutineScope()
-                        val motion = remember(client, terminalInteractive, state.connectionEpoch) { PaneSwipe(motionScope) }
                         val swipeTabs = remember(windows, state.programs, state.titles) {
                             buildSwipeTabs(windows, state)
                         }
@@ -499,7 +504,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             program = destination?.pane?.program ?: program,
                             sessionId = session,
                             direction = destination?.sessionStep ?: 0,
-                            motion = motion,
+                            motion = motion, transition = transition,
                             status = paneStatus,
                             phase = phase,
                             networkAvailable = model.networkAvailable,
@@ -584,7 +589,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                     }
                                 },
                                 onNotice = { model.notificationNotice = it },
-                                motion = motion,
+                                motion = motion, transition = transition,
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
                                 onOpenPane = ::focusPaneTarget,
                                 swipeSession = currentSwipeSession,
@@ -650,7 +655,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             if (browsing) browserQuery else lastQuery, onBrowserQuery,
                             onPane=::openPane,onOpenCatalog={ target ->
                                 model.openCatalogPane(target).also { if (it && sidebarOverPane) onBrowserQuery("") }
-                            },onSelectSession=model::selectSessionTarget,
+                            }, onSelectSession = { key ->
+                                model.selectSessionTarget(key).also { if (it) returnToPane() }
+                            },
+                            onCreateTab = { if (client.createTab()) returnToPane() },
                             onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
                             onEditServer=::openServerEditor,
                             onNewSession={server->dismissInput();newSessionServer=server},
