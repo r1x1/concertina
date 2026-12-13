@@ -1,4 +1,4 @@
-//! Native single-file terminal uploads. No automatic retry after reservation or transfer.
+//! Upload files in order to one pane. Never replay a reservation or file automatically.
 use crate::{
     control::{Control, RpcError},
     transport::{self, Endpoint, Ws},

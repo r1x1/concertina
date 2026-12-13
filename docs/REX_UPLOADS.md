@@ -1,10 +1,10 @@
-# Terminal file uploads
+# Terminal upload protocol
 
-Concertina uploads one file at a time to the selected Rex server, session and pane. The Android app stages a nonempty file of up to 100 MiB. A server can enforce a lower limit. File attachments, photo picker selections, clipboard images and keyboard image input use the same transfer protocol.
+[Android](../android/app/src/main/java/io/github/r1x1/concertina/ImageUploads.kt) stages one file at a time. Each must contain 1 byte to 100 MiB. Rex can impose a lower limit. A batch shares one control connection to the original server, session and pane. Each file gets its own ticket and data stream.
 
-## Reserve the upload
+## Reserve a file
 
-The client opens a separate control connection, requesting Rex API revision 11 with a minimum of 7. It checks the negotiated revision before reserving anything. After attaching the target session, it calls `com.superlogical.terminal.upload_begin` with this payload.
+The [upload client](../core/src/upload.rs) negotiates API revisions 7–11 and stops before reservation if Rex selects a revision below 11. It attaches to the session and calls `com.superlogical.terminal.upload_begin` for each file.
 
 ```json
 {
@@ -18,13 +18,14 @@ The client opens a separate control connection, requesting Rex API revision 11 w
 }
 ```
 
-The server returns a ticket for the data connection. An older revision or a missing method produces an upgrade prompt.
+The client starts the WebSocket upgrade to `/api/data` (`rex.data.bytes.v1`) while awaiting the ticket. If the upgrade returns HTTP 409 or 425, it [retries the upgrade once](../core/src/data.rs) with the reservation already in place.
 
-## Transfer and completion
+## Transfer and confirm
 
-1. Open a WebSocket at `/api/data` with subprotocol `rex.data.bytes.v1`. Send a binary hello containing `0x01` and the 16 bytes of the base64url-decoded ticket. Validate the 32-byte welcome.
-2. Send the raw file in chunks of up to 16 KiB. Ping checkpoints every 256 KiB, earlier on slow sends, and after the last chunk let the client show acknowledged progress and bound unacknowledged data to 4 MiB.
-3. Once the server acknowledges receipt of the last chunk, send an empty binary message to mark EOF. A normal server close confirms completion. Rex inserts the path in the original pane.
-4. A cancellation before EOF closes the stream. After attempting EOF, a cancellation or lost confirmation leaves the outcome uncertain. Check the original pane before starting another upload.
+1. Send a binary hello containing `0x01` followed by the 16 bytes of the base64url-decoded ticket. Validate the 32-byte welcome.
+2. Send chunks of up to 16 KiB. Ping after 256 KiB or 250 ms of sending and after the last chunk. Matching pongs confirm receipt. Pause at 4 MiB of unacknowledged data.
+3. After the final pong, send an empty binary message to mark EOF. Only a normal server close confirms success. Rex inserts the path into the original pane.
 
-The loopback tests exercise the real control and data WebSocket exchange. [Upload implementation](../core/src/upload.rs) · [Protocol tests](../core/tests/uploads.rs)
+**If confirmation is lost after attempting EOF, check the pane before uploading again.** The path may already be there. Android disables retry for uncertain outcomes. When retry is available, the batch continues at the failed file.
+
+See the [loopback tests](../core/tests/uploads.rs) and [test command](../BUILDING.md#native-upload-checks).

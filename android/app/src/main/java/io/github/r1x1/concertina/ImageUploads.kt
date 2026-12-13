@@ -29,10 +29,7 @@ internal fun imageExtension(header: ByteArray): String? = when {
     else->null
 }
 
-/**
- * The name Rex creates the uploaded file under. Rex accepts any file; it keeps only the last path
- * component and strips control characters itself, but a readable fallback beats an empty name.
- */
+/** Use the last path component, falling back to image.<extension> or file. */
 internal fun uploadName(displayName: String?,header: ByteArray): String {
     val name=displayName.orEmpty().substringAfterLast('/').filter {it>=' ' && it!='\u007f'}.trim()
     if(name.isNotEmpty() && name!="." && name!="..") return name

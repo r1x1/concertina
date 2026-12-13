@@ -1,21 +1,29 @@
-# Concertina protocol implementation
+# Android protocol reference
 
-## Rex connections
+## Rex control connections
 
-Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`. The hello advertises a range of Rex API revisions. The server selects the negotiated revision. Foreground workspaces request up to revision 24. Background monitoring and status queries request up to revision 9. Both accept revision 7 or newer within their advertised range. [Control negotiation](../core/src/control.rs)
+Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`. Each [control connection](../core/src/control.rs) advertises a minimum API revision of 7 and a maximum based on its purpose. Rex selects a revision in that range.
 
-| Operation | API revision used by the client |
-| --- | --- |
-| File upload | 11 on a dedicated connection |
-| TCP forwarding | 14 on a dedicated connection |
-| File download | Up to 19 on a dedicated connection with `download_begin` support |
-| Undo Close | 23 or newer on the workspace connection |
-| Resume a program | 24 on the workspace connection |
+| Connection | Maximum | Feature requirements |
+| --- | ---: | --- |
+| Foreground workspace | 24 | Minimizing a floating pane requires 9, Undo Close requires 23, and program resume **status** requires 24. |
+| Background monitor and status queries | 9 | These connections read metadata without taking control of a pane. |
+| [File upload](../docs/REX_UPLOADS.md) | 11 | Requires 11 and `upload_begin`. |
+| [File download](../core/src/download.rs) | 19 | Requires `download_begin`. The client checks the method by calling it. |
+| [TCP forwarding](../core/src/forward.rs) | 14 | Requires 14 and ownership of the tunnel block. |
 
-The control connection attaches a session and obtains a ticket for a block. Terminal data uses a separate WebSocket at `/api/data` with subprotocol `rex.data.terminal.v1`. The client restores the snapshot in libghostty and applies the subsequent VT bytes. Data resume uses the stream's reconnect token and byte offset. File transfers use the `rex.data.bytes.v1` subprotocol. [Terminal data](../core/src/data.rs) · [File uploads](../docs/REX_UPLOADS.md)
+The [workspace client](../core/jni/src/engine.rs) reads program resume records for the terminal menu. It passes status fields to Android and discards the command.
+
+## Rex data streams
+
+For a terminal pane (a Rex block), the client attaches to the session and requests a ticket with `data.connect`. A separate [WebSocket](../core/src/data.rs) at `/api/data` uses `rex.data.terminal.v1`. Libghostty restores the initial snapshot and applies subsequent terminal output. [Stream recovery](../docs/connection-recovery.md) uses a reconnect token and byte offset.
+
+File transfers and forwarded TCP connections use `rex.data.bytes.v1` on the same data endpoint.
 
 ## Native display updates
 
-The native actor publishes revisioned updates to the Kotlin renderer. The current JNI envelope starts with `RXT8`. It carries changed metadata and either a full frame, a delta, a clear instruction or an unchanged-frame marker. A missing base revision or a changed pane identity resets the baseline. Grid dimension changes require a full frame.
+The [Rust encoder](../core/jni/src/updates.rs) sends `RXT8` packets over JNI to the [Kotlin decoder](app/src/main/java/io/github/r1x1/concertina/TerminalUpdates.kt). Each packet carries a revision, optional metadata, a main frame update and any pane previews.
 
-Rows include styled cells and hyperlink ranges. Image updates identify pixel data by image ID and generation, and carry placements separately. The encoder tracks the input position independently of visible cursor presentation. This allows the IME to anchor input while a terminal program hides its cursor. [Frame encoder](../core/jni/src/updates.rs)
+The main update can replace, patch, clear or retain the frame. Deltas use the last frame sent to Android. An unknown base revision, a different main pane or a grid resize requires a fresh frame. Additional panes keep separate baselines.
+
+Rows carry styled cells and links. Image IDs and generations let placements change without resending pixels. The keyboard can track the input position even when the program hides its cursor.
