@@ -75,6 +75,9 @@ private enum class OverviewPage(val label: String) {
     val scheme = MaterialTheme.colorScheme
     val map = remember(window) { window.overviewMap() }
     val selected = details.pane.id
+    val previousIndex = remember { mutableIntStateOf(details.index) }
+    val arrival = paneIdentityMotion(selected, details.index.compareTo(previousIndex.intValue))
+    SideEffect { previousIndex.intValue = details.index }
     val previews = remember(frames, selected, screen) {
         if (screen == null) frames else frames + (selected to screen)
     }
@@ -93,7 +96,7 @@ private enum class OverviewPage(val label: String) {
         val gutter = if (maxWidth < 350.dp) 10.dp else 16.dp
         Column(Modifier.fillMaxWidth().heightIn(min = minHeight).verticalScroll(rememberScrollState())
             .padding(horizontal = gutter).padding(top = 12.dp, bottom = 10.dp)) {
-            OverviewIdentity(details, onDismiss)
+            OverviewIdentity(details, onDismiss, arrival)
             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 CalmStatusDot(if (details.ready) workspaceConnectedColor() else scheme.onSurfaceVariant, false)
@@ -109,7 +112,7 @@ private enum class OverviewPage(val label: String) {
                 if (id != selected) onSelect(id)
             }
             OverviewTabs(page) { page = it }
-            Crossfade(page, Modifier.fillMaxWidth(),
+            Crossfade(page, Modifier.fillMaxWidth().then(arrival),
                 animationSpec = tween(FeedbackMillis), label = "Pane details") { current ->
                 Column(Modifier.fillMaxWidth()) {
                     when (current) {
@@ -123,15 +126,15 @@ private enum class OverviewPage(val label: String) {
     }
 }
 
-@Composable private fun OverviewIdentity(details: PaneOverview, onDismiss: () -> Unit) {
+@Composable private fun OverviewIdentity(details: PaneOverview, onDismiss: () -> Unit, arrival: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val pane = details.pane
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(46.dp).background(scheme.primaryContainer, RoundedCornerShape(14.dp)),
+        Box(arrival.size(46.dp).background(scheme.primaryContainer, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center) {
             ProgramIcon(pane.program, Modifier.size(26.dp), scheme.onPrimaryContainer)
         }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).then(arrival)) {
             Text(pane.title, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             val program = pane.program.label + if (details.cached) " (last known)" else ""

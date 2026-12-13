@@ -143,6 +143,25 @@ class PaneOverviewDropdownTest {
         panel().assertDoesNotExist()
     }
 
+    @Test fun switchingBackMidAnimationKeepsTheMapTargetsInPlace() {
+        show()
+        header().performClick()
+        val code = ui.onNodeWithContentDescription("Layout pane concertina")
+        val shell = ui.onNodeWithContentDescription("Layout pane zsh")
+        val original = code.getUnclippedBoundsInRoot()
+        ui.mainClock.autoAdvance = false
+        shell.performClick()
+        ui.mainClock.advanceTimeBy(FeedbackMillis / 2L)
+        shell.assertIsSelected()
+        detail(path).assertDoesNotExist()
+        assertEquals(original, code.getUnclippedBoundsInRoot())
+        code.performClick()
+        ui.mainClock.autoAdvance = true
+        code.assertIsSelected()
+        detail(path).assertIsDisplayed()
+        detail("/tmp").assertDoesNotExist()
+    }
+
     @Test fun wrappedDirectoryUsesToolbarSpaceBeforeScrolling() {
         show(directory = path.repeat(7), toolbarHeight = 160)
         val viewport = ui.onNodeWithTag("viewport")

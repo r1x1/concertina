@@ -39,6 +39,17 @@ fun ConnectedPaneHeader() {
 }
 
 @PreviewTest
+@Preview(name = "selection", widthDp = 320)
+@Composable
+fun PaneMapSelection() {
+    val window = WindowItem("tab", "Android", listOf(BlockItem("a", "Build"), BlockItem("b", "Logs")),
+        layout = listOf(PanePlacement("a", 0f, 0f, .6f, 1f), PanePlacement("b", .6f, 0f, .4f, 1f)))
+    PreviewTheme {
+        PaneLayoutMap(window, "b", emptyMap(), emptyMap(), enabled = true, previews = emptyMap()) {}
+    }
+}
+
+@PreviewTest
 @Preview(name = "long-path", widthDp = 360, heightDp = 720)
 @Preview(name = "short", widthDp = 360, heightDp = 440)
 @Composable
