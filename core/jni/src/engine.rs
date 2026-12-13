@@ -69,7 +69,7 @@ impl Session {
         // Publish intent at admission, even while the actor awaits an older RPC.
         // A refused command must not supersede work that was actually accepted.
         let permit=self.tx.try_reserve().context("terminal command queue is full or closed")?;
-        if matches!(value["type"].as_str(), Some("block" | "session"))
+        if matches!(value["type"].as_str(), Some("block" | "session" | "transfer_tab"))
             && let Some(id) = value["navigationId"].as_u64()
         {
             self.latest_navigation.fetch_max(id, Ordering::AcqRel);
@@ -668,6 +668,10 @@ impl Actor {
             session_details: json!({}),
         }
     }
+    fn supports_tab_transfer(&self) -> bool {
+        self.phase == "connected" && !self.monitoring && self.control.as_ref().is_some_and(|control|
+            control.welcome()["api_revision"] == concertina_core::control::WORKSPACE_API_REVISION)
+    }
     fn supports_program_resume(&self) -> bool {
         self.phase == "connected" && self.control.as_ref().is_some_and(|control|
             control.welcome()["api_revision"].as_u64().is_some_and(|revision| revision >= PROGRAM_RESUME_API_REVISION))
@@ -704,6 +708,7 @@ impl Actor {
                 "mirrorWaiting":self.mirror_waiting,"windows":self.windows,"selectedSession":self.selected_session,"staleSession":self.stale_session,
                 "awaitingPaneSelection":self.awaiting_pane_selection,
                 "serverVersion":self.server_version.version, "serverInfo":self.server_version.metadata(),
+                "supportsTabTransfer":self.supports_tab_transfer(),
                 "supportsProgramResume":supports_program_resume, "programResume":resume.map(|watch|&watch.status),
                 "supportsUndoClose":self.phase=="connected" && self.supports_undo_close,
                 "recentClose":self.recent_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
@@ -2157,6 +2162,81 @@ impl Actor {
         }
         Ok(())
     }
+    // Only an active tab needs a new attachment. Inactive tabs stay detached
+    // until opened so moving one doesn't change the current terminal or claim it.
+    async fn transfer_tab(&mut self, value: &Value) -> Result<Option<Value>> {
+        ensure!(self.visible && !self.paused && !self.creating && !self.restoring_stream()
+            && self.supports_tab_transfer(), "Connect to a Rex server that supports moving tabs");
+        ensure!(value["session"] == self.selected_session && !self.selected_session.is_empty()
+            && value["connectionEpoch"] == self.connection_epoch, "The selected session changed");
+        let destination = value["destination"].as_str().filter(|s| !s.is_empty() && *s != self.selected_session)
+            .context("Choose another session")?;
+        ensure!(self.sessions.as_array().into_iter().flatten().any(|s| s["session_id"] == destination),
+            "The destination session is no longer available");
+        let id = value["id"].as_str().filter(|s| !s.is_empty()).context("Tab ID required")?;
+        let tab = self.windows.as_array().into_iter().flatten().find(|w| w["id"] == id)
+            .context("That tab is no longer available")?;
+        let blocks: BTreeSet<_> = tab["blocks"].as_array().into_iter().flatten()
+            .filter_map(|b| b["id"].as_str().map(str::to_owned)).collect();
+        let follow = blocks.contains(&self.selected_block);
+        ensure!(follow == value["navigationId"].is_u64() && (!follow || value["block"] == self.selected_block),
+            "The active pane changed. Review the tab before moving it.");
+        self.creating = true;
+        self.error.clear();
+        self.publish();
+        // Send the mutation exactly once. A lost reply cannot safely be replayed.
+        let result = self.control.as_mut().context("not connected")?.call("session.transfer_window", json!({
+            "session_id":self.selected_session, "window_id":id, "to_session_id":destination, "focus":follow
+        })).await;
+        if let Err(error) = result {
+            self.creating = false;
+            if missing_terminal(&error) {
+                self.refresh_session_catalog().await?;
+                self.refresh_close_view(None).await?;
+            }
+            return Err(error);
+        }
+
+        self.preview_task = None;
+        self.catalog_previews = None;
+        self.summary_task = None;
+        self.session_details = json!({});
+        self.invalidate_pane_catalog();
+        self.activity_views.extend([self.selected_session.clone(), destination.to_owned()]);
+        self.activity_refresh = tokio::time::Instant::now();
+        self.local_topology = None;
+        self.preview_updates.retain(|id,_| !blocks.contains(id));
+        for block in &blocks {
+            let old_key = crate::activity::pane_key(&self.selected_session, block);
+            if let Some(mut report) = self.progress_reports.remove(&old_key) {
+                report["session"] = json!(destination);
+                self.progress_reports.insert(crate::activity::pane_key(destination,block), report);
+                self.activity_dirty = true;
+            }
+        }
+        if let Some(panes) = self.wsl_directories.get_mut(&self.selected_session) {
+            panes.retain(|id,_| !blocks.contains(id));
+        }
+        if follow {
+            // The source streams ended with the move. Never resume or disown
+            // their block IDs through the old session.
+            self.cancel_stream_recovery();
+            self.commands.discard_input();
+            self.controlled = false;
+            self.data = None;
+            self.data_resume = None;
+            self.retained_floating = None;
+            self.mirror = Default::default();
+            self.owned_blocks.retain(|id| !blocks.contains(id));
+            return Ok(Some(json!({"id":destination,"block":self.selected_block,"navigationId":value["navigationId"]})));
+        }
+        self.refresh_close_view(None).await?;
+        self.creating = false;
+        self.notice = "Tab moved".into();
+        self.publish();
+        Ok(None)
+    }
+
     async fn command(&mut self, value: Value) -> Result<()> {
         let kind=value["type"].as_str().context("command type missing")?;
         ensure!(!self.monitoring || matches!(kind,"monitor"|"connect"|"disconnect"|"network"|"retry"|"activity_seen"),"Background monitor is read-only");
@@ -2503,7 +2583,12 @@ impl Actor {
                 // Swaps preserve split geometry and programs. Do not open, own or resize a pane.
                 self.refresh_view().await?;
             }
-            "session" => {
+            "session" | "transfer_tab" => {
+                let transfer = kind == "transfer_tab";
+                let value = if transfer {
+                    let Some(target) = self.transfer_tab(&value).await? else { return Ok(()) };
+                    target
+                } else { value };
                 let session = value["id"]
                     .as_str()
                     .context("session ID required")?
@@ -2559,6 +2644,7 @@ impl Actor {
                     }
                 }
                 self.navigation_id = value["navigationId"].as_u64().unwrap_or(0);
+                if transfer { self.creating = false; }
                 let attached = match verified {
                     Some(attached) => Ok(attached),
                     None => self.control.as_mut().context("not connected")?.attach(&session).await,
@@ -2582,6 +2668,7 @@ impl Actor {
                     if value["restoreMinimized"] == true { self.restore_minimized(block).await?; }
                     self.open_block(block.to_owned()).await?;
                 }
+                if transfer { self.notice = "Tab moved".into(); }
                 self.publish();
             }
             "block" => {

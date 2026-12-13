@@ -30,6 +30,7 @@ struct Peer {
     acknowledged: Arc<AtomicUsize>,
     methods: Arc<Mutex<Vec<String>>>,
     creations: Arc<Mutex<Vec<Value>>>,
+    transfers: Arc<Mutex<Vec<Value>>>,
     preview_calls: Arc<Mutex<Vec<(String,Value)>>>,
     output: mpsc::Sender<Vec<u8>>,
     task: tokio::task::JoinHandle<()>,
@@ -86,6 +87,8 @@ impl Peer {
         let methods = Arc::new(Mutex::new(Vec::new()));
         let creations = Arc::new(Mutex::new(Vec::new()));
         let creation_log = creations.clone();
+        let transfers = Arc::new(Mutex::new(Vec::new()));
+        let transfer_log = transfers.clone();
         let preview_calls=Arc::new(Mutex::new(Vec::new()));
         let preview_log=preview_calls.clone();
         let (output_tx, output_rx) = mpsc::channel::<Vec<u8>>(128);
@@ -125,6 +128,7 @@ impl Peer {
                 let close_mirror=close_mirror.clone();
                 let views = views.clone();
                 let creations = creation_log.clone();
+                let transfers = transfer_log.clone();
                 let preview_log=preview_log.clone();
                 peers.spawn(async move {
                     #[allow(clippy::result_large_err, reason = "Tungstenite specifies the handshake callback error type")]
@@ -194,6 +198,9 @@ impl Peer {
                                 if !msg.is_text(){continue;}
                                 let request:Value=serde_json::from_str(msg.to_text().unwrap()).unwrap();
                                 let method=request["method"].as_str().unwrap().to_owned();methods.lock().unwrap().push(method.clone());
+                                if method == "session.transfer_window" || (revision == 37 && method == "data.connect") {
+                                    transfers.lock().unwrap().push(request.clone());
+                                }
                                 if method=="client.set_label" && request["payload"]["label"]=="concertina-android-preview" {catalog_reader=true;}
                                 if catalog_reader {preview_log.lock().unwrap().push((method.clone(),request["payload"].clone()));}
                                 let input=method=="com.superlogical.terminal.write" ||
@@ -268,7 +275,11 @@ impl Peer {
                                         else {views.lock().unwrap().pop_front().unwrap_or(view)};
                                 }
                                 if missing.lock().unwrap().take_if(|name| *name == method).is_some() {
-                                    response["error"] = json!({"code":"not_found","message":"gone","status":404});
+                                    response["error"] = if method == "session.transfer_window" {
+                                        json!({"code":"conflict","message":"Destination is full","status":409})
+                                    } else {
+                                        json!({"code":"not_found","message":"gone","status":404})
+                                    };
                                 }
                                 let gate=gate.clone();
                                 let view_replies=view_replies.clone();
@@ -301,6 +312,7 @@ impl Peer {
             acknowledged,
             methods,
             creations,
+            transfers,
             preview_calls,
             output,
             task,
@@ -1286,4 +1298,66 @@ async fn status_events_update_activity_and_programs_without_reads_and_survive_la
     actor.event(event("other","program_status_changed",json!({}))).await.unwrap();
     assert_eq!(actor.activity_pending, BTreeSet::from([crate::activity::pane_key("other","block:test")]));
     assert!(actor.program_pending.is_empty());
+}
+
+#[tokio::test]
+async fn transfers_follow_only_the_active_tab_and_reopen_its_stream_in_the_destination() {
+    for active in [true, false] {
+        let peer = Peer::new(Duration::ZERO, false, false).await;
+        let (mut actor, _) = peer.actor(1, false).await;
+        actor.sessions = json!([{"session_id":"session:test"},{"session_id":"to"}]);
+        actor.windows = json!([
+            {"id":"window:test","blocks":[{"id":"block:test"}]},
+            {"id":"background","blocks":[{"id":"block:other"}]}
+        ]);
+        let id = if active { "window:test" } else { "background" };
+        let mut request = json!({"type":"transfer_tab","id":id,"session":"session:test",
+            "destination":"to","connectionEpoch":1});
+        if active {
+            request["block"] = json!("block:test");
+            request["navigationId"] = json!(3);
+        }
+        assert!(actor.command(request.clone()).await.is_err(), "old server");
+        actor.control = Some(Control::connect_workspace(peer.endpoint.clone(), None).await.unwrap());
+        for (field, stale) in [("connectionEpoch",json!(0)), ("destination",json!("session:test")),
+            ("destination",json!("gone")), ("id",json!("gone")), ("session",json!("other"))] {
+            let mut invalid = request.clone();
+            invalid[field] = stale;
+            assert!(actor.command(invalid).await.is_err());
+        }
+        assert!(peer.transfers.lock().unwrap().is_empty());
+        actor.command(request).await.unwrap();
+        assert!(!actor.creating && actor.data.is_some());
+        assert_eq!(actor.selected_block, "block:test");
+        assert_eq!(actor.selected_session, if active { "to" } else { "session:test" });
+        let calls = peer.transfers.lock().unwrap();
+        assert_eq!(calls.len(), if active { 2 } else { 1 });
+        assert_eq!(calls[0]["method"], "session.transfer_window");
+        assert_eq!(calls[0]["payload"], json!({"session_id":"session:test","window_id":id,
+            "to_session_id":"to","focus":active}));
+        if active {
+            assert_eq!(actor.navigation_id, 3);
+            assert_eq!(calls[1]["method"], "data.connect");
+            assert_eq!(calls[1]["payload"]["session_id"], "to");
+            assert_eq!(calls[1]["payload"]["block_id"], "block:test");
+        }
+    }
+}
+
+#[tokio::test]
+async fn rejected_transfer_keeps_the_source_stream_and_does_not_retry() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let (mut actor, _) = peer.actor(1, false).await;
+    actor.control = Some(Control::connect_workspace(peer.endpoint.clone(), None).await.unwrap());
+    actor.sessions = json!([{"session_id":"session:test"},{"session_id":"to"}]);
+    actor.windows = json!([{"id":"w","blocks":[{"id":"block:test"}]}]);
+    *peer.missing_method.lock().unwrap() = Some("session.transfer_window");
+    actor.execute_command(json!({"type":"transfer_tab","id":"w","session":"session:test",
+        "destination":"to","connectionEpoch":1,"block":"block:test","navigationId":4})).await;
+    assert_eq!(actor.selected_session, "session:test");
+    assert_eq!(actor.selected_block, "block:test");
+    assert!(actor.data.is_some() && actor.controlled && !actor.creating);
+    assert_eq!(actor.navigation_id, 4);
+    assert!(actor.error.contains("Destination is full"));
+    assert_eq!(peer.transfers.lock().unwrap().len(), 1);
 }

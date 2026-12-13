@@ -63,6 +63,27 @@ internal class RexConnection(application: Application, private val scope: Corout
         pendingPaneOrder=PendingPaneOrder(current.selectedSession,window,++paneMoveSerial,order)
         return command("move_pane","session" to current.selectedSession,"window" to window,"id" to id,"before" to before.orEmpty(),"blocks" to org.json.JSONArray(old),"requestId" to paneMoveSerial)
     }
+    fun transferTab(source: String, tab: String, destination: String): Boolean {
+        val current = state.value
+        if (!visible || !foreground || navigationRequest.pending || current.selectedSession != source ||
+            current.tabDestinations(tab).none { it.id == destination }) return false
+        val active = current.windows.first { it.id == tab }.blocks.any { it.id == current.selectedBlock }
+        val args = arrayOf("session" to source, "id" to tab, "destination" to destination,
+            "connectionEpoch" to current.connectionEpoch)
+        if (!active) return command("transfer_tab", *args)
+
+        presentation.flush()
+        cancelDisplay()
+        cancelKeyRepeats()
+        resizeJob?.cancel()
+        resetModifiers()
+        keyboardRequest = ""
+        activation.navigate()
+        restoreWorkspace = false
+        navigationRequest = NavigationRequest(destination, current.selectedBlock, ++navigationSerial)
+        return command("transfer_tab", *args, "block" to current.selectedBlock, "navigationId" to navigationSerial)
+    }
+
     fun moveTab(id: String,before: String?): Boolean {
         val current=state.value
         if(handle==0L || !visible || !foreground || !current.connected || current.creating || navigationRequest.pending) return false

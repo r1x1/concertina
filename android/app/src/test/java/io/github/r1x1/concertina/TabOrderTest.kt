@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TabOrderTest {
+    @Test fun transferOffersOnlyOtherLiveSessionsOnSupportedConnections() {
+        val state = AppState.parse("""{
+            "phase":"connected","supportsTabTransfer":true,"selectedSession":"from",
+            "windows":[{"id":"w","label":"Editor","blocks":[]}],
+            "sessions":[{"session_id":"from"},{"session_id":"to"},{"session_id":"third"}]
+        }""")
+        assertEquals(listOf("to", "third"), state.tabDestinations("w").map { it.id })
+        assertEquals(emptyList<SessionItem>(), state.tabDestinations("gone"))
+        for (unavailable in listOf(state.copy(supportsTabTransfer = false), state.copy(creating = true),
+            state.copy(restoringStream = true), state.copy(phase = "reconnecting"))) {
+            assertEquals(emptyList<SessionItem>(), unavailable.tabDestinations("w"))
+        }
+    }
+
+
     @Test fun relativeMovesPreserveEveryOtherTabAndSupportTheEnd() {
         val ids=listOf("a","b","c","d")
         assertEquals(listOf("c","a","b","d"),moveTabBefore(ids,"c","a"))

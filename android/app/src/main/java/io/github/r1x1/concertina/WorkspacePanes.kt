@@ -166,6 +166,7 @@ private fun workspacePaneInfo(
         visiblePanes.firstOrNull { pane -> pane.id == selected } ?: visiblePanes.firstOrNull() ?: it.blocks.firstOrNull()
     }
     val newPane = paneAnchor?.let { anchor -> { onCreatePane(anchor.id) } }
+    var moving by remember(state.selectedSession, window?.id, state.connectionEpoch) { mutableStateOf(false) }
     var tabMenuOpen by remember(canLongPress, window?.id) { mutableStateOf(false) }
     val tabMenuPress = remember(canLongPress, window?.id) { WorkspaceMenuPress() }
     var rename by remember { mutableStateOf<TerminalRenameTarget?>(null) }
@@ -215,6 +216,7 @@ private fun workspacePaneInfo(
                 window, state.selectedSession, title, tabMenuOpen, { tabMenuOpen = false },
                 onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose,
                 onNewPane = newPane,
+                onMove = if (state.tabDestinations(window.id).isEmpty()) null else ({ moving = true }),
                 anchor = tabMenuPress.anchor,
             )
         }
@@ -241,6 +243,11 @@ private fun workspacePaneInfo(
                 }
             }
         }
+    }
+    if (moving && window != null) {
+        MoveTabDialog(title, state.tabDestinations(window.id), window.blocks.any { it.id == selected }, ready,
+            onMove = { client.transferTab(state.selectedSession, window.id, it) },
+            onClose = { moving = false })
     }
     rename?.let { target ->
         val exists = window != null && (target.tab || window.blocks.any { it.id == target.id })
@@ -326,6 +333,7 @@ private fun workspacePaneInfo(
     onReorder: (() -> Unit)?,
     onRename: (TerminalRenameTarget) -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
+    onMove: (() -> Unit)?,
     onNewPane: (() -> Unit)? = null,
     anchor: Offset? = null,
 ) {
@@ -341,6 +349,10 @@ private fun workspacePaneInfo(
         if (onReorder != null) MenuAction("Reorder tabs", ChromeIcon.MOVE) {
             onDismiss()
             onReorder()
+        }
+        if (onMove != null) MenuAction("Move to session…", ChromeIcon.ARROWS) {
+            onDismiss()
+            onMove()
         }
         MenuAction("Close tab", ChromeIcon.CLOSE, destructive = true) {
             onDismiss()

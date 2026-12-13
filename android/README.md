@@ -14,6 +14,7 @@ Tap the four-window button or swipe right with two fingers to open **Workspace**
 | Add a tab | Tap **+** beside the active session or **New tab** if the session is empty. |
 | Split a pane | Tap **+** in the terminal header or choose **New pane** from the tab menu. New panes open to the right. To stack them vertically, select **Settings → Display → New pane direction → Below**. |
 | Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. Supported servers offer **Undo** after closing a tab or pane. |
+| Move a running tab | Long-press a tab in the active session, choose **Move to session…**, select another session on the same server and tap **Move**. Concertina follows the active tab and leaves other tabs running in the background. |
 | Reorder servers | Open **Workspace → ⋮ → Servers → Reorder**. |
 
 To reorder items, drag a grip or tap it for **Move up** and **Move down**. Moves save immediately. Tap **Done** to finish. Server and session order stays on this device. Moving tabs or panes changes the active Rex session for other clients too.

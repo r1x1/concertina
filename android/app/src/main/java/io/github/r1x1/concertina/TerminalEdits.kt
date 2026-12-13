@@ -1,6 +1,9 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -93,6 +96,81 @@ private fun editableTerminalLabel(label: String)=label.takeUnless {
                 }
             }
             if(rejected) Text("The layout changed. Review it and try again.",style=SettingsType.detail,color=MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+internal fun AppState.tabDestinations(tab: String): List<SessionItem> {
+    if (!connected || !supportsTabTransfer || creating || restoringStream ||
+        selectedSession.isBlank() || windows.none { it.id == tab }) return emptyList()
+    return sessions.filter { it.id.isNotBlank() && it.id != selectedSession }
+}
+
+@Composable internal fun MoveTabDialog(
+    title: String,
+    destinations: List<SessionItem>,
+    active: Boolean,
+    enabled: Boolean,
+    onMove: (String) -> Boolean,
+    onClose: () -> Unit,
+) {
+    var choice by remember { mutableStateOf<String?>(null) }
+    var rejected by remember { mutableStateOf(false) }
+    val destination = destinations.find { it.id == choice }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Move to session") },
+        text = {
+            MoveTabChoices(title, destinations, active, choice, rejected) {
+                choice = it
+                rejected = false
+            }
+        },
+        confirmButton = {
+            Button(enabled = enabled && destination != null, onClick = {
+                if (destination != null && onMove(destination.id)) onClose() else rejected = true
+            }) { Text("Move") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+@Composable internal fun MoveTabChoices(
+    title: String,
+    destinations: List<SessionItem>,
+    active: Boolean,
+    choice: String?,
+    rejected: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("“$title”", style = SettingsType.row, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(if (active) "All panes will keep running. You’ll switch to the new session."
+            else "All panes will keep running. You’ll stay in this session.",
+            style = SettingsType.detail, color = colors.onSurfaceVariant)
+        val labels = destinations.groupingBy { it.label }.eachCount()
+        Column(Modifier.selectableGroup()) {
+            for (session in destinations) {
+                val selected = choice == session.id
+                Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton,
+                    onClick = { onSelect(session.id) }).heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RadioButton(selected, onClick = null)
+                    Column(Modifier.weight(1f)) {
+                        Text(session.label.ifBlank { "Session" }, style = SettingsType.row,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (session.label.isBlank() || labels.getValue(session.label) > 1) {
+                            Text(session.id, style = SettingsType.detail, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        if (destinations.isEmpty() || rejected) {
+            Text("The workspace changed. Review the tab and try again.",
+                style = SettingsType.detail, color = colors.error)
         }
     }
 }
