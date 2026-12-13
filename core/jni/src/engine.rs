@@ -4535,10 +4535,28 @@ while True:
         let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
         let mut actor=Actor::new(shared.clone(),Arc::new(crate::updates::Updates::default()));
         actor.activity=json!((0..256).map(|n|json!({"session":format!("session:{n}"),"block":format!("block:{n}"),"id":"","state":"working","app":"codex","owner":"codex","title":"A reported task title","message":"Work is continuing on this task.","updatedAt":"2026-11-02T00:00:00Z"})).collect::<Vec<_>>());
-        for open in [false,true] {
-            actor.activity_open=open;let mut samples=Vec::new();let mut bytes=0;
-            for i in 0..200 {actor.titles=json!({"pane":format!("Frame {i}")});let start=std::time::Instant::now();actor.publish();let mut state=shared.lock().unwrap();let after=state.revision-1;bytes=crate::updates::encode(&mut state,after).len();samples.push(start.elapsed().as_micros());}
-            samples.sort();println!("activity_open={open} records=256 bytes={bytes} median_us={} p95_us={}",samples[100],samples[190]);
+        // Establish a delivered baseline before measuring title-only updates.
+        actor.publish();
+        crate::updates::encode(&mut shared.lock().unwrap(), 0);
+        assert_eq!(actor.activity_snapshot.as_array().unwrap().len(), 256);
+        for refresh in [false, true] {
+            let mut samples = Vec::new();
+            let mut bytes = 0;
+            for i in 0..200 {
+                actor.titles = json!({"pane":format!("Frame {i}")});
+                actor.activity_dirty = refresh;
+                let start = std::time::Instant::now();
+                actor.publish();
+                let mut state = shared.lock().unwrap();
+                let after = state.revision - 1;
+                bytes += crate::updates::encode(&mut state, after).len();
+                samples.push(start.elapsed().as_secs_f64() * 1e6);
+            }
+            samples.sort_by(f64::total_cmp);
+            let median = (samples[99] + samples[100]) / 2.0;
+            let p95 = samples[189];
+            let mean_bytes = bytes as f64 / samples.len() as f64;
+            println!("refresh_activity={refresh} records=256 mean_bytes={mean_bytes:.1} median_us={median:.2} p95_us={p95:.2}");
         }
     }
 
