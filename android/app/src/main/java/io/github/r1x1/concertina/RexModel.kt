@@ -71,6 +71,13 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var pendingImageTarget: ImageTarget?=null
     internal val images=ImageUploads(application,viewModelScope)
     internal val downloads=FileDownloads(application,viewModelScope)
+    internal val transfers = RemoteTransfers(application, viewModelScope)
+    internal var files by mutableStateOf<RemoteBrowser?>(null)
+    private fun forgetFiles(id: String) {
+        if (files?.pane?.server?.id == id) files = null
+        transfers.forget(id)
+        downloads.forget(id)
+    }
     internal var fileHandling by mutableStateOf(FileHandling.load(preferences))
         private set
     internal fun changeFileHandling(value: FileHandling) {
@@ -572,10 +579,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             ImagePhase.PREPARING,ImagePhase.UPLOADING,ImagePhase.FINISHING -> true
             else -> false
         }
+        val transfer = transfers.active?.takeIf { it.pane.server.id == id }
         return ServerUrlChangeImpact(
             removesForwards=PortForwards.items.any {it.serverId==id},
-            cancelsUpload=uploading,
-            cancelsDownload=downloads.active?.server?.id==id || downloads.pendingSave?.server?.id==id,
+            cancelsUpload=uploading || transfer?.upload == true,
+            cancelsDownload=transfer?.upload == false || downloads.active?.server?.id==id || downloads.pendingSave?.server?.id==id,
         )
     }
     fun saveServer(
@@ -595,7 +603,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             workspaceOutline.forget(old)
             PortForwards.forgetServer(getApplication(),old.id)
             images.forget(old.id)
-            downloads.forget(old.id)
+            forgetFiles(old.id)
             NetworkSettings.forget(old.endpoint,(servers.filterNot {it.id==old.id}+profile).map {it.endpoint})
             removeConnection(old.id)
         }
@@ -623,7 +631,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             NetworkSettings.forget(profile.endpoint,servers.filter {it.id!=id}.map {it.endpoint})
         }
         images.forget(id)
-        downloads.forget(id)
+        forgetFiles(id)
         if(activeServerId==id) serverSwitchSerial++
         desired=desired-id
         removeConnection(id)

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
     onFile: () -> Unit,
     onCopy: () -> Unit,
     onForwards: () -> Unit,
+    onFiles: () -> Unit,
     onDismiss: () -> Unit,
     onClosePane: (() -> Unit)?,
     programResume: ProgramResumeStatus?,
@@ -75,6 +76,10 @@ import androidx.compose.ui.unit.dp
         MenuAction("Attach image", ChromeIcon.IMAGE, enabled = controlled) {
             onDismiss()
             onImage()
+        }
+        MenuAction("Files", ChromeIcon.FOLDER, enabled = ready) {
+            onDismiss()
+            onFiles()
         }
         MenuAction("Port forwarding", ChromeIcon.FORWARD, enabled = ready) {
             onDismiss()

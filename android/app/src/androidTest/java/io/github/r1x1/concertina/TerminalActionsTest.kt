@@ -67,6 +67,15 @@ class TerminalActionsTest {
         ui.runOnIdle { assertEquals(listOf("copy viewport", "dismiss"), actions) }
     }
 
+    @Test fun filesAreAvailableWithoutTakingControl() {
+        val actions = mutableListOf<String>()
+        ui.setContent { PaneMenu(actions) }
+        ui.onNodeWithContentDescription("Terminal actions").performClick()
+        ui.onNodeWithText("Files").performScrollTo().performClick()
+        ui.onNode(isPopup()).assertDoesNotExist()
+        ui.runOnIdle { assertEquals(listOf("dismiss", "files"), actions) }
+    }
+
     @Test fun portForwardingIsAvailableWithoutTakingControl() {
         val actions = mutableListOf<String>()
         ui.setContent { PaneMenu(actions) }
@@ -147,6 +156,7 @@ class TerminalActionsTest {
                     onFile = { actions.add("attach file") },
                     onCopy = { actions.add("copy viewport") },
                     onForwards = { actions.add("port forwarding") },
+                    onFiles = { actions.add("files") },
                     onDismiss = { open = false; actions.add("dismiss") },
                     onClosePane = { actions.add("close pane") },
                     programResume = ProgramResumeStatus("blocked", "Codex", "dir_not_allowed"),

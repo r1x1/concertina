@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, FN_MENU, FN_MACROS, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, NETWORK, SSH }
+private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, FN_MENU, FN_MACROS, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, FILES, NETWORK, SSH }
 
 @Composable internal fun ConcertinaApp(model: RexModel) {
     ProvideFileHandling(model) {
@@ -180,6 +180,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             ImageUploadOverlay(upload, model.images::retry, model.images::cancel, retryable = model.images.retryable)
         }
     }
+    RemoteTransferNotices(model.transfers)
     ForwardLinkUi()
     MessageNotice(PortForwards.notice, error = true) {
         PortForwards.notice = null
@@ -541,6 +542,16 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         onFile = ::attachFileFromPane,
                                         onCopy = ::copyViewport,
                                         onForwards = { go(Page.FORWARDS) },
+                                        onFiles = {
+                                            val server = model.activeServer
+                                            val pane = RemotePane(server, session, block.id, state.usesWsl(server, block.id))
+                                            withUploadNetwork {
+                                                if (model.activeServer == server) {
+                                                    model.files = RemoteBrowser(pane)
+                                                    go(Page.FILES)
+                                                }
+                                            }
+                                        },
                                         onDismiss = { actionsOpen = false },
                                         onClosePane = {
                                             dismissInput()
@@ -690,6 +701,16 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         onSave = { profile ->
                             model.saveServer(server?.id, profile.label, profile.endpoint, profile.icon, profile.windowsShell, profile.wslDistribution)
                         })
+                }
+            }
+            Page.FILES -> {
+                val files = model.files
+                if (files == null || files.pane.server.id != model.activeServerId ||
+                    files.pane.server.endpoint != model.activeServer.endpoint) {
+                    LaunchedEffect(Unit) { back() }
+                } else RemoteFilesSheet(files, model.downloads, model.transfers, withUploadNetwork) {
+                    model.files = null
+                    back()
                 }
             }
             Page.FORWARDS -> PortForwardSheet(model.forwardServers(),model.activeServerId,onClose=::back,

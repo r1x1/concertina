@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
     onQuery: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    placeholder: String = "Search workspace",
 ) {
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
@@ -72,7 +73,7 @@ import androidx.compose.ui.unit.sp
                 .weight(1f)
                 .heightIn(min = 46.dp)
                 .onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = "Search workspace" },
+                .semantics { contentDescription = placeholder },
             textStyle = textStyle.copy(color = colors.onSurface),
             singleLine = true,
             cursorBrush = SolidColor(colors.primary),
@@ -88,7 +89,7 @@ import androidx.compose.ui.unit.sp
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                "Search workspace",
+                                placeholder,
                                 style = textStyle,
                                 color = colors.onSurfaceVariant.copy(alpha = 0.82f),
                                 maxLines = 1,

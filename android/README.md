@@ -31,6 +31,15 @@ The terminal supports scrollback, text selection, links and Kitty graphics. Tap 
 - **Display.** In **Settings → Display → Appearance**, choose **System**, **Light** or **Dark**. Light and dark palettes are saved separately.
 - **Alerts.** With a server connected, enable **Settings → Background alerts → Notify about task updates** for completions and requests for attention. Allow notifications when prompted. Concertina shows a monitoring notification while alerts are on.
 
+## Browse remote files
+
+Choose **⋮ → Files** in a connected pane to open its working directory. Tap a folder to open it or a file to preview it. Tap a breadcrumb to move up. The **⋮** menu can return to the terminal folder, jump to the server’s home folder, or show hidden files. The filter matches the start of a name, ignoring case. Use a longer prefix if Rex returns only part of a large directory.
+
+- Tap the down arrow to download a file or folder. Long-press an item to select several, then tap **Download**. For folders or multiple items, pick a destination folder on the device. Concertina skips symbolic links inside downloaded folders.
+- Tap the up arrow to upload files or a folder into the directory on screen. Check the server and path before confirming. Rex merges matching folders and replaces matching files. This leaves the terminal input untouched.
+
+Browsing requires Rex’s `terminal.list_dir` method. Uploads from Files and multi-item or folder downloads require the Rex filesystem block. Each archive is limited to 10,000 entries and 256 MiB including headers, subject to free space. Downloads of folders or groups with `*`, `?` or `[` in their paths are blocked because Rex can interpret them as patterns.
+
 ## File previews
 
 Tap a highlighted path to preview the file from the pane’s server. Long-press it and choose **Save as…** to keep a copy. **File details → Copy path** copies the remote path. If a preview is unavailable, try **View as text** when offered.

@@ -36,7 +36,7 @@ import java.util.UUID
 internal data class FileDownloadTarget(val server: ServerProfile,val session: String,val block: String,val path: String,
     val wsl: Boolean=false,val line: Int?=null,val endLine: Int?=null) {
     val source: String get()=if(wsl) wslFilePath(path,server.wslDistribution) else path
-    val name=path.substringAfterLast('/').takeUnless {it.isBlank() || it=="." || it==".."} ?: "Download"
+    val name=path.substringAfterLast('/').substringAfterLast('\\').takeUnless {it.isBlank() || it=="." || it==".."} ?: "Download"
 }
 
 internal data class CompletedDownload(
