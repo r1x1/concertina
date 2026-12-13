@@ -147,11 +147,11 @@ import kotlinx.coroutines.*
                     }
                 }
             }
-        }
-        if(blocked) {
-            Row(Modifier.fillMaxWidth().padding(start=16.dp,end=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text("Outside links are disabled in this offline preview.",Modifier.weight(1f),style=SettingsType.detail)
-                ChromeButton(ChromeIcon.CLOSE,"Dismiss message") {blocked=false}
+            // Keep viewport height and scroll position stable when a page tries to navigate.
+            if(blocked) Box(Modifier.align(Alignment.TopCenter)) {
+                InlineNotices {
+                    MessageNotice("Outside links are disabled in this offline preview.") {blocked=false}
+                }
             }
         }
     }

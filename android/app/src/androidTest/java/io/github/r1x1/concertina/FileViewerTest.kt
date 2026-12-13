@@ -321,6 +321,31 @@ class FileViewerTest {
         loaded("Static")
     }
 
+    @Test fun blockedLinkNoticeDoesNotResizeTheHtmlPage() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/index.html")
+        val text=indexedText("<a href='https://example.invalid/'>Outside</a>")
+        ui.setContent {MaterialTheme {FileViewer(target,text,1f,64,64) {}}}
+        ui.waitUntil(15_000) {
+            ui.onAllNodes(hasContentDescription("Find on page") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val page=onView(isAssignableFrom(WebView::class.java))
+        var height=0
+        page.check {view,error->
+            if(error!=null) throw error
+            height=view.height
+            assertTrue(height>0)
+            (view as WebView).evaluateJavascript("document.querySelector('a').click()",null)
+        }
+        val notice="Outside links are disabled in this offline preview."
+        ui.waitUntil(10_000) {ui.onAllNodesWithText(notice).fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText(notice).assertIsDisplayed()
+        page.check {view,error->
+            if(error!=null) throw error
+            assertEquals(height,view.height)
+            assertTrue((view as WebView).url.orEmpty().startsWith("data:"))
+        }
+    }
+
     @Test fun sourceAndTableDefaultsApplyOnOpenAndLocalOverridesStayInTheFile() {
         val target=FileDownloadTarget(server,"session","pane","/tmp/data.csv")
         val text=indexedText("id,name\n42,Maple")
