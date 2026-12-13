@@ -979,9 +979,9 @@ async fn activity_refresh_reuses_the_passive_reader_and_full_scans_refresh_topol
     for _ in 0..2 {
         let result = crate::activity::refresh(peer.endpoint.clone(), vec![pane.clone()], reader.clone()).await.unwrap();
         assert_eq!(result["partial"], false);
-        assert_eq!(result["replace"], json!([crate::activity::pane_key("s", "p")]));
+        assert_eq!(result["snapshots"][crate::activity::pane_key("s", "p")]["status"]["records"], json!([]));
     }
-    let result = crate::activity::scan(peer.endpoint.clone(), reader).await.unwrap();
+    let result = crate::activity::scan(peer.endpoint.clone(), reader, BTreeSet::new()).await.unwrap();
     assert_eq!(result["full"], true);
     let methods = peer.methods.lock().unwrap();
     assert_eq!(methods.iter().filter(|m| m.as_str() == "client.set_label").count(), 1);
@@ -1247,4 +1247,43 @@ async fn view_revisions_coalesce_and_geometry_does_not_rescan_activity() {
     actor.event(event(8)).await.unwrap();
     assert!(actor.view_due.is_none() && !actor.activity_full && actor.activity_views.is_empty());
     assert_eq!(peer.methods.lock().unwrap().iter().filter(|m| *m == "session.view").count(), 1);
+}
+
+#[tokio::test]
+async fn status_events_update_activity_and_programs_without_reads_and_survive_late_snapshots() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let (mut actor, _) = peer.actor(1, false).await;
+    actor.windows = json!([{"id":"w","blocks":[{"id":"block:test"}]}]);
+    let pane = |sid| json!({"session":{"session_id":sid},"window":{"window_id":"w"},"block":{"block_id":"block:test"}});
+    actor.activity_panes = json!([pane("session:test"),pane("other")]);
+    let owner = json!({"pid":4,"name":"node"});
+    let snapshot = json!({"process":{"foreground":owner},"status":{"records":[]},
+        "title":{"owner":owner,"title":"Live task"}});
+    let batch = || PaneMetadata { value:json!({"snapshots":{"block:test":snapshot},"working":[]}), directories:vec![] };
+    actor.apply_program_details(batch());
+    actor.metadata.entry(crate::activity::pane_key("other","block:test")).or_default().merge(&snapshot,0);
+    let event = |sid, name, payload: Value| json!({"payload":{"type":"session_event","payload":{
+        "session_id":sid,"event":{"type":"block_event","payload":{"block_id":"block:test",
+            "creator_name":"com.superlogical.terminal","name":name,"payload":payload}}}}});
+    let report = |state| json!({"id":"","record":{"owner":owner,"app":"codex","state":state}});
+    actor.event(event("session:test","program_status_changed",report("working"))).await.unwrap();
+    assert_eq!(actor.working, json!(["block:test"]));
+    assert_eq!(actor.programs["block:test"][0], "codex");
+    assert_eq!(actor.activity[0]["title"], "Live task");
+    actor.event(event("other","program_status_changed",report("done"))).await.unwrap();
+    actor.event(event("session:test","program_status_changed",json!({"id":"sub","record":{
+        "id":"sub","state":"blocked","title":"Permission","owner":owner}}))).await.unwrap();
+    actor.apply_program_details(batch());
+    assert_eq!(actor.attention_count, 2);
+    assert_eq!(actor.activity.as_array().unwrap().len(), 3);
+    actor.event(event("session:test","program_status_removed",json!({"ids":["","sub"]}))).await.unwrap();
+    actor.apply_program_details(batch());
+    assert_eq!(actor.working, json!([]));
+    assert_eq!(actor.programs["block:test"], json!(["node"]));
+    assert_eq!(actor.attention_count, 1);
+    assert_eq!(actor.activity[0]["session"], "other");
+    assert!(actor.activity_pending.is_empty() && actor.program_pending.is_empty() && !actor.activity_full);
+    actor.event(event("other","program_status_changed",json!({}))).await.unwrap();
+    assert_eq!(actor.activity_pending, BTreeSet::from([crate::activity::pane_key("other","block:test")]));
+    assert!(actor.program_pending.is_empty());
 }

@@ -87,9 +87,9 @@ async fn attach_all(control: &mut Control) -> Result<Value> {
     Ok(control.call("session.attach_all", json!({"event_scope":"session"})).await?["sessions"].clone())
 }
 async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::time::Instant)
-    -> Result<(Vec<Value>, Vec<String>, bool)> {
-    let mut items = Vec::new();
-    let mut replaced = Vec::new();
+    -> Result<(Value, bool)> {
+    let mut snapshots = json!({});
+    let mut count = 0;
     let mut partial = false;
     for batch in panes.chunks(8) {
         if tokio::time::Instant::now() >= deadline {partial=true;break;}
@@ -109,11 +109,11 @@ async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::tim
             let bid=pane["block"]["block_id"].as_str().unwrap();
             match status {
                 Ok(status) if status["records"].as_array().is_some_and(|v|!v.is_empty()) => {
-                    active.push((pane,status,pane_key(sid,bid)));
+                    active.push((status,pane_key(sid,bid)));
                     queries.extend(["process","title"].map(|method|super::engine::terminal_read(sid,bid,method)));
                 }
-                Ok(_) => replaced.push(pane_key(sid,bid)),
-                Err(error) if super::engine::missing_terminal(&error) => replaced.push(pane_key(sid,bid)),
+                Ok(_) => snapshots[pane_key(sid,bid)] = json!({"status":{"records":[]}}),
+                Err(error) if super::engine::missing_terminal(&error) => snapshots[pane_key(sid,bid)] = json!({"status":{"records":[]}}),
                 Err(_) => partial=true,
             }
         }
@@ -121,20 +121,20 @@ async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::tim
             partial=true;break;
         };
         let mut results=results?.into_iter();
-        for (pane,status,key) in active {
+        for (status,key) in active {
             let process=results.next().unwrap();
             let title=results.next().unwrap().unwrap_or(Value::Null);
             if let Ok(process)=process {
-                replaced.push(key);
-                let found=records(&process,&status,&title,&pane["session"],&pane["window"],&pane["block"]);
-                let remaining=1024-items.len();
-                if found.len()>remaining {partial=true;}
-                items.extend(found.into_iter().take(remaining));
+                count += status["records"].as_array().unwrap().len();
+                snapshots[key] = json!({"process":process,"status":status,"title":title});
             } else {partial=true;}
         }
-        if items.len()==1024 {partial=true;break;}
+        if count>=1024 {partial=true;break;}
     }
-    Ok((items,replaced,partial))
+    Ok((snapshots,partial))
+}
+pub fn key(pane: &Value) -> String {
+    pane_key(pane["session"]["session_id"].as_str().unwrap_or(""), pane["block"]["block_id"].as_str().unwrap_or(""))
 }
 pub fn view_panes<'a>(session: &'a Value, view: &'a Value) -> impl Iterator<Item=Value> + 'a {
     view["windows"].as_array().into_iter().flatten().flat_map(move |window| {
@@ -164,7 +164,7 @@ pub async fn views(endpoint: Endpoint, sessions: Vec<Value>, reader: ReaderCache
     }).await.context("Activity view refresh timed out")?
 }
 
-pub async fn scan(endpoint: Endpoint, reader: ReaderCache)->Result<Value> {
+pub async fn scan(endpoint: Endpoint, reader: ReaderCache, shared: std::collections::BTreeSet<String>)->Result<Value> {
     tokio::time::timeout(Duration::from_secs(15),async {
         let (mut control,sessions)=match reader.take("").await {
             Some(mut control)=>{
@@ -191,17 +191,19 @@ pub async fn scan(endpoint: Endpoint, reader: ReaderCache)->Result<Value> {
                 }
             }
         }
-        let (items,replaced,incomplete)=read_panes(&mut control,&panes,deadline).await?;
+        // Foreground batches already read all three fields on the program connection.
+        let passive: Vec<_> = panes.iter().filter(|p| !shared.contains(&key(p))).cloned().collect();
+        let (snapshots,incomplete)=read_panes(&mut control,&passive,deadline).await?;
         if !partial && !incomplete {reader.park(String::new(),control);}
-        Ok::<_,anyhow::Error>(json!({"full":true,"revisions":revisions,"items":items,"replace":replaced,"panes":panes,"partial":partial || incomplete}))
+        Ok::<_,anyhow::Error>(json!({"full":true,"revisions":revisions,"snapshots":snapshots,"panes":panes,"partial":partial || incomplete}))
     }).await.context("Activity refresh timed out")?
 }
 pub async fn refresh(endpoint: Endpoint,panes: Vec<Value>,reader: ReaderCache)->Result<Value> {
     tokio::time::timeout(Duration::from_secs(15),async {
         let mut control=match reader.take("").await {Some(c)=>c,None=>open(endpoint).await?.0};
-        let (items,replaced,partial)=read_panes(&mut control,&panes,tokio::time::Instant::now()+Duration::from_secs(10)).await?;
+        let (snapshots,partial)=read_panes(&mut control,&panes,tokio::time::Instant::now()+Duration::from_secs(10)).await?;
         if !partial {reader.park(String::new(),control);}
-        Ok::<_,anyhow::Error>(json!({"full":false,"items":items,"replace":replaced,"partial":partial}))
+        Ok::<_,anyhow::Error>(json!({"full":false,"snapshots":snapshots,"partial":partial}))
     }).await.context("Activity refresh timed out")?
 }
 #[cfg(test)] mod tests {

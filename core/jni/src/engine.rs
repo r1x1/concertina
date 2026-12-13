@@ -557,7 +557,10 @@ struct Actor {
     activity_snapshot: Arc<Value>,
     activity_dirty: bool,
     activity_panes: Value,
-    activity_titles: BTreeMap<String,Value>,
+    metadata: BTreeMap<String,crate::metadata::Metadata>,
+    metadata_serial: u64,
+    activity_started: u64,
+    program_started: u64,
     activity_initialized: bool,
     activity_full: bool,
     activity_inflight_full: bool,
@@ -650,7 +653,7 @@ impl Actor {
             pane_catalog_stale: true,
             activity_reader:ReaderCache::default(),program_reader:ReaderCache::default(),
             activity_open:false,monitoring:false,activity_task:None,activity_refresh:tokio::time::Instant::now(),
-            activity:json!([]),activity_snapshot:Arc::default(),activity_dirty:true,activity_panes:json!([]),activity_titles:BTreeMap::new(),activity_initialized:false,activity_full:false,activity_inflight_full:false,activity_pending:BTreeSet::new(),activity_inflight:BTreeSet::new(),activity_seen:json!({}),attention_count:0,activity_error:String::new(),activity_partial:false,
+            activity:json!([]),activity_snapshot:Arc::default(),activity_dirty:true,activity_panes:json!([]),metadata:BTreeMap::new(),metadata_serial:0,activity_started:0,program_started:0,activity_initialized:false,activity_full:false,activity_inflight_full:false,activity_pending:BTreeSet::new(),activity_inflight:BTreeSet::new(),activity_seen:json!({}),attention_count:0,activity_error:String::new(),activity_partial:false,
             program_task: None, program_pending: BTreeSet::new(), program_debounce: tokio::time::Instant::now(),
             programs: json!({}),
             directories: json!({}),
@@ -742,6 +745,7 @@ impl Actor {
 
         let mut park_data_at: Option<tokio::time::Instant> = None;
         let mut animation_at:Option<tokio::time::Instant>=None;
+        let mut reconcile = tokio::time::Instant::now() + Duration::from_secs(600);
         let mut heartbeat = tokio::time::interval(Duration::from_secs(120));
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         heartbeat.tick().await;
@@ -987,14 +991,26 @@ impl Actor {
                                     .filter_map(|(id,v)| Some((id.clone(),v.as_u64()?))).collect();
                                 self.activity_panes=value["panes"].clone();
                             }
-                            let next=if full && !partial {value["items"].clone()} else {
-                                let replaced:BTreeSet<_>=value["replace"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                                let mut items:Vec<_>=self.activity.as_array().into_iter().flatten().filter(|item|
-                                    !replaced.contains(crate::activity::pane_key(item["session"].as_str().unwrap_or(""),item["block"].as_str().unwrap_or("")).as_str())).cloned().collect();
-                                items.extend(value["items"].as_array().into_iter().flatten().cloned());items.truncate(1024);json!(items)
-                            };
-                            if self.activity!=next {self.activity=next;self.activity_dirty=true;}
+                            for (key, snapshot) in value["snapshots"].as_object().into_iter().flatten() {
+                                self.metadata.entry(key.clone()).or_default().merge(snapshot, self.activity_started);
+                            }
+                            if full {
+                                self.prune_metadata();
+                                if !partial {
+                                    self.activity = json!([]);
+                                    self.activity_dirty = true;
+                                    // A foreground read can be cancelled by hiding or switching
+                                    // sessions. Fall back for panes it didn't populate.
+                                    for pane in self.activity_panes.as_array().into_iter().flatten() {
+                                        let key = crate::activity::key(pane);
+                                        if self.metadata.get(&key).is_none_or(|cache| !cache.status.is_object()) {
+                                            self.activity_pending.insert(key);
+                                        }
+                                    }
+                                }
+                            }
                             self.activity_partial=partial || !full && self.activity_partial;self.activity_error.clear();
+                            self.refresh_cached_activity(None);
                         },
                         Err(e)=>{
                             self.activity_error=e.to_string();self.activity_refresh=tokio::time::Instant::now()+Duration::from_secs(5);
@@ -1002,9 +1018,6 @@ impl Actor {
                         }
                     }
                     self.activity_inflight.clear();
-                    for cached in self.activity_titles.values() {
-                        if crate::activity::apply_title(&mut self.activity,cached["session"].as_str().unwrap_or(""),cached["block"].as_str().unwrap_or(""),&cached["event"]) {self.activity_dirty=true;}
-                    }
                     self.attention_count=crate::activity::attention_count(&self.activity,&self.activity_seen);
                     self.publish();
                 },
@@ -1067,12 +1080,18 @@ impl Actor {
                             self.publish();
                             continue;
                         }
+                        self.metadata_serial += 1;
+                        self.activity_started = self.metadata_serial;
                         self.activity_inflight_full=self.activity_full;
                         self.activity_inflight=std::mem::take(&mut self.activity_pending);
                         self.activity_task=if self.activity_full {
                             self.activity_views.clear();
                             self.local_topology = None;
-                            self.activity_full=false;Some(Box::pin(crate::activity::scan(self.endpoint.clone().unwrap(),self.activity_reader.clone())))
+                            self.activity_full = false;
+                            let shared = if programs_due && self.program_refresh <= now {
+                                self.live_metadata_keys()
+                            } else { BTreeSet::new() };
+                            Some(Box::pin(crate::activity::scan(self.endpoint.clone().unwrap(),self.activity_reader.clone(),shared)))
                         } else {
                             let panes=self.activity_panes.as_array().into_iter().flatten().filter(|p|
                                 self.activity_inflight.contains(&crate::activity::pane_key(p["session"]["session_id"].as_str().unwrap_or(""),p["block"]["block_id"].as_str().unwrap_or("")))).cloned().collect();
@@ -1089,6 +1108,8 @@ impl Actor {
                         }
                         self.program_debounce = now + Duration::from_secs(1);
                         if !ids.is_empty() {
+                            self.metadata_serial += 1;
+                            self.program_started = self.metadata_serial;
                             self.program_task=Some(program_task(self.endpoint.clone().unwrap(),self.selected_session.clone(),ids.into_iter().collect(),self.program_reader.clone()));
                         }
                     }
@@ -1110,6 +1131,10 @@ impl Actor {
                     }
                 },
                 _=async {if active && connected {heartbeat.tick().await;}else{pending::<()>().await;}}=>{
+                    if tokio::time::Instant::now() >= reconcile {
+                        self.activity_full = true;
+                        reconcile = tokio::time::Instant::now() + Duration::from_secs(600);
+                    }
                     if let Some(c)=&mut self.control && let Err(e)=c.ping().await {self.recover(e);}
                     else if let Some(d)=&mut self.data && let Err(e)=d.ping().await {self.stream_failed(e);}
                 },
@@ -1146,7 +1171,7 @@ impl Actor {
         self.activity_task=None;
         self.program_reader=ReaderCache::default();self.program_task = None;self.program_pending.clear();
         self.preview_updates.clear();
-        self.session_details = json!({});self.activity=json!([]);self.activity_dirty=true;self.activity_panes=json!([]);self.activity_titles.clear();self.attention_count=0;self.activity_pending.clear();self.activity_inflight.clear();self.activity_initialized=false;self.activity_full=false;self.activity_error.clear();self.activity_partial=false;
+        self.session_details = json!({});self.activity=json!([]);self.activity_dirty=true;self.activity_panes=json!([]);self.metadata.clear();self.attention_count=0;self.activity_pending.clear();self.activity_inflight.clear();self.activity_initialized=false;self.activity_full=false;self.activity_error.clear();self.activity_partial=false;
         self.clear_program_metadata();
         self.wsl_directories.clear();
         self.retry = None;
@@ -1296,6 +1321,9 @@ impl Actor {
         self.activity_views.clear();
         self.local_topology = None;
         self.activity_revisions.clear();
+        self.metadata.clear();
+        self.title_events.clear();
+        self.process_events.clear();
         let (session, block) = self.startup_target.as_ref()
             .map(|(s,b)| (s,b)).unwrap_or((&self.selected_session,&self.selected_block));
         let mut bootstrap = None;
@@ -1649,8 +1677,9 @@ impl Actor {
             return;
         }
         for pane in next.iter().filter(|p| !previous.contains(p)) {
-            if let Some(id) = pane["block"]["block_id"].as_str() {
-                self.activity_pending.insert(crate::activity::pane_key(sid, id));
+            let key = crate::activity::key(pane);
+            if !self.metadata.contains_key(&key) && (sid != self.selected_session || !self.visible) {
+                self.activity_pending.insert(key);
             }
         }
         panes.retain(|pane| pane["session"]["session_id"] != sid);
@@ -1659,6 +1688,8 @@ impl Actor {
             next.iter().any(|pane| pane["block"]["block_id"] == item["block"]));
         self.attention_count = crate::activity::attention_count(&self.activity, &self.activity_seen);
         self.activity_dirty = true;
+        self.prune_metadata();
+        self.refresh_cached_activity(None);
         if sid != self.selected_session { self.invalidate_pane_catalog(); }
     }
 
@@ -1676,8 +1707,96 @@ impl Actor {
         }
         self.pane_catalog = value;
     }
+    fn live_metadata_keys(&self) -> BTreeSet<String> {
+        self.windows.as_array().into_iter().flatten().flat_map(|w| w["blocks"].as_array().into_iter().flatten())
+            .filter_map(|b| b["id"].as_str()).map(|id| crate::activity::pane_key(&self.selected_session, id)).collect()
+    }
+
+    fn prune_metadata(&mut self) {
+        let mut live = self.live_metadata_keys();
+        live.extend(self.activity_panes.as_array().into_iter().flatten().map(crate::activity::key));
+        self.metadata.retain(|key,_| live.contains(key));
+    }
+
+    fn refresh_cached_activity(&mut self, changed: Option<&BTreeSet<String>>) {
+        let items = self.activity.as_array_mut().unwrap();
+        for pane in self.activity_panes.as_array().into_iter().flatten() {
+            let key = crate::activity::key(pane);
+            if changed.is_some_and(|keys| !keys.contains(&key)) { continue; }
+            let Some(cache) = self.metadata.get(&key) else { continue };
+            if !cache.status.is_object() { continue; }
+            let matches = |item: &&Value| item["session"] == pane["session"]["session_id"]
+                && item["block"] == pane["block"]["block_id"];
+            let next = crate::activity::records(&cache.process, &cache.status, &cache.title,
+                &pane["session"], &pane["window"], &pane["block"]);
+            if items.iter().filter(matches).eq(&next) { continue; }
+            items.retain(|item| !matches(&item));
+            if items.len() + next.len() > 1024 { self.activity_partial = true; }
+            items.extend(next.into_iter().take(1024 - items.len()));
+            self.activity_dirty = true;
+        }
+        self.attention_count = crate::activity::attention_count(&self.activity, &self.activity_seen);
+    }
+
+    fn program_values(details: &mut Value, id: &str, cache: &crate::metadata::Metadata) {
+        let process = &cache.process;
+        let status = &cache.status;
+        let title = &cache.title;
+        details["programs"][id] = program_candidates(process,status,title);
+        details["owners"][id] = json!({"pid":process["foreground"]["pid"],"name":process["foreground"]["name"]});
+        details["titles"][id] = json!(program_title(process,status,title));
+        if program_working(process,status) { details["working"].as_array_mut().unwrap().push(json!(id)); }
+    }
+
+    fn metadata_event(&mut self, sid: &str, id: &str, name: &str, payload: &Value) {
+        let key = crate::activity::pane_key(sid,id);
+        let local = sid == self.selected_session && pane_window(&self.windows,id).is_some();
+        let known = self.activity_panes.as_array().into_iter().flatten()
+            .any(|p| p["session"]["session_id"] == sid && p["block"]["block_id"] == id);
+        if !known && !local && !self.metadata.contains_key(&key) {
+            if name != "title_changed" {
+                self.activity_views.insert(sid.to_owned());
+                if self.activity_task.is_some() && self.activity_pending.len() < 256 {
+                    self.activity_pending.insert(key);
+                }
+            }
+            return;
+        }
+        self.metadata_serial += 1;
+        let cache = self.metadata.entry(key.clone()).or_default();
+        if name == "title_changed" && cache.process["foreground"]["pid"].is_number()
+            && !same_process(&cache.process["foreground"], &payload["owner"]) { return; }
+        let complete = cache.event(name, payload, self.metadata_serial);
+        if name == "title_changed" { return; }
+        if !complete {
+            if local && self.visible { self.program_pending.insert(id.to_owned()); }
+            else if known { self.activity_pending.insert(key.clone()); }
+        }
+        if local && cache.process.is_object() {
+            let mut details = json!({"working":[]});
+            Self::program_values(&mut details, id, cache);
+            self.apply_program_details(PaneMetadata {value:details, directories:vec![]});
+        }
+        self.refresh_cached_activity(Some(&BTreeSet::from([key])));
+    }
+
     fn apply_program_details(&mut self, batch: PaneMetadata<String>) {
-        let details = batch.value;
+        let mut details = batch.value;
+        let mut updated = BTreeSet::new();
+        if let Some(snapshots) = details["snapshots"].take().as_object() {
+            for (id, snapshot) in snapshots {
+                if pane_window(&self.windows, id).is_none() { continue; }
+                let key = crate::activity::pane_key(&self.selected_session,id);
+                let cache = self.metadata.entry(key.clone()).or_default();
+                cache.merge(snapshot, self.program_started);
+                if snapshot["status"].is_object() && self.activity_started <= self.program_started {
+                    self.activity_pending.remove(&key);
+                }
+                Self::program_values(&mut details, id, cache);
+                updated.insert(key);
+            }
+        }
+        if !updated.is_empty() { self.refresh_cached_activity(Some(&updated)); }
         if !self.progress_reports.is_empty() {self.activity_dirty=true;}
         let live:BTreeSet<_>=self.windows.as_array().into_iter().flatten().flat_map(|w|
             w["blocks"].as_array().into_iter().flatten().filter_map(|b|b["id"].as_str())).collect();
@@ -1779,7 +1898,6 @@ impl Actor {
                 if self.progress_reports.remove(&crate::activity::pane_key(&self.selected_session,id)).is_some() {self.activity_dirty=true;}
                 self.program_pending.insert(id.to_owned());
             },
-            "program_status_changed" | "program_status_removed" => { self.program_pending.insert(id.to_owned()); },
             _=>()
         }
     }
@@ -1824,27 +1942,19 @@ impl Actor {
                         return Ok(());
                     }
                     if (name=="child_exited" || (name=="process_changed" && sid!=self.selected_session)) && self.progress_reports.remove(&crate::activity::pane_key(sid,id)).is_some() {self.activity_dirty=true;self.publish();}
-                    if matches!(name,"program_status_changed"|"program_status_removed"|"process_changed"|"child_exited") {
-                        let key=crate::activity::pane_key(sid,id);
-                        if self.activity_panes.as_array().into_iter().flatten().any(|p|
-                            p["session"]["session_id"]==sid && p["block"]["block_id"]==id) {self.activity_pending.insert(key);} else {self.activity_full=true;}
-                    }
-                    if name=="title_changed" {
-                        self.activity_titles.insert(crate::activity::pane_key(sid,id),json!({"session":sid,"block":id,"event":block["payload"]}));
-                        if self.activity_titles.len() > 1024
-                            && let Some(key) = self.activity_titles.keys().next().cloned()
-                        {
-                            self.activity_titles.remove(&key);
-                        }
+                    if matches!(name,"program_status_changed"|"program_status_removed"|"process_changed"|"child_exited"|"title_changed") {
+                        self.metadata_event(sid,id,name,&block["payload"]);
                     }
                     if sid==self.selected_session {
                         self.program_event(id,name,&block["payload"]);
                         if matches!(name,"title_changed"|"process_changed"|"program_status_changed"|"program_status_removed"|"child_exited") {self.publish();}
-                    } else if matches!(name, "child_exited" | "process_changed")
-                        && let Some(panes) = self.wsl_directories.get_mut(sid)
-                        && (name == "child_exited" || panes.get(id).is_some_and(|dir| !dir.owned_by(&block["payload"]["foreground"])))
-                    {
-                        panes.remove(id);
+                    } else if matches!(name, "program_status_changed" | "program_status_removed" | "process_changed" | "child_exited") {
+                        if self.activity_dirty { self.publish(); }
+                        if let Some(panes) = self.wsl_directories.get_mut(sid)
+                            && (name == "child_exited" || name == "process_changed" && panes.get(id).is_some_and(|dir| !dir.owned_by(&block["payload"]["foreground"])))
+                        {
+                            panes.remove(id);
+                        }
                     } else if name=="title_changed" && crate::activity::apply_title(&mut self.activity,sid,id,&block["payload"]) {
                         self.activity_dirty=true;self.publish();
                     }
@@ -3234,20 +3344,16 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: R
             .collect();
         let mut paths=control.read_batch(pwd_calls).await?.into_iter();
         let mut results=results.into_iter();
-        let mut details=json!({"programs":{},"titles":{},"owners":{},"working":[]});
+        let mut details=json!({"snapshots":{},"programs":{},"titles":{},"owners":{},"working":[]});
         let mut directories = Vec::new();
         for id in batch {
             let process=results.next().unwrap();
             let status=results.next().unwrap().unwrap_or(Value::Null);
             let title=results.next().unwrap().unwrap_or(Value::Null);
             if let Ok(process)=process {
-                details["programs"][&id]=program_candidates(&process,&status,&title);
-                details["owners"][&id]=json!({"pid":process["foreground"]["pid"],"name":process["foreground"]["name"]});
-                let title=program_title(&process,&status,&title);
+                details["snapshots"][&id] = json!({"process":process,"status":status,"title":title});
                 let pwd=crate::shell_directory::needs_reported_directory(&process).then(||paths.next().unwrap().ok()).flatten();
                 directories.push((id.clone(), crate::shell_directory::directory(&process, pwd.as_ref())));
-                details["titles"][&id]=json!(title);
-                if program_working(&process,&status) { details["working"].as_array_mut().unwrap().push(json!(id)); }
             }
         }
         Ok(Some((PaneMetadata { value: details, directories },(control,session,ids,reader))))
