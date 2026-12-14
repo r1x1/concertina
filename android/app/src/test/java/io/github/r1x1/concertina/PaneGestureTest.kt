@@ -40,4 +40,34 @@ class PaneGestureTest {
         assertEquals(PaneGesture.Result.NONE, g.finish(10f, 100f))
         assertEquals(PaneGesture.Result.NONE, g.finish(10f, 100f))
     }
+
+    @Test fun aDiagonalStartCanBecomeASwipeInEitherDirection() {
+        for (sign in listOf(-1f, 1f)) {
+            val g = gesture()
+            g.begin(0f, 0f)
+            g.move(sign * 10f, -17f)
+            g.move(sign * 38f, -41f)
+            assertTrue(g.moved)
+            assertFalse(g.scrolling)
+            assertFalse(g.dragging)
+            g.move(sign * 64f, -38f)
+            assertTrue(g.dragging)
+            assertEquals(if (sign > 0) PaneGesture.Result.PREVIOUS else PaneGesture.Result.NEXT,
+                g.finish(sign * 190f, 48f))
+        }
+    }
+
+    @Test fun clearVerticalMotionLocksScrollingEvenIfTheFingerTurns() {
+        val g = gesture()
+        g.begin(0f, 0f)
+        g.move(2f, 9f)
+        assertTrue(g.scrolling)
+        g.move(150f, 20f)
+        assertFalse(g.dragging)
+        assertEquals(PaneGesture.Result.NONE, g.finish(150f, 20f))
+        g.begin(0f, 0f)
+        g.move(30f, -49f)
+        assertTrue(g.scrolling)
+        assertEquals(PaneGesture.Result.NONE, g.finish(150f, 20f))
+    }
 }

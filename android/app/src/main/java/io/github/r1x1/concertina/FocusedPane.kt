@@ -258,7 +258,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         Modifier
             .fillMaxSize()
             .onSizeChanged { width = it.width }
-            .loadingSwipes(swipe, session, block, canSwipe && !live, dragPane, releasePane)
+            .paneSurfaceSwipes(swipe, session, block, canSwipe, dragPane, releasePane)
             .background(backdrop)
             .clipToBounds(),
     ) {
@@ -416,40 +416,41 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     }
 }
 
-// Listen outside the moving cards so a drag can finish even if the first live frame arrives mid-gesture.
-@Composable private fun Modifier.loadingSwipes(
+// A live terminal owns touches it accepts. The stationary surface handles everything
+// left uncovered by a slide or fading preview, even if a live frame arrives mid-drag.
+@Composable private fun Modifier.paneSurfaceSwipes(
     swipe: PaneSwipe, session: String, block: String, enabled: Boolean,
     onDrag: (Float, Boolean) -> Unit, onRelease: (Float, Float) -> Unit,
 ): Modifier {
-    val loading by rememberUpdatedState(enabled)
+    val canSwipe by rememberUpdatedState(enabled)
     val drag by rememberUpdatedState(onDrag)
     val release by rememberUpdatedState(onRelease)
     return pointerInput(swipe, session, block) {
-        val pass = PointerEventPass.Initial
-        val slop = viewConfiguration.touchSlop
+        val gesture = PaneGesture(viewConfiguration.touchSlop, 48.dp.toPx())
         awaitEachGesture {
-            val down = awaitFirstDown(pass = pass)
-            if (!loading || down.type != PointerType.Touch) return@awaitEachGesture
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            if (down.isConsumed || !canSwipe || down.type != PointerType.Touch) return@awaitEachGesture
+            gesture.begin(down.position.x, down.position.y)
             val velocity = VelocityTracker()
             velocity.addPosition(down.uptimeMillis, down.position)
             var dragging = false
             try {
                 while (true) {
-                    val change = awaitPointerEvent(pass).changes.singleOrNull() ?: break
-                    if (change.isConsumed || change.id != down.id) break
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                    if (!canSwipe || change.isConsumed || change.id != down.id) break
                     val delta = change.position - down.position
                     velocity.addPosition(change.uptimeMillis, change.position)
-                    val horizontal = abs(delta.x) > abs(delta.y) * 1.5f
-                    if (!dragging && abs(delta.y) > slop && abs(delta.y) > abs(delta.x)) break
                     if (!change.pressed) {
-                        if (dragging && horizontal) {
+                        if (dragging && gesture.horizontalAt(change.position.x, change.position.y)) {
                             change.consume()
                             dragging = false
                             release(delta.x, velocity.calculateVelocity().x)
                         }
                         break
                     }
-                    if (dragging || horizontal && abs(delta.x) > slop) {
+                    gesture.move(change.position.x, change.position.y)
+                    if (gesture.scrolling) break
+                    if (gesture.dragging) {
                         change.consume()
                         dragging = true
                         drag(delta.x, true)

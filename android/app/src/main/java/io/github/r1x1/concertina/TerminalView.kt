@@ -88,9 +88,7 @@ class TerminalView(context: Context) : View(context) {
     internal var onFocusTap: (()->Unit)?=null
     private val acceptsPointer: Boolean get()=interactive || onFocusTap!=null
     private var startX=0f
-    private var startY=0f
-    private var dragging=false
-    private var scrolling=false
+    private val scrolling get() = paneGesture.scrolling
     private var lastScrollY=0f
     private var scrollPixels=0f
     private var lastFlingY=0
@@ -835,21 +833,17 @@ class TerminalView(context: Context) : View(context) {
         sample.offsetLocation(event.rawX-event.x,event.rawY-event.y)
         touchVelocity?.addMovement(sample);sample.recycle()
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {suppressScrollTap=!scrollFling.isFinished || scrollTranslation!=0f;scrollFling.abortAnimation();scrollMotion.reset();invalidate();rememberPress(event.x,event.y);pressX=event.x;pressY=event.y;removeCallbacks(longPress);postDelayed(longPress,ViewConfiguration.getLongPressTimeout().toLong());wheelCol=((event.x-insetHorizontal)/cellWidth).toInt();wheelRow=((event.y-insetTop)/cellHeight).toInt();scrollFling.abortAnimation();startX=event.rawX;startY=event.rawY;lastScrollY=event.rawY;scrollPixels=0f;scrollMotion.reset();scrolling=false;dragging=false;paneGesture.begin(event.rawX, event.rawY)}
+            MotionEvent.ACTION_DOWN -> {suppressScrollTap=!scrollFling.isFinished || scrollTranslation!=0f;scrollFling.abortAnimation();scrollMotion.reset();invalidate();rememberPress(event.x,event.y);pressX=event.x;pressY=event.y;removeCallbacks(longPress);postDelayed(longPress,ViewConfiguration.getLongPressTimeout().toLong());wheelCol=((event.x-insetHorizontal)/cellWidth).toInt();wheelRow=((event.y-insetTop)/cellHeight).toInt();scrollFling.abortAnimation();startX=event.rawX;lastScrollY=event.rawY;scrollPixels=0f;scrollMotion.reset();paneGesture.begin(event.rawX, event.rawY)}
             MotionEvent.ACTION_MOVE -> {
-                if (event.pointerCount != 1) { removeCallbacks(longPress);paneGesture.cancel();onPaneDrag?.invoke(0f,false);dragging=false;scrolling=false }
+                if (event.pointerCount != 1) { removeCallbacks(longPress);paneGesture.cancel();onPaneDrag?.invoke(0f,false) }
                 else {
                     paneGesture.move(event.rawX,event.rawY)
-                    val dx=event.rawX-startX;val dy=event.rawY-startY
-                    val slop=ViewConfiguration.get(context).scaledTouchSlop
-                    if(kotlin.math.abs(dx)>slop || kotlin.math.abs(dy)>slop) removeCallbacks(longPress)
-                    if(paneGesture.canNavigate && !scrolling && kotlin.math.abs(dx)>slop && kotlin.math.abs(dx)>kotlin.math.abs(dy)*1.5f) dragging=true
-                    if(!dragging && kotlin.math.abs(dy)>slop && kotlin.math.abs(dy)>kotlin.math.abs(dx)*1.5f) {scrolling=true;paneGesture.cancel()}
+                    if(paneGesture.moved) removeCallbacks(longPress)
                     if(scrolling) {scrollByPixels(lastScrollY-event.rawY);lastScrollY=event.rawY}
-                    else if(dragging && !fromMouse) onPaneDrag?.invoke(dx,true)
+                    else if(paneGesture.dragging && !fromMouse) onPaneDrag?.invoke(event.rawX-startX,true)
                 }
             }
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {scrollFling.abortAnimation();scrollMotion.reset();invalidate();pressedLink=null;removeCallbacks(longPress);paneGesture.cancel();onPaneDrag?.invoke(0f,false);dragging=false;scrolling=false}
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {scrollFling.abortAnimation();scrollMotion.reset();invalidate();pressedLink=null;removeCallbacks(longPress);paneGesture.cancel();onPaneDrag?.invoke(0f,false)}
             MotionEvent.ACTION_UP -> if(scrolling) {
                 touchVelocity?.computeCurrentVelocity(1000)
                 val velocity=-(touchVelocity?.yVelocity ?: 0f).toInt()
@@ -860,13 +854,13 @@ class TerminalView(context: Context) : View(context) {
                     val maximum=(history.below.toDouble()*cellHeight).coerceAtMost(1000000.0).toInt()
                     lastFlingY=0;scrollFling.fling(0,0,0,velocity,0,0,minimum,maximum);postInvalidateOnAnimation()
                 } else settleScroll()
-                scrolling=false;paneGesture.cancel()
-            } else if(dragging && onPaneDragEnd!=null) {
+                paneGesture.cancel()
+            } else if(paneGesture.dragging && onPaneDragEnd!=null) {
                 touchVelocity?.computeCurrentVelocity(1000)
                 if (!fromMouse && paneGesture.horizontalAt(event.rawX, event.rawY)) {
                     onPaneDragEnd?.invoke(event.rawX-startX, touchVelocity?.xVelocity ?: 0f)
                 } else onPaneDrag?.invoke(0f, false)
-                dragging=false;paneGesture.cancel()
+                paneGesture.cancel()
             } else when (paneGesture.finish(event.rawX, event.rawY)) {
                 PaneGesture.Result.TAP -> if(!suppressScrollTap) {
                     val openedControls=interactive && !fromMouse && pressedLink==null && onPaneControlsTap?.invoke(event.x,event.y)==true
@@ -954,7 +948,7 @@ class TerminalView(context: Context) : View(context) {
         clearSelection()
         selectionLink=linkAt(pressX,pressY)
         pressedLink=null
-        removeCallbacks(longPress);paneGesture.cancel();dragging=false;scrolling=false;scrollFling.abortAnimation();onPaneDrag?.invoke(0f,false)
+        removeCallbacks(longPress);paneGesture.cancel();scrollFling.abortAnimation();onPaneDrag?.invoke(0f,false)
         selectionInputTarget=imageInputTarget()
         selection=TerminalSelection(frame,((pressX-insetHorizontal)/cellWidth).toInt(),((pressY-insetTop)/cellHeight).toInt()).also {it.word()}
         selectionTouch=true;moveSelectionAnchor=false;parent?.requestDisallowInterceptTouchEvent(true)

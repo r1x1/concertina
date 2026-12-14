@@ -5,12 +5,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +94,83 @@ class PaneMotionTest {
                 assertNotSame(initial, mounted)
                 assertTrue(mounted?.interactive == true)
             }
+        } finally {
+            ui.runOnIdle { client.close(); scope.cancel() }
+        }
+    }
+
+    @Test fun curvedSessionPullWorksOnLoadingAndLivePages() {
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val client = ui.runOnIdle { RexConnection(ApplicationProvider.getApplicationContext(), scope, "") }
+        fun tab(id: String) = SwipeTab(id, id, 0, 1, listOf(SwipePane(id, id, ProgramIdentity.Terminal)))
+        val previous = tab("other")
+        val neighbor = SwipeNeighbor(previous.panes.single(), previous, 0, true,
+            SwipeSession("one", "One", 0, 2), crossesSession = true, sessionStep = -1)
+        val opened = mutableListOf<SwipeNeighbor>()
+        var mounted: TerminalView? = null
+        try {
+            ui.setContent {
+                MaterialTheme {
+                    FocusedPane(client, AppState(phase = "preview", selectedSession = "two"), "preview", 10f,
+                        false, true, false, { _, _ -> false }, { false }, {}, { mounted = it },
+                        onSwipe = {}, tabs = listOf(tab("preview")),
+                        adjacentSession = { step -> neighbor.takeIf { step == -1 } },
+                        onOpenSwipe = { opened.add(it) })
+                }
+            }
+            fun pull() = ui.onRoot().performTouchInput {
+                val start = Offset(width * .2f, center.y)
+                down(start)
+                // The recorded thumb path initially travels up, then arcs to the right.
+                for ((x, y) in listOf(10 to -17, 19 to -27, 38 to -41, 64 to -38, 101 to -23, 147 to 4, 190 to 48)) {
+                    moveTo(start + Offset(x.dp.toPx(), y.dp.toPx()), 16)
+                }
+                up()
+            }
+            ui.runOnIdle { assertNull(mounted) }
+            pull()
+            ui.runOnIdle { client.preview() }
+            ui.waitUntil(5000) { mounted?.screen != null }
+            pull()
+            ui.runOnIdle { assertEquals(listOf(neighbor, neighbor), opened) }
+        } finally {
+            ui.runOnIdle { client.close(); scope.cancel() }
+        }
+    }
+
+    @Test fun anotherSwipeCanStartOnTheExposedCardWhileTheTerminalIsLive() {
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val client = ui.runOnIdle { RexConnection(ApplicationProvider.getApplicationContext(), scope, "") }
+        lateinit var motion: PaneSwipe
+        val tabs = listOf("preview", "next").mapIndexed { index, id ->
+            SwipeTab(id, id, index, 2, listOf(SwipePane(id, id, ProgramIdentity.Terminal)))
+        }
+        val opened = mutableListOf<String>()
+        var mounted: TerminalView? = null
+        try {
+            ui.runOnIdle { client.preview() }
+            ui.setContent {
+                val motionScope = rememberCoroutineScope()
+                motion = remember { PaneSwipe(motionScope) }
+                MaterialTheme {
+                    FocusedPane(client, AppState(phase = "preview"), "preview", 10f,
+                        false, true, false, { _, _ -> false }, { false }, {}, { mounted = it },
+                        onSwipe = {}, tabs = tabs, motion = motion, onOpenPane = { opened.add(it) },
+                        swipeThumbnail = { _, _ -> mounted?.screen })
+                }
+            }
+            ui.waitUntil(5000) { mounted?.screen != null }
+            ui.runOnIdle {
+                val width = mounted!!.width
+                motion.drag("preview", tabs.first(), resolveSwipeNeighbor(tabs, "preview", 1)!!,
+                    -width * .5f, width, 56f)
+            }
+            ui.onRoot().performTouchInput {
+                down(Offset(width * .75f, center.y))
+                moveTo(Offset(width * .25f, center.y))
+                up()
+            }
+            ui.runOnIdle { assertEquals(listOf("next"), opened) }
         } finally {
             ui.runOnIdle { client.close(); scope.cancel() }
         }

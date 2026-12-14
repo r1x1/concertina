@@ -7,33 +7,43 @@ class PaneGesture(private val tapSlop: Float, private val swipeDistance: Float) 
     enum class Result { TAP, PREVIOUS, NEXT, NONE }
     private var x = 0f
     private var y = 0f
-    private var moved = false
+    var moved = false
+        private set
+    var dragging = false
+        private set
+    var scrolling = false
+        private set
     private var cancelled = true
 
     fun begin(x: Float, y: Float) {
         this.x = x; this.y = y; moved = false; cancelled = false
+        dragging = false
+        scrolling = false
     }
     fun move(x: Float, y: Float) {
         val dx = abs(x - this.x); val dy = abs(y - this.y)
-        if (dx > tapSlop || dy > tapSlop) moved = true
-        if (dy >= swipeDistance && dy > dx) cancelled = true
+        if (cancelled || scrolling || dragging || (dx <= tapSlop && dy <= tapSlop)) return
+        moved = true
+        // A thumb can arc upward before a horizontal pull. Start straight scrolls
+        // immediately, but give a diagonal start room to establish its direction.
+        scrolling = dy > dx * 3f || (dy >= swipeDistance && dy > dx)
+        dragging = horizontalAt(x, y)
     }
-    val canNavigate get() = !cancelled
 
     fun horizontalAt(x: Float, y: Float): Boolean =
-        canNavigate && abs(x - this.x) > abs(y - this.y) * 1.5f
+        !cancelled && !scrolling && abs(x - this.x) > abs(y - this.y) * 1.5f
 
-    fun cancel() { cancelled = true }
+    fun cancel() { cancelled = true; dragging = false; scrolling = false }
     fun finish(x: Float, y: Float): Result {
         move(x, y)
-        val dx = x - this.x; val dy = y - this.y
+        val dx = x - this.x
         val result = when {
-            cancelled -> Result.NONE
+            cancelled || scrolling -> Result.NONE
             !moved -> Result.TAP
-            abs(dx) >= swipeDistance && abs(dx) > abs(dy) * 1.5f -> if (dx < 0) Result.NEXT else Result.PREVIOUS
+            abs(dx) >= swipeDistance && horizontalAt(x, y) -> if (dx < 0) Result.NEXT else Result.PREVIOUS
             else -> Result.NONE
         }
-        cancelled = true
+        cancel()
         return result
     }
 }
