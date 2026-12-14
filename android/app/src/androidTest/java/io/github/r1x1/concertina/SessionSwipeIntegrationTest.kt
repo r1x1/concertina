@@ -276,10 +276,10 @@ class SessionSwipeIntegrationTest {
                 fun cross(from: String, to: String, step: Int, marker: String, oldMarker: String) {
                     val before = client.displayLayout.value.target
                     val historyBefore = ui.runOnIdle { model.lastSessionKey }
-                    peer.holdAttach(to)
+                    peer.holdReply("session.attach", to)
                     peer.holdFrame(to)
                     ui.runOnIdle { swipe(step) }
-                    ui.waitUntil(10_000) { peer.hasHeldAttach() }
+                    ui.waitUntil(10_000) { peer.hasHeldReply() }
                     ui.runOnIdle {
                         assertEquals(from, client.chromeState.value.selectedSession)
                         assertEquals(to, client.navigationRequest.session)
@@ -292,7 +292,7 @@ class SessionSwipeIntegrationTest {
                         assertFalse("A callback from the departing session must not replace the visible destination",
                             model.openSessionSwipe(client, from to SharedBlock, target))
                     }
-                    peer.releaseAttach()
+                    peer.releaseReply()
                     ui.waitUntil(10_000) {
                         client.chromeState.value.selectedSession == to && peer.hasHeldFrame()
                     }
@@ -355,16 +355,16 @@ class SessionSwipeIntegrationTest {
                 val history = ui.runOnIdle { model.lastSessionKey }
                 // Reverse before attachment, while both sessions still name the same block.
                 for (change in listOf(null, TargetChange.MINIMIZED)) {
-                    peer.holdAttach(Second)
+                    peer.holdReply("session.attach", Second)
                     ui.runOnIdle { swipe(1) }
-                    ui.waitUntil(10_000) { peer.hasHeldAttach() }
+                    ui.waitUntil(10_000) { peer.hasHeldReply() }
                     if (change != null) peer.changeNextAttach(change)
                     ui.onRoot().performTouchInput { swipeRight() }
                     ui.runOnIdle {
                         assertEquals(First, client.navigationRequest.session)
                         assertTrue(terminalViews().none { it.interactive })
                     }
-                    peer.releaseAttach()
+                    peer.releaseReply()
                     ui.waitUntil(10_000) {
                         ui.runOnUiThread { !client.navigationRequest.pending && terminalViews().any { it.interactive } }
                     }
@@ -378,9 +378,9 @@ class SessionSwipeIntegrationTest {
                 }
 
                 // Continue to the next tab before attachment, then back before its frame.
-                peer.holdAttach(Second)
+                peer.holdReply("session.attach", Second)
                 ui.runOnIdle { swipe(1) }
-                ui.waitUntil(10_000) { peer.hasHeldAttach() }
+                ui.waitUntil(10_000) { peer.hasHeldReply() }
                 ui.onRoot().performTouchInput { swipeLeft() }
                 ui.runOnIdle {
                     assertEquals(First, client.chromeState.value.selectedSession)
@@ -389,7 +389,7 @@ class SessionSwipeIntegrationTest {
                     assertTrue(terminalViews().none { it.interactive })
                 }
                 peer.holdFrame(Second)
-                peer.releaseAttach()
+                peer.releaseReply()
                 ui.waitUntil(10_000) { peer.hasHeldFrame() && client.chromeState.value.selectedBlock == ExtraBlock }
                 ui.runOnIdle {
                     assertTrue(client.navigationRequest.pending)
@@ -406,6 +406,30 @@ class SessionSwipeIntegrationTest {
                     assertEquals(Second, client.chromeState.value.selectedSession)
                     assertEquals(sessionKey(profile.id, First), model.lastSessionKey)
                     assertTrue(peer.keyInputs.isEmpty())
+                }
+
+                // Back across both boundaries while the first tab's data connection is still blocked.
+                ui.onRoot().performTouchInput { swipeLeft() }
+                ui.waitUntil(10_000) {
+                    ui.runOnUiThread {
+                        client.chromeState.value.selectedBlock == ExtraBlock && !client.navigationRequest.pending &&
+                            terminalViews().any { it.interactive }
+                    }
+                }
+                peer.holdReply("data.connect", Second)
+                ui.onRoot().performTouchInput { swipeRight() }
+                ui.waitUntil(10_000) { peer.hasHeldReply() }
+                ui.onRoot().performTouchInput { swipeRight() }
+                ui.runOnIdle {
+                    assertEquals(First, client.navigationRequest.session)
+                    assertTrue(terminalViews().none { it.interactive })
+                }
+                peer.releaseReply()
+                ui.waitUntil(10_000) {
+                    ui.runOnUiThread {
+                        client.chromeState.value.selectedSession == First && !client.navigationRequest.pending &&
+                            terminalViews().singleOrNull { it.interactive }?.screen?.visibleText()?.contains("FIRST_SESSION") == true
+                    }
                 }
             } finally {
                 ui.runOnUiThread { store.clear(); app.deleteSharedPreferences(preferenceName) }
@@ -450,7 +474,7 @@ class SessionSwipeIntegrationTest {
         private val calls = CopyOnWriteArrayList<Pair<String, String>>()
         val keyInputs = CopyOnWriteArrayList<JSONObject>()
         val labels = CopyOnWriteArrayList<String>()
-        private val gateSession = AtomicReference<String?>(null)
+        private val gate = AtomicReference<Pair<String, String>?>(null)
         private val heldReply = AtomicReference<Pair<WebSocket, String>?>(null)
         private val frameSession = AtomicReference<String?>(null)
         private val heldFrame = AtomicReference<Pair<WebSocket, ByteString>?>(null)
@@ -473,11 +497,11 @@ class SessionSwipeIntegrationTest {
         fun detachedSessions() = calls.filter { it.first == "session.detach" }.map { it.second }
         fun disownedSessions() = calls.filter { it.first == "session.disown_block" }.map { it.second }
         fun changeNextAttach(change: TargetChange) { changedTarget.set(change) }
-        fun holdAttach(session: String) { gateSession.set(session) }
+        fun holdReply(method: String, session: String) { gate.set(method to session) }
         fun holdFrame(session: String) { frameSession.set(session) }
-        fun hasHeldAttach() = heldReply.get() != null
+        fun hasHeldReply() = heldReply.get() != null
         fun hasHeldFrame() = heldFrame.get() != null
-        fun releaseAttach() {
+        fun releaseReply() {
             val (socket, reply) = checkNotNull(heldReply.getAndSet(null))
             socket.send(reply)
         }
@@ -532,9 +556,8 @@ class SessionSwipeIntegrationTest {
                 val reply = if (change == TargetChange.ATTACH_FAILED) response.put("error",
                     JSONObject("""{"code":"session_not_found","message":"The session closed","status":404}""")).toString()
                 else response.put("payload", payload).toString()
-                if (isTerminalAttach && gateSession.getAndUpdate { gated ->
-                        if (gated == session) null else gated
-                    } == session) {
+                val requestKey = method to session
+                if (terminalConnection && gate.getAndUpdate { if (it == requestKey) null else it } == requestKey) {
                     heldReply.set(webSocket to reply)
                 } else {
                     webSocket.send(reply)

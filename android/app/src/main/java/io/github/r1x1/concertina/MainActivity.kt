@@ -482,14 +482,15 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         val atSessionEdge = currentSwipeSession != null && boundaryTab != null && (
                             (currentSwipeSession.index > 0 && boundaryTab.index == 0) ||
                             (currentSwipeSession.index < currentSwipeSession.totalSessions - 1 && boundaryTab.index == boundaryTab.totalTabs - 1))
-                        val watchEdges = showingPane && state.connected && !state.creating && !preview &&
-                            (atSessionEdge || !currentSession)
+                        // Reopening the catalog queues behind the tab's data connection. Keep it
+                        // available across the whole session so the next swipe never waits for that tab.
+                        val watchEdges = showingPane && state.connected && !preview && (state.sessions.size > 1 || !currentSession)
                         DisposableEffect(client, state.connectionEpoch, watchEdges) {
                             if (watchEdges) client.watchSessionSwipeEdges(true)
                             onDispose { if (watchEdges) client.watchSessionSwipeEdges(false) }
                         }
-                        val sessionEdges = remember(watchEdges, state.sessions, session, state.paneCatalog) {
-                            if (watchEdges) listOf(-1, 1).associateWith { step ->
+                        val sessionEdges = remember(watchEdges, atSessionEdge, state.sessions, session, state.paneCatalog) {
+                            if (watchEdges && atSessionEdge) listOf(-1, 1).associateWith { step ->
                                 adjacentSessionPane(state.sessions, session, state.paneCatalog, step, client::rememberedPane)
                             } else emptyMap()
                         }
