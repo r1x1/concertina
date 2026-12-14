@@ -790,7 +790,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         val canClose=target.matches(state)
         AlertDialog(onDismissRequest={closeTarget=null},title={Text("Close ${target.label}?")},
             text={Text(if(!canClose) "This $objectName has changed. Open its menu again to review it."
-                else if(state.supportsUndoClose) "You can briefly undo closing this $objectName."
+                else if(!target.tab && state.supportsUndoClose) "You can briefly undo closing this pane."
                 else if(target.tab && target.blocks.size > 1) "This ends the programs in all ${target.blocks.size} panes."
                 else "This ends the program running in this $objectName.")},
             confirmButton={TextButton(enabled=ready && canClose,onClick={

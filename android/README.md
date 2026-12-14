@@ -14,7 +14,7 @@ Tap the four-window button or swipe right with two fingers to open **Workspace**
 | Add a tab | Tap **+** in the terminal header or beside the active session. Choose **New tab** if the session is empty. |
 | Split a tab | Long-press the tab and choose **New pane**. Once split, the tab also has a **+** button in Workspace. New panes open to the right. To stack them vertically, select **Settings → Display → Split direction → Below**. |
 | Switch panes | Tap the pane counter in the header, select a pane in the overview map or tap a pane in Workspace. |
-| Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. Supported servers offer **Undo** after closing a tab or pane. |
+| Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. Closing a tab ends its programs. Supported servers offer **Undo** for individual pane closes only. |
 | Move a running tab | Long-press a tab in the active session, choose **Move to session…**, select another session on the same server and tap **Move**. Concertina follows the active tab and leaves other tabs running in the background. |
 | Reorder servers | Open **Workspace → ⋮ → Servers → Reorder**. |
 

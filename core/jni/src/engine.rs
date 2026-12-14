@@ -695,6 +695,9 @@ impl Actor {
         self.phase == "connected" && self.control.as_ref().is_some_and(|control|
             control.welcome()["api_revision"].as_u64().is_some_and(|revision| revision >= PROGRAM_RESUME_API_REVISION))
     }
+    fn undoable_close(&self) -> Option<&RecentClose> {
+        self.recent_close.as_ref().filter(|close| !close.tab && self.supports_undo_close)
+    }
 
     fn publish(&mut self) {
         self.mirror_waiting = self.mirror.waiting().map(str::to_owned).collect();
@@ -732,7 +735,7 @@ impl Actor {
                 "supportsProgramResume":supports_program_resume, "programResume":resume.map(|watch|&watch.status),
                 "supportsUndoClose":self.phase=="connected" && self.supports_undo_close,
                 "recentClose":self.recent_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
-                "undoClose":self.recent_close.as_ref().filter(|_|self.supports_undo_close).map(|close|json!({"serial":close.serial,"tab":close.tab})),
+                "undoClose":self.undoable_close().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled && !self.restoring_stream(),"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog_open.then_some(&self.pane_catalog),"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityInitialized":self.activity_initialized,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count});
             if let Some(watch) = ports { metadata["ports"] = watch.status.clone(); }
             metadata["restoringStream"] = json!(self.restoring_stream());
@@ -2731,7 +2734,7 @@ impl Actor {
                     let (method,mut args)=if tab {("session.close_window",json!({"session_id":self.selected_session,"window_id":id}))}
                         else {("block.close",json!({"session_id":self.selected_session,"block_id":id}))};
                     let expires=tokio::time::Instant::now()+UNDO_CLOSE_WINDOW;
-                    if self.supports_undo_close {args["undoable"]=json!(true);}
+                    if !tab && self.supports_undo_close {args["undoable"]=json!(true);}
                     match self.control.as_mut().context("not connected")?.call(method,args).await {
                         Ok(_) => {
                             self.close_serial += 1;
@@ -2745,12 +2748,12 @@ impl Actor {
                 self.creating=false;self.notice=if tab {"Tab closed"} else {"Pane closed"}.into();self.publish();
             }
             "undo_close" => {
-                if !self.supports_undo_close || !self.visible || self.phase!="connected" || self.paused || self.creating
+                if !self.visible || self.phase!="connected" || self.paused || self.creating
                     || value["session"]!=self.selected_session
                     || value["connectionEpoch"].as_u64()!=Some(self.connection_epoch)
                     || value["navigationId"].as_u64()!=Some(self.navigation_id)
                     || self.navigation_id<self.latest_navigation.load(Ordering::Acquire)
-                    || !self.recent_close.as_ref().is_some_and(|close|
+                    || !self.undoable_close().is_some_and(|close|
                         value["serial"].as_u64()==Some(close.serial) && tokio::time::Instant::now()<close.expires) {
                     return Ok(());
                 }
@@ -4817,7 +4820,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires an explicitly supplied Rex server with Undo Close support"]
-    fn live_undo_close_restores_pane_and_last_tab_with_terminal_history() {
+    fn live_undo_close_restores_pane_with_terminal_history() {
         let endpoint=std::env::var("REX_TEST_SERVER").expect("set REX_TEST_SERVER");
         let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let mut writer=runtime.block_on(Control::connect(Endpoint::new(&endpoint,Duration::from_secs(10)).unwrap(),None,Trace::default())).unwrap();
@@ -4853,12 +4856,6 @@ mod tests {
             assert_eq!(restored["windows"][0]["id"],*tab);
             assert!(restored["undoClose"].is_null());
 
-            app.command(json!({"type":"close_tab","session":id,"id":tab,"blocks":blocks})).unwrap();
-            let closed=wait(&app,|v|v["undoClose"]["tab"]==true && v["creating"]==false);
-            assert_eq!(closed["windows"],json!([]));
-            app.command(undo_command(&closed)).unwrap();
-            let restored=wait(&app,|v|v["selectedBlock"]==*block && text(v).contains("PRESERVED_BEFORE_CLOSE"));
-            assert_eq!(restored["windows"][0]["id"],*tab);
             app.command(json!({"type":"scroll","block":block,"lines":-10000})).unwrap();
             wait(&app,|v|text(v).contains("10100"));
             app.command(json!({"type":"take"})).unwrap();

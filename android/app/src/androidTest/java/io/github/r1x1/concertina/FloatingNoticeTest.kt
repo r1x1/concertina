@@ -186,19 +186,36 @@ class FloatingNoticeTest {
         ui.runOnIdle { assertEquals(3, actions) }
     }
 
-    @Test fun undoTargetsOnlyTheLatestClose() {
+    @Test fun closingATabReplacesThePaneUndoActionWithAPlainNotice() {
+        val pane = UndoTerminalClose(1L, tab = false)
+        var recentClose by mutableStateOf(pane)
+        ui.setContent {
+            MaterialTheme {
+                FloatingNoticeLayer {
+                    CloseNotice(AppState(phase = "connected", supportsUndoClose = true,
+                        recentClose = recentClose, undoClose = pane), ready = true, onUndo = {})
+                }
+            }
+        }
+        ui.onNodeWithText("Undo").assertIsDisplayed()
+        ui.runOnIdle { recentClose = UndoTerminalClose(2L, tab = true) }
+        ui.onNodeWithText("Tab closed").assertIsDisplayed()
+        ui.onNodeWithText("Undo").assertDoesNotExist()
+    }
+
+    @Test fun undoTargetsOnlyTheLatestPaneClose() {
         val serial = mutableIntStateOf(1)
         var undone = 0L
         ui.setContent {
             MaterialTheme {
                 FloatingNoticeLayer {
-                    val undo = UndoTerminalClose(serial.intValue.toLong(), tab = true)
-                    CloseNotice(AppState(phase = "connected", supportsUndoClose = true, undoClose = undo),
+                    val undo = UndoTerminalClose(serial.intValue.toLong(), tab = false)
+                    CloseNotice(AppState(phase = "connected", supportsUndoClose = true, recentClose = undo, undoClose = undo),
                         ready = true, onUndo = { undone = it })
                 }
             }
         }
-        ui.onNodeWithText("Tab closed").assertIsDisplayed()
+        ui.onNodeWithText("Pane closed").assertIsDisplayed()
         ui.runOnIdle { serial.intValue++ }
         ui.onNodeWithText("Undo").performClick()
         ui.runOnIdle { assertEquals(2L, undone) }

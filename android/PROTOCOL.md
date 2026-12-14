@@ -6,7 +6,7 @@ Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`.
 
 | Connection | Maximum | Feature requirements |
 | --- | ---: | --- |
-| Foreground workspace | 37 | Minimizing a floating pane requires 9, Undo Close requires 23, program resume **status** requires 24, and Concertina enables bootstrap and tab transfers at 37. |
+| Foreground workspace | 37 | Minimizing a floating pane requires 9, undoing a pane close requires 23, program resume **status** requires 24, and Concertina enables bootstrap and tab transfers at 37. |
 | Background monitor and status queries | 9 | These connections read metadata without taking control of a pane. |
 | [File upload](../docs/REX_UPLOADS.md) | 11 | Requires 11 and `upload_begin`. |
 | [File download](../core/src/download.rs) | 19 | Requires `download_begin`. The client checks the method by calling it. |

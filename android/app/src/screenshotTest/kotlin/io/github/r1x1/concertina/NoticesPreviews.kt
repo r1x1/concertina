@@ -30,10 +30,8 @@ fun NoticeCards() {
             NoticeSurface(card) {
                 DownloadNoticeContent(file, 37f / 87, 37L * 1024, bytes, onCancel = {})
             }
-            NoticeSurface(card, countdown = { .72f }) {
-                NoticeLine("Tab closed", ChromeIcon.TAB, detail = "Workspace") {
-                    NoticeAction("Undo", primary = true) {}
-                }
+            NoticeSurface(card) {
+                NoticeLine("Tab closed", ChromeIcon.TAB, detail = "Workspace")
             }
             NoticeSurface(card) {
                 SavedFileNoticeContent(file.copy(path = "/concertina-release-414fb.jpg"), bytes, onShare = {}, onOpen = {})

@@ -9,8 +9,8 @@ import kotlinx.coroutines.delay
     onUndo: (Long) -> Unit,
     closedLabel: String = "",
 ) {
-    val undo = state.undoClose
-    val close = undo ?: state.recentClose ?: return
+    val close = state.recentClose ?: return
+    val undo = state.undoClose?.takeIf { !close.tab && it.serial == close.serial }
     FloatingNotice(close.serial, timeout = 9_000, showCountdown = undo != null) {
         val action: (@Composable () -> Unit)? = undo?.let {
             {

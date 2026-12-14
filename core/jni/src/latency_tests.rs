@@ -214,6 +214,9 @@ impl Peer {
                                     if drop_first && first {break;}
                                     if reject {response["error"]=json!({"code":"not_owner","message":"Control changed","status":403});}
                                 } else if method=="data.connect" {response["payload"]=json!({"ticket":if mirror_ticket {"AQAAAAAAAAAAAAAAAAAAAA"} else {"AAAAAAAAAAAAAAAAAAAAAA"}});}
+                                else if method=="session.close_window" {
+                                    assert_eq!(request["payload"], json!({"session_id":"session:test","window_id":"w"}));
+                                }
                                 else if method=="com.superlogical.terminal.ports" {
                                     assert_eq!(request["payload"], json!({"session_id":"session:test","block_id":"block:test","args":{}}));
                                     response["payload"] = json!({"status":"ok","ports":[
@@ -1098,6 +1101,28 @@ async fn shell_exit_before_the_control_event_switches_panes_without_recovery() {
         assert_eq!(&*peer.writes.lock().unwrap(), &["\u{4}"]);
         shutdown(&tx).await;
     });
+}
+
+#[tokio::test]
+async fn closing_the_last_tab_is_permanent_and_keeps_the_session_connected() {
+    let peer = Peer::with_views(Duration::ZERO, false, false, false, false, false,
+        vec![terminal_view(&["block:test"]), json!({"windows":[]})]).await;
+    let (mut actor, shared) = peer.actor(1, false).await;
+    actor.disconnect().await;
+    actor.startup_target = Some(("session:test".into(), "block:test".into()));
+    let control = Control::connect_workspace(peer.endpoint.clone(), None).await.unwrap();
+    actor.connected(control).await.unwrap();
+    actor.command(json!({"type":"close_tab","session":"session:test","id":"w","blocks":["block:test"]})).await.unwrap();
+
+    assert!(peer.methods.lock().unwrap().iter().any(|m| m == "session.close_window"));
+    let state: Value = serde_json::from_str(&shared.lock().unwrap().json).unwrap();
+    assert_eq!(state["phase"], "connected");
+    assert_eq!(state["windows"], json!([]));
+    assert_eq!(state["recentClose"]["tab"], true);
+    assert!(state["undoClose"].is_null());
+    actor.command(json!({"type":"undo_close","session":"session:test","serial":state["recentClose"]["serial"],
+        "connectionEpoch":state["connectionEpoch"],"navigationId":state["navigationId"]})).await.unwrap();
+    assert!(!peer.methods.lock().unwrap().iter().any(|m| m == "client.undo_close"));
 }
 
 #[tokio::test]
