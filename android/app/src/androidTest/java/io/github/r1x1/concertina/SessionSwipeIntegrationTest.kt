@@ -354,21 +354,27 @@ class SessionSwipeIntegrationTest {
                 }
                 val history = ui.runOnIdle { model.lastSessionKey }
                 // Reverse before attachment, while both sessions still name the same block.
-                peer.holdAttach(Second)
-                ui.runOnIdle { swipe(1) }
-                ui.waitUntil(10_000) { peer.hasHeldAttach() }
-                ui.onRoot().performTouchInput { swipeRight() }
-                ui.runOnIdle {
-                    assertEquals(First, client.navigationRequest.session)
-                    assertTrue(terminalViews().none { it.interactive })
-                }
-                peer.releaseAttach()
-                ui.waitUntil(10_000) {
-                    ui.runOnUiThread { !client.navigationRequest.pending && terminalViews().any { it.interactive } }
-                }
-                ui.runOnIdle {
-                    assertEquals(First, client.chromeState.value.selectedSession)
-                    assertEquals(history, model.lastSessionKey)
+                for (change in listOf(null, TargetChange.MINIMIZED)) {
+                    peer.holdAttach(Second)
+                    ui.runOnIdle { swipe(1) }
+                    ui.waitUntil(10_000) { peer.hasHeldAttach() }
+                    if (change != null) peer.changeNextAttach(change)
+                    ui.onRoot().performTouchInput { swipeRight() }
+                    ui.runOnIdle {
+                        assertEquals(First, client.navigationRequest.session)
+                        assertTrue(terminalViews().none { it.interactive })
+                    }
+                    peer.releaseAttach()
+                    ui.waitUntil(10_000) {
+                        ui.runOnUiThread { !client.navigationRequest.pending && terminalViews().any { it.interactive } }
+                    }
+                    ui.runOnIdle {
+                        val state = client.chromeState.value
+                        assertEquals(First, state.selectedSession)
+                        if (change == null) assertTrue(state.error.isBlank()) else assertTrue(state.error.contains(change.error))
+                        assertFalse(First in peer.detachedSessions())
+                        assertEquals(history, model.lastSessionKey)
+                    }
                 }
 
                 // Continue to the next tab before attachment, then back before its frame.
@@ -503,7 +509,7 @@ class SessionSwipeIntegrationTest {
                 }
                 if (terminalConnection) calls += method to session
                 val isTerminalAttach = terminalConnection && method == "session.attach"
-                val change = if (isTerminalAttach && session == Second) changedTarget.getAndSet(null) else null
+                val change = if (isTerminalAttach) changedTarget.getAndSet(null) else null
                 val payload = when (method) {
                     "client.set_label" -> JSONObject().also { labels += arguments.getString("label") }
                     "server.whoami" -> JSONObject("""{"principal":{"display":"Loopback"}}""")

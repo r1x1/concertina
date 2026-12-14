@@ -2629,9 +2629,8 @@ impl Actor {
                     .as_str()
                     .context("session ID required")?
                     .to_owned();
-                let verified = if let Some(tab) = value["requireVisibleTab"].as_str()
-                    .filter(|_| self.selected_session != session)
-                {
+                let switching = self.selected_session != session;
+                let verified = if let Some(tab) = value["requireVisibleTab"].as_str() {
                     // A swipe specifies an exact visible pane from a passive catalog.
                     // Confirm it on the destination attachment before dismantling the live source.
                     let block = value["block"].as_str().context("Swipe pane ID required")?;
@@ -2642,7 +2641,8 @@ impl Actor {
                     if !superseded && attached.as_ref().is_ok_and(|reply| view_has_visible_terminal(&reply["view"], tab, block)) {
                         Some(attached?)
                     } else {
-                        if attached.is_ok() || attached.as_ref().is_err_and(|error| !missing_terminal(error)) {
+                        // A fast reversal can target the still-live source. Never detach it on rejection.
+                        if switching && (attached.is_ok() || attached.as_ref().is_err_and(|error| !missing_terminal(error))) {
                             let _ = tokio::time::timeout(Duration::from_millis(350),
                                 control.call("session.detach", json!({"session_id":session}))).await;
                         }
@@ -2654,7 +2654,7 @@ impl Actor {
                 } else {
                     None
                 };
-                if self.selected_session != session {
+                if switching {
                     self.recent_close = None;
                     self.preview_task = None;
                     self.summary_task = None;

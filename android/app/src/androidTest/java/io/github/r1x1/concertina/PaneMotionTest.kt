@@ -96,6 +96,41 @@ class PaneMotionTest {
         }
     }
 
+    @Test fun swipeStartedOnThePlaceholderSurvivesTheFirstLiveFrame() {
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val client = ui.runOnIdle { RexConnection(ApplicationProvider.getApplicationContext(), scope, "") }
+        val tabs = listOf("preview", "next").mapIndexed { index, id ->
+            SwipeTab(id, id, index, 2, listOf(SwipePane(id, id, ProgramIdentity.Terminal)))
+        }
+        val selected = mutableStateOf("preview")
+        var mounted: TerminalView? = null
+        try {
+            ui.setContent {
+                MaterialTheme {
+                    FocusedPane(client, AppState(phase = "preview"), selected.value, 10f,
+                        false, true, false, { _, _ -> false }, { false }, {}, { mounted = it },
+                        onSwipe = {}, tabs = tabs, onOpenPane = { selected.value = it; true })
+                }
+            }
+            ui.onRoot().performTouchInput {
+                down(Offset(width * .8f, center.y))
+                moveTo(center)
+            }
+            ui.runOnIdle {
+                assertNull(mounted)
+                client.preview()
+            }
+            ui.waitUntil(5000) { mounted?.screen != null }
+            ui.onRoot().performTouchInput {
+                moveTo(Offset(width * .2f, center.y))
+                up()
+            }
+            ui.runOnIdle { assertEquals("next", selected.value) }
+        } finally {
+            ui.runOnIdle { client.close(); scope.cancel() }
+        }
+    }
+
     @Test fun swipingPastTabEdgeCrossesIntoAdjacentTabWithoutCyclingAtSessionEnds() {
         val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
         val app = ApplicationProvider.getApplicationContext<Application>()
