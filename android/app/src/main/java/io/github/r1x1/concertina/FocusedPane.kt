@@ -238,10 +238,15 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     val releasePane = { distance: Float, velocity: Float ->
         val direction = if (distance < 0) 1 else -1
         val presented = swipe.target.takeIf { swipe.originSession == session && swipe.origin == block }
-        val candidate = releasedSwipeNeighbor(presented, swipe.direction, swipe.armed,
-            resolveNeighbor(direction), direction)
+        val resolved = resolveNeighbor(direction)
+        val candidate = releasedSwipeNeighbor(presented, swipe.direction, swipe.armed, resolved, direction)
         if (candidate == null) {
             swipe.settle(0f)
+            if (presented == null && resolved == null &&
+                paneSwipeStep(distance, velocity, sessionThreshold, deliberate = true) != 0 &&
+                client.refreshMissingSwipeDestination(session, direction)) {
+                onNotice("Loading session tabs. Swipe again in a moment.")
+            }
         } else {
             val step = paneSwipeStep(distance, velocity, threshold(candidate), deliberate = candidate.crossesSession)
             if (step == 0) swipe.settle(0f, velocity = velocity)

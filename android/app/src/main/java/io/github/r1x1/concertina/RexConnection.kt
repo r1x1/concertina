@@ -596,6 +596,17 @@ internal class RexConnection(application: Application, private val scope: Corout
         swipeCatalogOpen = open
         if (!browserCatalogOpen) command("pane_catalog", "open" to open)
     }
+    /** Retry a missing destination on demand without opening the browser or queuing navigation. */
+    internal fun refreshMissingSwipeDestination(session: String, step: Int): Boolean {
+        val current = chromeState.value
+        if (!swipeCatalogOpen || !current.connected || current.creating) return false
+        val index = current.sessions.indexOfFirst { it.id == session }
+        if (index < 0 || index + step !in current.sessions.indices) return false
+        val catalog = current.paneCatalog
+        if (current.paneCatalogLoading) return true
+        if (catalog != null && !catalog.partial && !catalog.error) return false
+        return command("pane_catalog", "open" to true, "refresh" to true)
+    }
     fun renameSession(id: String,label: String): Boolean {
         val current=state.value
         if(!current.connected || current.creating || current.sessions.none {it.id==id} || sessionNameError(label)!=null) return false

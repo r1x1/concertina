@@ -334,6 +334,49 @@ class SessionSwipeIntegrationTest {
         }
     }
 
+    @Test fun aSessionPullCanRecoverAnIncompleteCatalogWithoutLeavingThePane() {
+        val store = ViewModelStore()
+        val preferenceName = "retry-swipes-${System.nanoTime()}"
+        Peer().use { peer ->
+            peer.failSecondView = true
+            val profile = ServerProfile.create("Loopback", peer.endpoint, "retry-peer")
+            app.getSharedPreferences(preferenceName, 0).edit()
+                .putString("servers", SavedServers.encode(listOf(profile)))
+                .putStringSet("connected_servers", setOf(profile.id)).commit()
+            try {
+                val model = ui.runOnUiThread {
+                    RexModel(app, preferenceName).also { store.put("swipe", it); it.openFocusedPane = true }
+                }
+                val client = model.activeClient
+                ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+                ui.waitUntil(15_000) {
+                    val state = client.chromeState.value
+                    state.paneCatalog?.partial == true && !state.paneCatalogLoading &&
+                        ui.runOnUiThread { terminalViews().any { it.interactive && it.onPaneDragEnd != null } }
+                }
+                val attempts = peer.labels.count { it == "concertina-android-pane-catalog" }
+                ui.onRoot().performTouchInput { swipeRight() }
+                ui.runOnIdle { assertTrue(model.notificationNotice.isNullOrEmpty()) }
+                peer.failSecondView = false
+                ui.onRoot().performTouchInput { swipeLeft() }
+                ui.waitUntil(5_000) { client.chromeState.value.paneCatalog?.swipeTabs(Second)?.size == 1 }
+                ui.runOnIdle {
+                    assertFalse(client.navigationRequest.pending)
+                    assertEquals(First, client.chromeState.value.selectedSession)
+                    assertEquals(listOf(First), peer.attachedSessions())
+                    assertEquals(attempts + 1, peer.labels.count { it == "concertina-android-pane-catalog" })
+                }
+                ui.onRoot().performTouchInput { swipeLeft() }
+                ui.waitUntil(10_000) {
+                    client.chromeState.value.selectedSession == Second &&
+                        ui.runOnUiThread { !client.navigationRequest.pending }
+                }
+            } finally {
+                ui.runOnUiThread { store.clear(); app.deleteSharedPreferences(preferenceName) }
+            }
+        }
+    }
+
     @Test fun swipesContinueThroughAnUnattachedSessionAndAWaitingTerminal() {
         val store = ViewModelStore()
         val preferenceName = "loading-swipes-${System.nanoTime()}"
@@ -474,6 +517,7 @@ class SessionSwipeIntegrationTest {
         private val calls = CopyOnWriteArrayList<Pair<String, String>>()
         val keyInputs = CopyOnWriteArrayList<JSONObject>()
         val labels = CopyOnWriteArrayList<String>()
+        @Volatile var failSecondView = false
         private val gate = AtomicReference<Pair<String, String>?>(null)
         private val heldReply = AtomicReference<Pair<WebSocket, String>?>(null)
         private val frameSession = AtomicReference<String?>(null)
@@ -553,7 +597,8 @@ class SessionSwipeIntegrationTest {
                     else -> JSONObject()
                 }
                 val response = JSONObject().put("type", "response").put("id", request.getString("id"))
-                val reply = if (change == TargetChange.ATTACH_FAILED) response.put("error",
+                val failedView = failSecondView && !terminalConnection && method == "session.view" && session == Second
+                val reply = if (change == TargetChange.ATTACH_FAILED || failedView) response.put("error",
                     JSONObject("""{"code":"session_not_found","message":"The session closed","status":404}""")).toString()
                 else response.put("payload", payload).toString()
                 val requestKey = method to session
