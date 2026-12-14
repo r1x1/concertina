@@ -392,9 +392,13 @@ internal fun mergeWorkspaceCatalog(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (onReturnToTerminal != null && activeOrder == null) {
+            if (onReturnToTerminal != null) {
                 val icon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) ChromeIcon.RIGHT else ChromeIcon.LEFT
-                ChromeButton(icon, "Return to terminal", onClick = onReturnToTerminal)
+                if (activeOrder != null) {
+                    ChromeButton(icon, "Finish reordering", onClick = ::finishReorder)
+                } else {
+                    ChromeButton(icon, "Return to terminal", onClick = onReturnToTerminal)
+                }
             }
             Column(
                 Modifier.weight(1f).then(if (activeOrder == null) Modifier.observeWorkspaceMenuPress(menuPress)

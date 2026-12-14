@@ -76,7 +76,7 @@ class WorkspaceBrowserTest {
 
     private fun show(current:() -> AppState = {state},sessions:List<SessionTarget> = targets,
         catalog:List<PaneCatalogSource> = sources,canOpenCatalog:Boolean=true,
-        onEditServer: ((String) -> Unit)? = null) {
+        onEditServer: ((String) -> Unit)? = null, onReturnToTerminal: (() -> Unit)? = null) {
         ui.setContent {
             var query by remember {mutableStateOf("")}
             ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
@@ -88,7 +88,8 @@ class WorkspaceBrowserTest {
                         query=query,onQuery={query=it},onPane={opened=it},
                         onOpenCatalog={catalogPane=it;canOpenCatalog},onSelectSession={switched=it;true},
                         onServers={},onPreferences={},onForwards={},onNewSession={creationServer=it},onClose={closed=it},
-                        sources=catalog,targets=sessions,activeServer=mac,onEditServer=onEditServer)
+                        sources=catalog,targets=sessions,activeServer=mac,onEditServer=onEditServer,
+                        onReturnToTerminal=onReturnToTerminal)
                 } }
             }
         }
@@ -791,6 +792,21 @@ class WorkspaceBrowserTest {
         ui.onNodeWithContentDescription("Reorder Server 20").assertIsDisplayed().performTouchInput { click() }
         ui.onNodeWithText("Move up").assertIsDisplayed()
         ui.onNodeWithContentDescription("Reorder Server 1").assertDoesNotExist()
+    }
+
+    @Test fun tabReorderKeepsSidebarHeadingAlignedAndBackReturnsToWorkspace() {
+        var returned = false
+        show(onReturnToTerminal = { returned = true })
+        val title = ui.onNodeWithText("Workspace", useUnmergedTree = true)
+        val position = title.fetchSemanticsNode().positionInRoot
+        openActions("Tab 1")
+        ui.onNodeWithText("Reorder tabs").performClick()
+        assertEquals(position, ui.onNodeWithText("Reorder tabs").fetchSemanticsNode().positionInRoot)
+        ui.onNodeWithContentDescription("Finish reordering").performClick()
+        title.assertIsDisplayed()
+        assertFalse(returned)
+        ui.onNodeWithContentDescription("Return to terminal").performClick()
+        assertTrue(returned)
     }
 
     @Test fun contextMenusReorderFullSiblingListsFromSearch() {
