@@ -251,9 +251,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         client.hasScreen, client.openingSession, client.endedSession != null, client.restoringPane)
     val ready = state.connected && !nav.pending && !state.creating && !client.openingSession && !state.restoringStream
     val controlled = ready && state.controlled && client.hasScreen && layout.hasScreen
-    val phase=if(model.activeConnectionRequested && state.phase in listOf("disconnected","paused")) {
-        if(client.hasScreen) "reconnecting" else "connecting"
-    } else state.phase
     var browserOpen by rememberSaveable {
         mutableStateOf(!model.openFocusedPane && !(model.activeConnectionRequested && client.reopenPane))
     }
@@ -366,13 +363,24 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null
     val showingPane=!browsing && workspaceVisible
     val visibleBlocks = remember(window) { window?.visiblePanes().orEmpty() }
-    val canInspect = showingPane && recovery == null && visibleBlocks.any { it.id == selected }
+    val frozen = if (recovery != null && !nav.pending && selected.isNotBlank()) {
+        remember(client, session, selected) { client.screenForLayout(layout) }
+    } else null
+    val restoreFrame = key(client, session, selected) {
+        if (showingPane && !nav.pending && state.uncertainInput == null)
+            rememberRestoringFrame(recovery, frozen, ready, controlled, layout)
+        else null
+    }
+    val restoring = restoreFrame != null
+    val paneReady = ready && !restoring
+    val paneControlled = controlled && !restoring
+    val canInspect = showingPane && recovery == null && !restoring && visibleBlocks.any { it.id == selected }
     var overviewOpen by remember(client, session, window?.id, canInspect) { mutableStateOf(false) }
     LaunchedEffect(showingPane, ready, selected) {
         if (showingPane && ready && selected.isNotBlank()) client.rememberFocus(true)
     }
-    DisposableEffect(model,model.activeServerId,session,selected,ready,showingPane,layout.hasScreen) {
-        model.setVisibleActivityPanes(if(ready && showingPane && selected==state.selectedBlock && layout.hasScreen)
+    DisposableEffect(model,model.activeServerId,session,selected,paneReady,showingPane,layout.hasScreen) {
+        model.setVisibleActivityPanes(if(paneReady && showingPane && selected==state.selectedBlock && layout.hasScreen)
             WatchedPanes(model.activeServerId,model.activeServer.endpoint,session,selected,setOf(selected)) else null)
         onDispose {model.setVisibleActivityPanes(null)}
     }
@@ -445,15 +453,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                     EmptyServerContent(onAdd = { openServerEditor(null) }, onPreview = { model.previewServer(model.activeServerId) })
                 } else WorkspaceDrawer(
                     open = browsing,
-                    gesturesEnabled = showingPane && recovery == null && !overviewOpen,
+                    gesturesEnabled = showingPane && recovery == null && !restoring && !overviewOpen,
                     onOpen = { showBrowser(paneTarget, fromSwipe = true) },
                     sidebar = sidebarOverPane,
                     onReturn = ::returnToPane,
                     pane = pane@{ swipe ->
-                        if (recovery != null) {
-                            val frozen = remember(client, session, selected, nav.pending) {
-                                if (nav.pending || selected.isBlank()) null else client.screenForLayout(layout)
-                            }
+                        if (recovery != null && !restoring) {
                             val destination = model.activeServer
                             RecoveryScreen(
                                 RecoveryPane(recovery, destination.label,
@@ -493,7 +498,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             nav.pending && it.session?.id == session && it.pane.id == selected
                         }
                         if (sessionSwipe != null && destination == null) SideEffect { sessionSwipe = null }
-                        var actionsOpen by remember(paneTarget, showingPane, block != null) { mutableStateOf(false) }
+                        var actionsOpen by remember(paneTarget, showingPane, block != null, restoring) { mutableStateOf(false) }
                         val canNavigatePanes = (state.connected && !state.creating) || preview
                         val steadyControlled = rememberSteadyFlag(controlled, state.connected || preview)
                         val activityByBlock = remember(state.activity, session) {
@@ -517,10 +522,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             direction = destination?.sessionStep ?: 0,
                             motion = motion, transition = transition,
                             status = paneStatus,
-                            phase = phase,
+                            phase = if (restoring) "paused" else state.phase,
                             networkAvailable = model.networkAvailable,
-                            ready = ready,
+                            ready = paneReady,
                             controlled = steadyControlled,
+                            restoring = restoring,
                             directory = state.directories[selected].takeIf { currentSession }
                                 ?: destination?.pane?.directory ?: pendingTab?.directory.orEmpty(),
                             sessionLabel = sessionLabel,
@@ -542,7 +548,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                     }
                                 }
                             },
-                            onMenu = if (showingPane && block != null) ({
+                            onMenu = if (showingPane && !restoring && block != null) ({
                                 overviewOpen = false
                                 actionsOpen = !actionsOpen
                             }) else null,
@@ -588,9 +594,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             },
                         )
                         var noticeHeight by remember { mutableIntStateOf(0) }
-                        PaneBody(swipe, terminal = {
-                            FocusedPane(
-                                client, state, selected, model.fontSize, controlled, terminalInteractive, model.enterSubmits,
+                        PaneBody(swipe, restoring = restoring, terminal = terminal@{
+                            if (recovery == null) FocusedPane(
+                                client, state, selected, model.fontSize, paneControlled, terminalInteractive, model.enterSubmits,
                                 imageCommit, ::pasteClipboard, {openLink(it)}, { terminalView = it },
                                 onSaveFile = {openLink(it,save=true)},
                                 onSwipe = { step ->
@@ -617,6 +623,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 swipeIndicatorTop = with(LocalDensity.current) { noticeHeight.toDp() },
                                 terminalVoiceTyping = model.terminalVoiceTyping,
                             )
+                            if (restoreFrame != null) {
+                                FocusedPanePreview(restoreFrame, model.fontSize, program.supportsHiddenCursorInput)
+                                return@terminal
+                            }
                             OtherOwnerNotice(selected,state.otherOwner && !controlled,ready,client.screenDimensions,{client.takeControl(false)})
                             Column(Modifier.align(Alignment.TopCenter).onSizeChanged { noticeHeight = it.height }) {
                                 if (!browsing && state.uncertainInput != null) {
@@ -642,8 +652,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             }
                         }, toolbar = {
                             PaneInputRow(
-                                model, client, state, controlled, ready, keyboardShown,
-                                ::keyboard, ::pasteClipboard,
+                                model, client, state, paneControlled, paneReady, keyboardShown,
+                                ::keyboard, ::pasteClipboard, restoring = restoring,
                                 onAttachFile = ::attachFileFromPane,
                                 onAttachImage = ::attachImageFromPane,
                                 onCopyViewport = ::copyViewport,

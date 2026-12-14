@@ -4,6 +4,7 @@ import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -144,6 +145,36 @@ fun TerminalSwipeCards() {
                     Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) {
                         PaneSwitchPill(target, PaneSwitchPhase.DRAGGING, direction = 1)
                     }
+                }
+            }
+        }
+    }
+}
+
+@PreviewTest
+@Preview(name = "restore", widthDp = 360, heightDp = 540, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun BriefPaneRestore() {
+    PreviewTheme {
+        val palette = LocalTerminalPalette.current
+        Column {
+            for (restoring in listOf(false, true)) {
+                Column(Modifier.weight(1f)) {
+                    PaneStatusBar("concertina", ProgramIdentity.Terminal, null, if (restoring) "paused" else "connected",
+                        true, !restoring, !restoring, directory = "~/repos/concertina", onBrowser = {}, onNewTab = {},
+                        onMenu = if (restoring) null else ({}), onOverview = if (restoring) null else ({}), restoring = restoring)
+                    PaneBody(Modifier, restoring, terminal = {
+                        Text("$ git status\nOn branch main\n\nworking tree clean\n\n$ ▉",
+                            Modifier.fillMaxSize().background(Color(palette.background)).padding(6.dp),
+                            color = Color(palette.foreground), fontFamily = MonoUi)
+                    }, overview = {}, toolbar = {
+                        Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 6.dp)
+                            .toolbarRow(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (label in listOf("Esc", "Tab", "Ctrl", "Enter", "Fn")) {
+                                DockKey(label, !restoring, modifier = Modifier.weight(1f).fillMaxHeight(), readable = true) {}
+                            }
+                        }
+                    })
                 }
             }
         }

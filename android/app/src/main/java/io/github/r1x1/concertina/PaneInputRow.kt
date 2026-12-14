@@ -36,6 +36,7 @@ internal val RepeatToolbarKeys = setOf(
     keyboard: Boolean,
     onKeyboard: () -> Unit,
     paste: () -> Boolean,
+    restoring: Boolean = false,
     onAttachFile: () -> Unit = {},
     onAttachImage: () -> Unit = {},
     onCopyViewport: () -> Unit = {},
@@ -43,8 +44,8 @@ internal val RepeatToolbarKeys = setOf(
 ) {
     val target = client.keyTarget()
     val keepSteady = state.connected || state.phase == "preview"
-    val visualControlled = rememberSteadyFlag(controlled, keepSteady)
-    val visualReady = rememberSteadyFlag(ready, keepSteady)
+    val visualControlled = rememberSteadyFlag(controlled || restoring, keepSteady)
+    val visualReady = rememberSteadyFlag(ready || restoring, keepSteady)
     val action = ToolbarEnterAction.resolve(
         model.separateSendAndNewline && !client.controlModifier && !client.altModifier && !client.shiftModifier,
         model.enterSubmits,

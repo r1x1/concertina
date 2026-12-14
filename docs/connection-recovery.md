@@ -1,6 +1,8 @@
 # Connection recovery
 
-Concertina pauses terminal input during recovery. You can still open **Workspace** to switch panes or servers. A dimmed terminal shows the last screen held in memory. Use its timestamp to check how old it is.
+When you return to a terminal, Concertina briefly dims the last screen held in memory and keeps the toolbar in place. Input pauses while the pane reconnects. You can still open **Workspace** to switch panes or servers.
+
+If reconnecting takes longer, the recovery panel shows when the terminal last updated. Network failures and unconfirmed input appear immediately.
 
 **If you see “Last input unconfirmed,” check the pane before repeating a command.** Rex may have received it. Concertina does not resend the input. The warning stays on the affected pane until you dismiss it.
 

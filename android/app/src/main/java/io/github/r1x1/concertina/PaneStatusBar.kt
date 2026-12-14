@@ -208,6 +208,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     onSelectPane: (String) -> Unit = {},
     onMenu: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    restoring: Boolean = false,
     overviewExpanded: Boolean = false,
     onOverview: (() -> Unit)? = null,
     sessionId: String = "",
@@ -257,12 +258,13 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
         textWidth("${selectedIndex + 1}/${siblings.size}", PaneSwitcherTextStyle) + PaneSwitcherChromeWidth
     } else 0.dp
 
-    BoxWithConstraints(modifier.fillMaxWidth().background(colors.surfaceContainer)) {
+    BoxWithConstraints(modifier.fillMaxWidth().restoreShade(restoring).background(colors.surfaceContainer)) {
         val rowSpacing = 4.dp
         val rowGaps = rowSpacing * if (showSwitcher) 4 else 3
         // Reserve the icon, gutter and padding inside the inline identity before estimating its text width.
         val availableTextWidth = maxWidth - PaneHeaderActionWidth * 3 - switcherWidth - rowGaps - rowSpacing * 2 - 38.dp
-        val availableTitleWidth = availableTextWidth - if (onOverview != null) 18.dp else 0.dp
+        val showOverview = onOverview != null || restoring
+        val availableTitleWidth = availableTextWidth - if (showOverview) 18.dp else 0.dp
         val legibleTitleWidth = with(density) { PaneHeaderTitleStyle.fontSize.toDp() * 7 }
         // Only the identity determines the layout. A transient status must never resize the PTY.
         val narrow = availableTitleWidth < legibleTitleWidth
@@ -293,7 +295,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                         if (narrow && statusModel.statusLabel.isNotBlank()) statusModel.copy(contextLabel = "") else statusModel,
                         toneColor, statusTextColor,
                         modifier = Modifier.weight(1f).then(identity).heightIn(min = 40.dp).padding(horizontal = 2.dp),
-                        expanded = overviewExpanded.takeIf { onOverview != null },
+                        expanded = overviewExpanded.takeIf { showOverview },
                     )
                 }
                 StatusBarIconButton(
@@ -325,7 +327,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                 PaneHeaderIdentity(
                     displayTitle, program, statusModel, toneColor, statusTextColor,
                     modifier = Modifier.fillMaxWidth().then(identity).padding(start = 11.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
-                    expanded = overviewExpanded.takeIf { onOverview != null },
+                    expanded = overviewExpanded.takeIf { showOverview },
                     titleLines = 2,
                 )
             }

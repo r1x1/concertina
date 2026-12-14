@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +31,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.delay
 import java.util.Date
 
@@ -199,6 +203,53 @@ private class RecoveryColors(val dark: Boolean) {
     }
 }
 
+// Scope this to one server, session and pane. Time in the background must not
+// exhaust the short restore window before the user sees the terminal again.
+@Composable internal fun rememberRestoringFrame(
+    recovery: RecoveryKind?, frozen: TerminalScreen?, ready: Boolean,
+    controlled: Boolean, layout: TerminalDisplayLayout,
+): TerminalScreen? {
+    var pending by remember { mutableStateOf<TerminalScreen?>(null) }
+    val frame = if (recovery != null) frozen else pending
+    val timeout = restorePreviewMillis(recovery, frame, ready, controlled, layout)
+    if (recovery != null) {
+        val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        val started = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+        var expanded by remember(started) { mutableStateOf(false) }
+        val brief = timeout > 0 && !expanded
+        // Keep the panel open across retries once the user has seen it.
+        if (!brief) SideEffect { expanded = true }
+        else if (started) LaunchedEffect(Unit) {
+            delay(timeout)
+            expanded = true
+        }
+        val preview = frame.takeIf { brief }
+        SideEffect { pending = preview }
+        return preview
+    }
+
+    // The live view claims the phone grid behind the preview. Bound the wait
+    // in case the pane stays read-only or the phone changed orientation.
+    if (frame == null) return null
+    if (timeout == 0L) {
+        SideEffect { pending = null }
+        return null
+    }
+    LaunchedEffect(Unit) {
+        delay(timeout)
+        pending = null
+    }
+    return frame
+}
+
+@Composable internal fun Modifier.restoreShade(restoring: Boolean): Modifier {
+    val shade by animateFloatAsState(if (restoring) .16f else 0f, tween(FeedbackMillis), label = "Restore shade")
+    return drawWithContent {
+        drawContent()
+        if (shade > 0f) drawRect(Color.Black, alpha = shade)
+    }
+}
+
 /** Never mount an input-capable TerminalView, shortcuts, or pane gestures over the frozen frame. */
 @Composable internal fun RecoveryScreen(
     pane: RecoveryPane, frame: TerminalScreen?, fontSize: Float,
@@ -207,13 +258,6 @@ private class RecoveryColors(val dark: Boolean) {
     val colors = recoveryColors()
     val terminal = Color(LocalTerminalPalette.current.background)
     val empty = pane.blank || frame == null
-    var expanded by remember { mutableStateOf(pane.kind != RecoveryKind.RESTORING || empty) }
-    LaunchedEffect(pane.kind, empty) {
-        if (pane.kind == RecoveryKind.RESTORING && !empty) delay(400)
-        expanded = true
-    }
-    val brief = !expanded && pane.kind == RecoveryKind.RESTORING && !empty
-    val reveal by animateFloatAsState(if (brief) 0f else 1f,tween(150),label="Recovery panel")
     ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(fontFamily=PaneSans,letterSpacing=0.sp)) {
         Column(Modifier.fillMaxSize().background(terminal)) {
             RecoveryHeader(pane,onWorkspace)
@@ -233,20 +277,9 @@ private class RecoveryColors(val dark: Boolean) {
                         }
                         LastUpdate(pane.lastUpdate,Color(LocalTerminalPalette.current.foreground).copy(alpha=.77f))
                     }
-                    if (brief) {
-                        HorizontalDivider(thickness = .5.dp, color = colors.line)
-                        Row(Modifier.fillMaxWidth().background(colors.surface).padding(start=18.dp,end=8.dp,top=6.dp,bottom=6.dp),
-                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                            OperationSpinner(color=colors.action,size=18.dp,indeterminateSemantics=true)
-                            Text("Restoring ${pane.session.ifBlank { "terminal" }}…",Modifier.weight(1f),color=colors.text,
-                                fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                            TextButton(onClick=onWorkspace) { Text("Workspace",color=colors.action,fontFamily=PaneSans) }
-                        }
-                    } else {
-                        RecoveryPanel(pane,empty,compact,short,
-                            (if (empty) Modifier.fillMaxSize() else Modifier.fillMaxWidth()).alpha(.8f + .2f*reveal),
-                            onWorkspace,onRetry,onNewSession)
-                    }
+                    RecoveryPanel(pane,empty,compact,short,
+                        if (empty) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+                        onWorkspace,onRetry,onNewSession)
                 }
             }
         }

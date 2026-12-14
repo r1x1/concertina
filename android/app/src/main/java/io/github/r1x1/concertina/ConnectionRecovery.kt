@@ -25,6 +25,18 @@ internal fun recoveryKind(
     else -> null
 }
 
+/** Maximum time to cover a reconnect or a transient desktop grid with the phone's last frame. */
+internal fun restorePreviewMillis(
+    recovery: RecoveryKind?, frame: TerminalScreen?, ready: Boolean,
+    controlled: Boolean, layout: TerminalDisplayLayout,
+): Long = when {
+    frame == null -> 0
+    recovery == RecoveryKind.RESTORING -> 1_200
+    recovery != null || !ready -> 0
+    controlled && layout.hasScreen && layout.columns == frame.columns && layout.rows == frame.rows -> 0
+    else -> 350
+}
+
 internal fun retrySeconds(deadline: Long, now: Long): Int =
     ((deadline - now).coerceIn(0L, 60_000L) + 999L).div(1000L).toInt()
 

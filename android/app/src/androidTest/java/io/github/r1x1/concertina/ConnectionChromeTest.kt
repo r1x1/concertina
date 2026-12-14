@@ -1,8 +1,19 @@
 package io.github.r1x1.concertina
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
 import org.junit.Rule
@@ -57,20 +68,94 @@ class ConnectionChromeTest {
         ui.onNodeWithText("Reconnect").assertDoesNotExist()
     }
 
-    @Test fun returningToTheSamePaneStartsCompactThenExpandsWithoutAnInputSurface() {
-        val frame = TerminalScreen(80, 24, 2, 3, -1, 0, emptyList())
+    @Test fun quickRestoreKeepsPaneBoundsAndBlocksShortcutsUntilThePhoneGridReturns() {
+        val frame = TerminalScreen(40, 24, 2, 3, -1, 0, emptyList())
+        val phone = TerminalDisplayLayout(hasScreen = true, columns = 40, rows = 24)
+        var layout by mutableStateOf(phone)
+        var recovery by mutableStateOf<RecoveryKind?>(null)
+        var controlled by mutableStateOf(true)
+        var taps = 0
         ui.mainClock.autoAdvance = false
         ui.setContent { MaterialTheme {
-            RecoveryScreen(pane(RecoveryKind.RESTORING), frame, 14f, {}, {}, {})
+            val held = rememberRestoringFrame(recovery, frame, recovery == null, controlled, layout)
+            val restoring = held != null
+            Column {
+                PaneStatusBar("Shell", ProgramIdentity.Terminal, null, if (restoring) "paused" else "connected",
+                    true, !restoring, controlled, directory = "~/src/atlas", onBrowser = {}, onNewTab = {},
+                    onMenu = null, restoring = restoring, onOverview = if (restoring) null else ({}))
+                PaneBody(Modifier, restoring, terminal = {
+                    Box(Modifier.fillMaxSize().testTag("viewport")) {
+                        if (held != null) FocusedPanePreview(held, 14f, false)
+                    }
+                }, overview = {}, toolbar = {
+                    Text("Shortcut", Modifier.fillMaxWidth().height(96.dp).clickable { taps++ })
+                })
+            }
         } }
-        ui.mainClock.advanceTimeBy(150)
-        ui.onNodeWithText("Restoring Atlas…").assertIsDisplayed()
-        ui.onNodeWithText("Last update", substring = true).assertIsDisplayed()
+        fun viewport() = ui.onNodeWithTag("viewport", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val before = viewport()
+        ui.runOnIdle { recovery = RecoveryKind.RESTORING; controlled = false }
+        ui.mainClock.advanceTimeBy(300)
+        assertEquals(before, viewport())
+        ui.onNodeWithText("Shortcut").assertDoesNotExist()
         ui.onNode(hasSetTextAction()).assertDoesNotExist()
-        ui.mainClock.advanceTimeBy(450)
+        val cover = ui.onNodeWithContentDescription("Restoring terminal. Input paused")
+        cover.performTouchInput { click(bottomCenter - Offset(0f, 10f)) }
+        ui.runOnIdle {
+            assertEquals(0, taps)
+            recovery = null
+            layout = phone.copy(columns = 80)
+        }
+        ui.mainClock.advanceTimeBy(80)
+        cover.assertIsDisplayed()
+        ui.runOnIdle { controlled = true }
+        ui.mainClock.advanceTimeBy(80)
+        cover.assertIsDisplayed()
+        ui.runOnIdle { layout = phone }
+        ui.mainClock.advanceTimeByFrame()
+        cover.assertDoesNotExist()
+        assertEquals(before, viewport())
+        ui.onNodeWithText("Shortcut").performClick()
+        ui.runOnIdle { assertEquals(1, taps) }
+    }
+
+    @Test fun onlyForegroundTimeCountsTowardTheRecoveryPanel() {
+        val frame = TerminalScreen(80, 24, 2, 3, -1, 0, emptyList())
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        ui.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+        var kind by mutableStateOf<RecoveryKind?>(RecoveryKind.RESTORING)
+        ui.mainClock.autoAdvance = false
+        ui.setContent { CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+            val recovery = kind
+            val held = rememberRestoringFrame(recovery, frame, recovery == null, false, TerminalDisplayLayout())
+            when {
+                held != null -> Text("Frozen")
+                recovery == null -> Text("Live")
+                else -> RecoveryScreen(pane(recovery), frame, 14f, {}, {}, {})
+            }
+        } }
+        ui.mainClock.advanceTimeBy(2_000)
+        ui.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+        ui.mainClock.advanceTimeBy(300)
+        ui.onNodeWithText("Frozen").assertIsDisplayed()
+        ui.runOnIdle { kind = null }
+        ui.mainClock.advanceTimeBy(400)
+        ui.onNodeWithText("Live").assertIsDisplayed()
+        ui.runOnIdle { kind = RecoveryKind.RESTORING }
+        ui.mainClock.advanceTimeBy(1_000)
+        ui.onNodeWithText("Frozen").assertIsDisplayed()
+        ui.onNodeWithText("Last update", substring = true).assertDoesNotExist()
+        ui.mainClock.advanceTimeBy(300)
         ui.onNodeWithText("Reconnecting to Studio").assertIsDisplayed()
-        ui.onNodeWithText("Retry now").assertDoesNotExist()
         ui.onNodeWithText("Workspace").assertIsDisplayed()
+        ui.runOnIdle { kind = RecoveryKind.OFFLINE }
+        ui.mainClock.advanceTimeByFrame()
+        ui.onNodeWithText("Waiting for network").assertIsDisplayed()
+        ui.runOnIdle { kind = RecoveryKind.RESTORING }
+        ui.mainClock.advanceTimeBy(300)
+        ui.onNodeWithText("Reconnecting to Studio").assertIsDisplayed()
     }
 
     @Test fun coldStartEndedAndNewSessionKeepThePreviousPaneHidden() {

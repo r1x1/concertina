@@ -147,16 +147,23 @@ private fun Modifier.workspaceSwipe(
 /** Keep the terminal sized above the toolbar while the overview can cover both. */
 @Composable internal fun PaneBody(
     swipe: Modifier,
+    restoring: Boolean = false,
     terminal: @Composable BoxScope.() -> Unit,
     overview: @Composable () -> Unit,
     toolbar: @Composable () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().restoreShade(restoring)) {
+        val input = if (restoring) Modifier.clearAndSetSemantics {}
+            .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup() else Modifier
+        Column(Modifier.fillMaxSize().then(input)) {
             // Keep the workspace swipe off the toolbar so fingers can hold separate keys.
             Box(Modifier.fillMaxWidth().weight(1f).then(swipe), content = terminal)
             toolbar()
         }
-        overview()
+        if (restoring) {
+            Box(Modifier.matchParentSize().pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+            }.semantics { contentDescription = "Restoring terminal. Input paused" })
+        } else overview()
     }
 }

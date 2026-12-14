@@ -25,6 +25,27 @@ class ConnectionRecoveryTest {
         assertNull(recoveryKind(lost, false, true, true, false, false, false))
     }
 
+    @Test fun onlyABriefRestoreWithACachedFrameCanDeferTheRecoveryPanel() {
+        val frame = TerminalScreen(40, 24, null, null, -1, 0, emptyList())
+        val layout = TerminalDisplayLayout()
+        assertEquals(1_200L, restorePreviewMillis(RecoveryKind.RESTORING, frame, false, false, layout))
+        assertEquals(0L, restorePreviewMillis(RecoveryKind.RESTORING, null, false, false, layout))
+        for (kind in RecoveryKind.entries - RecoveryKind.RESTORING) {
+            assertEquals(kind.name, 0L, restorePreviewMillis(kind, frame, false, false, layout))
+        }
+    }
+
+    @Test fun previewCoversTheTemporaryDesktopGridAndReleasesAsSoonAsThePhoneGridIsLive() {
+        val frame = TerminalScreen(40, 24, null, null, -1, 0, emptyList())
+        val phone = TerminalDisplayLayout(hasScreen = true, columns = 40, rows = 24)
+        assertEquals(350L, restorePreviewMillis(null, frame, true, false, phone))
+        assertEquals(350L, restorePreviewMillis(null, frame, true, true, phone.copy(columns = 80)))
+        assertEquals(350L, restorePreviewMillis(null, frame, true, true, phone.copy(rows = 12)))
+        assertEquals(0L, restorePreviewMillis(null, frame, true, true, phone))
+        assertEquals(0L, restorePreviewMillis(null, frame, false, false, phone))
+        assertEquals(0L, restorePreviewMillis(null, null, true, false, phone))
+    }
+
     @Test fun retryCopyTracksTheRealDeadlineAndNeverSuggestsAnInputReplay() {
         val panel = RecoveryPane(RecoveryKind.RECONNECTING, "Studio", "Atlas", "Shell", "", 0, 9000, false, "")
         assertEquals("Trying again in 8 seconds.", panel.description(8))
