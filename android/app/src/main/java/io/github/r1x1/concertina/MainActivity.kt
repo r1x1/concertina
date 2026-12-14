@@ -471,9 +471,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             )
                             return@pane
                         }
-                        val swipeTabs = remember(windows, state.programs, state.titles) {
-                            buildSwipeTabs(windows, state)
-                        }
+                        val swipeTabs = if (currentSession) {
+                            remember(windows, state.programs, state.titles) { buildSwipeTabs(windows, state) }
+                        } else remember(session, state.paneCatalog) { state.paneCatalog?.swipeTabs(session).orEmpty() }
                         val currentSwipeSession = remember(state.sessions, session) { swipeSessionPosition(state.sessions, session) }
                         val boundaryTab = remember(swipeTabs, selected) {
                             swipeTabs.firstOrNull { tab -> tab.panes.any { it.id == selected } }
@@ -482,7 +482,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                         val atSessionEdge = currentSwipeSession != null && boundaryTab != null && (
                             (currentSwipeSession.index > 0 && boundaryTab.index == 0) ||
                             (currentSwipeSession.index < currentSwipeSession.totalSessions - 1 && boundaryTab.index == boundaryTab.totalTabs - 1))
-                        val watchEdges = showingPane && ready && !preview && atSessionEdge
+                        val watchEdges = showingPane && state.connected && !state.creating && !preview &&
+                            (atSessionEdge || !currentSession)
                         DisposableEffect(client, state.connectionEpoch, watchEdges) {
                             if (watchEdges) client.watchSessionSwipeEdges(true)
                             onDispose { if (watchEdges) client.watchSessionSwipeEdges(false) }
@@ -613,7 +614,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 swipeSession = currentSwipeSession,
                                 adjacentSession = { step -> sessionEdges[step] },
                                 onOpenSwipe = { target ->
-                                    if (target.crossesSession) model.openSessionSwipe(client, paneTarget, target).also {
+                                    if (target.crossesSession || nav.session != null) model.openSessionSwipe(client, paneTarget, target).also {
                                         if (it) sessionSwipe = target
                                     }
                                     else focusPaneTarget(target.pane.id)

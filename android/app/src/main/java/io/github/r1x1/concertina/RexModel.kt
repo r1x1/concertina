@@ -464,21 +464,26 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal fun openSessionSwipe(client: RexConnection, origin: Pair<String, String>, target: SwipeNeighbor): Boolean {
         val destination = target.session ?: return false
         val state = client.chromeState.value
-        if (client !== activeClient || !foreground || !state.connected || state.creating || client.navigationRequest.pending ||
-            origin.first != state.selectedSession || origin.second != state.selectedBlock) return false
-        val sourceIndex = state.sessions.indexOfFirst { it.id == origin.first }
-        val targetIndex = state.sessions.indexOfFirst { it.id == destination.id }
-        if (sourceIndex < 0 || targetIndex < 0 || targetIndex == sourceIndex) return false
-        val step = targetIndex.compareTo(sourceIndex)
-        if (step != target.sessionStep) return false
-        val tabs = buildSwipeTabs(client.orderedWindows(state), state)
-        if (tabs.none { tab -> tab.panes.any { it.id == origin.second } } ||
-            resolveSwipeNeighbor(tabs, origin.second, step) != null) return false
-        val next = adjacentSessionPane(state.sessions, origin.first, state.paneCatalog, step, client::rememberedPane) ?: return false
-        if (next.session?.id != destination.id || next.pane.id != target.pane.id || next.tab.id != target.tab.id) return false
-        val previousKey = sessionKey(activeServerId, origin.first)
-        return client.openPane(destination.id, target.pane.id, requireVisibleTab = target.tab.id) {
+        val nav = client.navigationRequest
+        if (client !== activeClient || !foreground || !state.connected || state.creating ||
+            origin.first != (nav.session ?: state.selectedSession) || origin.second != (nav.block ?: state.selectedBlock)) return false
+        val tabs = if (origin.first == state.selectedSession) buildSwipeTabs(client.orderedWindows(state), state)
+            else state.paneCatalog?.swipeTabs(origin.first) ?: return false
+        val source = swipeLocation(tabs, origin.second, null) ?: return false
+        val next = if (target.crossesSession) {
+            if (resolveSwipeNeighbor(tabs, origin.second, target.sessionStep) != null) return false
+            adjacentSessionPane(state.sessions, origin.first, state.paneCatalog, target.sessionStep, client::rememberedPane)
+        } else {
+            // A tab swipe during attachment must still specify the destination session.
+            if (nav.session != destination.id) return false
+            resolveSwipeNeighbor(tabs, origin.second, target.tab.index - source.tab.index) {
+                client.rememberedPane(destination.id, it)
+            }?.copy(session = destination)
+        }
+        if (next?.session?.id != destination.id || next.pane.id != target.pane.id || next.tab.id != target.tab.id) return false
+        return client.openPane(destination.id, target.pane.id, requireVisibleTab = target.tab.id) { previous ->
             if (activeClient === client) {
+                val previousKey = sessionKey(activeServerId, previous)
                 lastSessionKey = previousKey
                 preferences.edit { putString("last_global_session", previousKey) }
             }

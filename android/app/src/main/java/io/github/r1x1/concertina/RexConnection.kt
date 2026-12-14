@@ -353,11 +353,12 @@ internal class RexConnection(application: Application, private val scope: Corout
                                     is TerminalUpdate.Full -> decoded.state
                                 }
                                 navigationRequest = navigationRequest.acknowledge(next)
-                                pendingSwipeHistory?.let { (intent, apply) ->
+                                pendingSwipeHistory?.let { (intent, origin, apply) ->
                                     if (navigationRequest.id != intent.id || !navigationRequest.pending) {
                                         pendingSwipeHistory = null
                                         if (navigationRequest.id == intent.id && next.navigationId == intent.id && next.error.isBlank() && next.connected &&
-                                            next.selectedSession == intent.session && next.selectedBlock == intent.block && next.screen != null) apply()
+                                            next.selectedSession == intent.session && next.selectedBlock == intent.block && next.screen != null &&
+                                            origin != next.selectedSession) apply(origin)
                                     }
                                 }
                                 pendingTabOrder=pendingTabOrder?.keepFor(next)
@@ -521,7 +522,9 @@ internal class RexConnection(application: Application, private val scope: Corout
         if (id == navigationRequest.block || (id == current.selectedBlock && !navigationRequest.pending && !needsRestore)) return true
         if (current.windows.none { window -> window.blocks.any { it.id == id } }) return false
         cancelDisplay();cancelKeyRepeats();resizeJob?.cancel();activation.navigate()
+        val history = currentSwipeHistory()
         navigationRequest = NavigationRequest(block = id, id = ++navigationSerial)
+        pendingSwipeHistory = history?.copy(intent = navigationRequest.copy(session = current.selectedSession))
         resetModifiers();keyboardRequest=""
         restoreWorkspace=false
         workspace.remember(current.selectedSession,current.windows,id)
@@ -529,8 +532,12 @@ internal class RexConnection(application: Application, private val scope: Corout
         return command("block", "id" to id, "navigationId" to navigationRequest.id,"keepTiled" to keepTiled,
             "restoreMinimized" to restoreMinimized)
     }
-    private var pendingSwipeHistory: Pair<NavigationRequest, () -> Unit>? = null
-    fun openPane(session: String,block: String,requireVisibleTab: String? = null,onOpened: (() -> Unit)? = null): Boolean {
+    private data class SwipeHistory(val intent: NavigationRequest, val origin: String, val apply: (String) -> Unit)
+    private var pendingSwipeHistory: SwipeHistory? = null
+    // Remember the last live session, even when several swipes replace a loading destination.
+    private fun currentSwipeHistory() = pendingSwipeHistory?.takeIf { it.intent.id == navigationRequest.id }
+
+    fun openPane(session: String,block: String,requireVisibleTab: String? = null,onOpened: ((String) -> Unit)? = null): Boolean {
         val current=state.value
         if(handle == 0L || !visible || !foreground || !current.connected || current.creating) return false
         presentation.flush()
@@ -540,13 +547,14 @@ internal class RexConnection(application: Application, private val scope: Corout
         cancelDisplay();cancelKeyRepeats();resizeJob?.cancel();activation.navigate();resetModifiers();keyboardRequest=""
         restoreWorkspace=false
         if (requireVisibleTab == null) workspace.request(session,block)
+        val origin = currentSwipeHistory()?.origin ?: current.selectedSession
         navigationRequest=NavigationRequest(session=session,block=block,id=++navigationSerial)
         return if (requireVisibleTab == null) {
             command("session", "id" to session, "block" to block, "navigationId" to navigationRequest.id, "restoreMinimized" to true)
         } else {
             val intent = navigationRequest
             val sent = command("session", "id" to session, "block" to block, "navigationId" to intent.id, "requireVisibleTab" to requireVisibleTab)
-            if (sent && onOpened != null) pendingSwipeHistory = intent to onOpened
+            if (sent && onOpened != null) pendingSwipeHistory = SwipeHistory(intent, origin, onOpened)
             sent
         }
     }

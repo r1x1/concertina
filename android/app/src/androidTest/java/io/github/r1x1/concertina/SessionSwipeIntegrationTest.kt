@@ -19,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelStore
@@ -287,7 +289,7 @@ class SessionSwipeIntegrationTest {
                             terminalViews().none { it.interactive })
                         val state = client.chromeState.value
                         val target = adjacentSessionPane(state.sessions, from, expectedCatalog(), step)!!
-                        assertFalse("A second commit must wait for the in-flight acknowledgement",
+                        assertFalse("A callback from the departing session must not replace the visible destination",
                             model.openSessionSwipe(client, from to SharedBlock, target))
                     }
                     peer.releaseAttach()
@@ -332,6 +334,79 @@ class SessionSwipeIntegrationTest {
         }
     }
 
+    @Test fun swipesContinueThroughAnUnattachedSessionAndAWaitingTerminal() {
+        val store = ViewModelStore()
+        val preferenceName = "loading-swipes-${System.nanoTime()}"
+        Peer(extraTab = true).use { peer ->
+            val profile = ServerProfile.create("Loopback", peer.endpoint, "loading-peer")
+            app.getSharedPreferences(preferenceName, 0).edit()
+                .putString("servers", SavedServers.encode(listOf(profile)))
+                .putStringSet("connected_servers", setOf(profile.id)).commit()
+            try {
+                val model = ui.runOnUiThread {
+                    RexModel(app, preferenceName).also { store.put("swipe", it); it.openFocusedPane = true }
+                }
+                val client = model.activeClient
+                ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+                ui.waitUntil(15_000) {
+                    client.chromeState.value.paneCatalog?.swipeTabs(Second)?.size == 2 &&
+                        ui.runOnUiThread { terminalViews().any { it.interactive && it.onPaneDragEnd != null } }
+                }
+                val history = ui.runOnIdle { model.lastSessionKey }
+                // Reverse before attachment, while both sessions still name the same block.
+                peer.holdAttach(Second)
+                ui.runOnIdle { swipe(1) }
+                ui.waitUntil(10_000) { peer.hasHeldAttach() }
+                ui.onRoot().performTouchInput { swipeRight() }
+                ui.runOnIdle {
+                    assertEquals(First, client.navigationRequest.session)
+                    assertTrue(terminalViews().none { it.interactive })
+                }
+                peer.releaseAttach()
+                ui.waitUntil(10_000) {
+                    ui.runOnUiThread { !client.navigationRequest.pending && terminalViews().any { it.interactive } }
+                }
+                ui.runOnIdle {
+                    assertEquals(First, client.chromeState.value.selectedSession)
+                    assertEquals(history, model.lastSessionKey)
+                }
+
+                // Continue to the next tab before attachment, then back before its frame.
+                peer.holdAttach(Second)
+                ui.runOnIdle { swipe(1) }
+                ui.waitUntil(10_000) { peer.hasHeldAttach() }
+                ui.onRoot().performTouchInput { swipeLeft() }
+                ui.runOnIdle {
+                    assertEquals(First, client.chromeState.value.selectedSession)
+                    assertEquals(Second, client.navigationRequest.session)
+                    assertEquals(ExtraBlock, client.navigationRequest.block)
+                    assertTrue(terminalViews().none { it.interactive })
+                }
+                peer.holdFrame(Second)
+                peer.releaseAttach()
+                ui.waitUntil(10_000) { peer.hasHeldFrame() && client.chromeState.value.selectedBlock == ExtraBlock }
+                ui.runOnIdle {
+                    assertTrue(client.navigationRequest.pending)
+                    assertEquals(history, model.lastSessionKey)
+                }
+                ui.onRoot().performTouchInput { swipeRight() }
+                ui.waitUntil(10_000) {
+                    ui.runOnUiThread {
+                        !client.navigationRequest.pending && client.chromeState.value.selectedBlock == SharedBlock &&
+                            terminalViews().singleOrNull { it.interactive }?.screen?.visibleText()?.contains("SECOND_SESSION") == true
+                    }
+                }
+                ui.runOnIdle {
+                    assertEquals(Second, client.chromeState.value.selectedSession)
+                    assertEquals(sessionKey(profile.id, First), model.lastSessionKey)
+                    assertTrue(peer.keyInputs.isEmpty())
+                }
+            } finally {
+                ui.runOnUiThread { store.clear(); app.deleteSharedPreferences(preferenceName) }
+            }
+        }
+    }
+
     private enum class TargetChange(val error: String) {
         MISSING("no longer visible"),
         MINIMIZED("no longer visible"),
@@ -361,7 +436,7 @@ class SessionSwipeIntegrationTest {
         send(MotionEvent.ACTION_UP, end, 170)
     }
 
-    private class Peer : AutoCloseable {
+    private class Peer(private val extraTab: Boolean = false) : AutoCloseable {
         // The same Ghostty snapshot as core/tests/fixtures/ghostty-remote.bin, followed by a unique live marker.
         private val snapshot = InstrumentationRegistry.getInstrumentation().context.assets
             .open("session-swipe-terminal.bin").use { it.readBytes() }
@@ -491,6 +566,9 @@ class SessionSwipeIntegrationTest {
             val owner = if (session == First) "fixture" else "other-client"
             val view = JSONObject("""{"windows":[{"window_id":"$session-tab","label":"$label tab","layers":[{"kind":"tiled","blocks":[{"block_id":"$SharedBlock","label":"$label pane","creator_name":"com.superlogical.terminal","owner":"$owner"}]}]}]}""")
             val layer = view.getJSONArray("windows").getJSONObject(0).getJSONArray("layers").getJSONObject(0)
+            if (extraTab && session == Second) {
+                view.getJSONArray("windows").put(JSONObject("""{"window_id":"extra","label":"Extra","layers":[{"kind":"tiled","blocks":[{"block_id":"$ExtraBlock","label":"Extra pane","creator_name":"com.superlogical.terminal","owner":"$owner"}]}]}"""))
+            }
             when (change) {
                 TargetChange.MISSING -> layer.put("blocks", JSONArray())
                 TargetChange.MINIMIZED -> layer.put("kind", "floating").put("state", "minimized")
@@ -509,6 +587,7 @@ class SessionSwipeIntegrationTest {
         const val First = "session:first"
         const val Second = "session:second"
         const val SharedBlock = "block:shared"
+        const val ExtraBlock = "block:extra"
 
         fun expectedCatalog() = PaneCatalogSnapshot(
             items = listOf(First, Second).map { session ->

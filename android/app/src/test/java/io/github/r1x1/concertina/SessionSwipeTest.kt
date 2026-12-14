@@ -39,6 +39,17 @@ class SessionSwipeTest {
         assertEquals("shared", target("min")?.pane?.id)
     }
 
+    @Test fun beforeAttachmentTheNextSwipeStartsInTheRequestedSession() {
+        val pending = adjacentSessionPane(sessions, "s1", catalog, 1)!!
+        val tabs = catalog.swipeTabs(pending.session!!.id)
+        assertEquals(pending.tab, tabs.first())
+        assertEquals(listOf("shared", "build"), tabs.first().panes.map { it.id })
+        assertEquals("end", resolveSwipeNeighbor(tabs, pending.pane.id, 1)?.pane?.id)
+        assertEquals("build", resolveSwipeNeighbor(tabs, "end", -1) { "build" }?.pane?.id)
+        assertNull(resolveSwipeNeighbor(tabs, pending.pane.id, -1))
+        assertTrue(catalog.swipeTabs("s2").isEmpty())
+    }
+
     @Test fun pendingHeaderUsesTheDestinationEvenWhenThePaneIdIsReused() {
         val entries = catalog.items.map {
             if (it.session == "s3" && it.block == "shared") it.copy(label = "Build", directory = "~/mobile") else it

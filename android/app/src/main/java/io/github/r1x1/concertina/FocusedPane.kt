@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +27,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -125,7 +131,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         tabs.firstOrNull { tab -> tab.panes.any { it.id == block } }
     }
     fun resolveNeighbor(step: Int): SwipeNeighbor? {
-        if (currentTab == null || step == 0 || client.navigationRequest.pending) return null
+        if (currentTab == null || step == 0) return null
         return resolveSwipeNeighbor(tabs, block, step) { client.rememberedPane(session, it) }
             ?.copy(session = swipeSession)
             ?: adjacentSession(step)?.takeIf { it.crossesSession && it.session?.id?.let { id -> id != session } == true }
@@ -202,6 +208,47 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         pendingArrival = PaneArrival(target, target.session?.id ?: session, client.navigationRequest.id)
     }
 
+    val frame = client.screenForLayout(layout)
+    val live = frame != null && !navigation.pending && session == state.selectedSession
+    val dragPane = { distance: Float, active: Boolean ->
+        if (active) {
+            arrived = null
+            val candidate = resolveNeighbor(if (distance < 0) 1 else -1)
+            if (candidate != null) {
+                val thresholdCrossed = swipe.drag(
+                    block = block,
+                    sourceTab = currentTab,
+                    adjacent = candidate,
+                    distance = distance,
+                    width = width,
+                    threshold = threshold(candidate),
+                    sourceSession = session,
+                )
+                if (thresholdCrossed) {
+                    if (!candidate.crossesSession) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    else haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                }
+            } else {
+                swipe.pullEdge(distance, width, edgeLimit)
+            }
+        } else if (!swipe.committing && (swipe.offset != 0f || swipe.target != null)) {
+            swipe.settle(0f)
+        }
+    }
+    val releasePane = { distance: Float, velocity: Float ->
+        val direction = if (distance < 0) 1 else -1
+        val presented = swipe.target.takeIf { swipe.originSession == session && swipe.origin == block }
+        val candidate = releasedSwipeNeighbor(presented, swipe.direction, swipe.armed,
+            resolveNeighbor(direction), direction)
+        if (candidate == null) {
+            swipe.settle(0f)
+        } else {
+            val step = paneSwipeStep(distance, velocity, threshold(candidate), deliberate = candidate.crossesSession)
+            if (step == 0) swipe.settle(0f, velocity = velocity)
+            else commitNeighbor(candidate, step, distance, if (live) mounted?.screen else cached(session, block), velocity)
+        }
+    }
+
     val backdrop = when {
         sessionChange -> Color(palette.background).copy(alpha = .75f).compositeOver(Color.Black)
         swiping -> colors.surfaceContainerHigh
@@ -211,6 +258,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         Modifier
             .fillMaxSize()
             .onSizeChanged { width = it.width }
+            .loadingSwipes(swipe, session, block, canSwipe && !live, dragPane, releasePane)
             .background(backdrop)
             .clipToBounds(),
     ) {
@@ -234,8 +282,6 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
         Box(Modifier.swipeCard(swipe, swiping, isNeighbor = showingNeighbor).then(transition?.enter() ?: Modifier)) {
             key(client, session, block) {
                 val target = client.keyTarget()
-                val frame = client.screenForLayout(layout)
-                val live = frame != null && !navigation.pending && session == state.selectedSession
                 if (live) {
                     AndroidView(
                         factory = { TerminalView(it) },
@@ -281,44 +327,8 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                                     commitNeighbor(chosen, step, -step * threshold(chosen), view.screen)
                                 }
                             }
-                            view.onPaneDrag = if (!canSwipe && !swiping) null else { distance, active ->
-                                if (active) {
-                                    arrived = null
-                                    val candidate = resolveNeighbor(if (distance < 0) 1 else -1)
-                                    if (candidate != null) {
-                                        val thresholdCrossed = swipe.drag(
-                                            block = block,
-                                            sourceTab = currentTab,
-                                            adjacent = candidate,
-                                            distance = distance,
-                                            width = width,
-                                            threshold = threshold(candidate),
-                                            sourceSession = session,
-                                        )
-                                        if (thresholdCrossed) {
-                                            if (!candidate.crossesSession) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                            else haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                        }
-                                    } else {
-                                        swipe.pullEdge(distance, width, edgeLimit)
-                                    }
-                                } else if (!swipe.committing && (swipe.offset != 0f || swipe.target != null)) {
-                                    swipe.settle(0f)
-                                }
-                            }
-                            view.onPaneDragEnd = if (!canSwipe && !swiping) null else { distance, velocity ->
-                                val direction = if (distance < 0) 1 else -1
-                                val presented = swipe.target.takeIf { swipe.originSession == session && swipe.origin == block }
-                                val candidate = releasedSwipeNeighbor(presented, swipe.direction, swipe.armed,
-                                    resolveNeighbor(direction), direction)
-                                if (candidate == null) {
-                                    swipe.settle(0f)
-                                } else {
-                                    val step = paneSwipeStep(distance, velocity, threshold(candidate), deliberate = candidate.crossesSession)
-                                    if (step == 0) swipe.settle(0f, velocity = velocity)
-                                    else commitNeighbor(candidate, step, distance, view.screen, velocity)
-                                }
-                            }
+                            view.onPaneDrag = if (canSwipe || swiping) dragPane else null
+                            view.onPaneDragEnd = if (canSwipe || swiping) releasePane else null
                             if (!client.bindTerminalView(block, view, acceptInput)) view.screen = frame
                         },
                     )
@@ -402,6 +412,52 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                 reveal = { (abs(swipe.offset) / revealDistance).coerceIn(0f, 1f) },
                 topInset = swipeIndicatorTop,
             )
+        }
+    }
+}
+
+// Listen outside the moving cards so a drag can finish even if the first live frame arrives mid-gesture.
+@Composable private fun Modifier.loadingSwipes(
+    swipe: PaneSwipe, session: String, block: String, enabled: Boolean,
+    onDrag: (Float, Boolean) -> Unit, onRelease: (Float, Float) -> Unit,
+): Modifier {
+    val loading by rememberUpdatedState(enabled)
+    val drag by rememberUpdatedState(onDrag)
+    val release by rememberUpdatedState(onRelease)
+    return pointerInput(swipe, session, block) {
+        val pass = PointerEventPass.Initial
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(pass = pass)
+            if (!loading || down.type != PointerType.Touch) return@awaitEachGesture
+            val velocity = VelocityTracker()
+            velocity.addPosition(down.uptimeMillis, down.position)
+            var dragging = false
+            try {
+                while (true) {
+                    val change = awaitPointerEvent(pass).changes.singleOrNull() ?: break
+                    if (change.isConsumed || change.id != down.id) break
+                    val delta = change.position - down.position
+                    velocity.addPosition(change.uptimeMillis, change.position)
+                    val horizontal = abs(delta.x) > abs(delta.y) * 1.5f
+                    if (!dragging && abs(delta.y) > slop && abs(delta.y) > abs(delta.x)) break
+                    if (!change.pressed) {
+                        if (dragging && horizontal) {
+                            change.consume()
+                            dragging = false
+                            release(delta.x, velocity.calculateVelocity().x)
+                        }
+                        break
+                    }
+                    if (dragging || horizontal && abs(delta.x) > slop) {
+                        change.consume()
+                        dragging = true
+                        drag(delta.x, true)
+                    }
+                }
+            } finally {
+                if (dragging) drag(0f, false)
+            }
         }
     }
 }
