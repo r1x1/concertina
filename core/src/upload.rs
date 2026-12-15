@@ -1,13 +1,18 @@
 //! Upload files in order to one pane. Never replay a reservation or file automatically.
 use crate::{
     control::{Control, RpcError},
+    files::LocalFile,
     transport::{self, Endpoint, Ws},
 };
 use anyhow::{Context, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, io::Read, path::Path, time::Duration};
+use std::{
+    collections::BTreeSet,
+    io::{Read, Seek},
+    time::Duration,
+};
 use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::{
     Message,
@@ -46,7 +51,7 @@ pub struct Request<'a> {
     pub endpoint: Endpoint,
     pub session: &'a str,
     pub block: &'a str,
-    pub path: &'a Path,
+    pub file: LocalFile,
     pub name: &'a str,
     pub reference: &'a str,
 }
@@ -85,7 +90,16 @@ pub async fn upload_in_session(
     let mut phase = Phase::Preparing;
     let mut ws: Option<Ws> = None;
     let operation = async {
-        let mut file = std::fs::File::open(request.path).context("Could not read staged file")?;
+        let mut file = match request.file {
+            LocalFile::Staged(path) => {
+                std::fs::File::open(path).context("Could not read staged file")?
+            }
+            LocalFile::Document(mut file) => {
+                // A retry shares the original document's file position.
+                file.rewind().context("Could not read the selected file")?;
+                file
+            }
+        };
         let size = file.metadata()?.len();
         ensure!(size > 0, "Choose a nonempty file");
         let target=(request.endpoint.address().to_owned(), request.session.to_owned(),request.block.to_owned());
@@ -261,7 +275,7 @@ pub(crate) async fn send_file(
     while sent < size {
         let limit = (size - sent).min(buffer.len() as u64) as usize;
         let count = file.read(&mut buffer[..limit])?;
-        ensure!(count > 0, "Staged file changed during upload");
+        ensure!(count > 0, "File changed during upload");
         tokio::time::timeout(
             Duration::from_secs(30),
             stream.send(Message::Binary(buffer[..count].to_vec().into())),
@@ -300,7 +314,7 @@ pub(crate) async fn send_file(
     }
     ensure!(
         file.read(&mut [0u8; 1])? == 0,
-        "Staged file changed during upload"
+        "File changed during upload"
     );
     // Anything after attempting EOF may have committed the upload: never offer a blind retry.
     *phase = Phase::Finishing;

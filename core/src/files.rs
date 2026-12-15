@@ -8,8 +8,19 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use std::{path::Path, time::Duration};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use tokio::sync::oneshot;
+
+/// Private staging files are opened by path. Android documents are already open
+/// and their provider may grant access only through the descriptor.
+pub enum LocalFile {
+    Staged(PathBuf),
+    Document(File),
+}
 
 pub fn unsupported(error: &anyhow::Error) -> bool {
     error.downcast_ref::<RpcError>().is_some_and(|rpc| {
@@ -136,7 +147,7 @@ impl Transfer<'_> {
                     stream,
                     &ticket,
                     self.endpoint.timeout,
-                    self.staged,
+                    LocalFile::Staged(self.staged.to_owned()),
                     *max_bytes,
                     progress,
                 )

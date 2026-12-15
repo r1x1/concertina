@@ -63,7 +63,8 @@ class FilePreviewDeviceTest {
     @Test fun previewDecodesInTheBackgroundAndDeletesTheFileBeforeDisplay()=runBlocking {
         val scope=CoroutineScope(Dispatchers.Main+SupervisorJob())
         var staging: File?=null
-        val downloads=FileDownloads(context,scope) {_,file,progress->
+        val downloads=FileDownloads(context,scope) {_,output,progress->
+            val file=(output as TransferFile.Staged).file
             assertNotEquals(android.os.Looper.getMainLooper(),android.os.Looper.myLooper())
             staging=file
             val bitmap=Bitmap.createBitmap(200,120,Bitmap.Config.ARGB_8888)

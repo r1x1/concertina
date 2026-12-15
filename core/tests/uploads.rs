@@ -1,5 +1,6 @@
 //! Loopback uploads: real WebSocket control/data framing, no production hosts.
 use concertina_core::{
+    files::LocalFile,
     transport::{CONTROL, Endpoint},
     upload::{self, BYTES, Phase, Request},
 };
@@ -196,7 +197,14 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
         endpoint: endpoint.clone(),
         session: "session:original",
         block: "block:original",
-        path: &path,
+        file: if mode == "document" {
+            use std::io::{Seek, SeekFrom};
+            let mut file = std::fs::File::open(&path).unwrap();
+            file.seek(SeekFrom::End(0)).unwrap();
+            LocalFile::Document(file)
+        } else {
+            LocalFile::Staged(path.clone())
+        },
         name: if mode == "batch" {
             "batch-0"
         } else {
@@ -216,6 +224,7 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
     let result = if mode == "batch" {
         let second = Request {
             endpoint: request.endpoint.clone(),
+            file: LocalFile::Staged(path.clone()),
             name: "batch-1",
             reference: "upload:00000000-0000-4000-8000-000000000002",
             ..request
@@ -239,6 +248,12 @@ async fn streams_chunks_half_closes_and_waits_for_server_confirmation() {
     let (phase, error, events) = run("ok").await;
     assert_eq!(phase, Phase::Done, "{error}");
     assert!(events.iter().any(|e| e.0 == Phase::Finishing));
+    assert_eq!(events.last(), Some(&(Phase::Done, 70000, 70000)));
+}
+#[tokio::test]
+async fn retry_rewinds_a_previously_read_document() {
+    let (phase, error, events) = run("document").await;
+    assert_eq!(phase, Phase::Done, "{error}");
     assert_eq!(events.last(), Some(&(Phase::Done, 70000, 70000)));
 }
 #[tokio::test]

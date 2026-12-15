@@ -50,7 +50,7 @@ internal data class PreviewFailure(val target: FileDownloadTarget,val message: S
     val fallback: TextFallback?=null)
 
 internal class FileDownloads(private val context: Context,private val scope: CoroutineScope,
-    private val receive: suspend (FileDownloadTarget, File, (Long, Long)->Unit)->Unit = ::receiveDownload,
+    private val receive: suspend (FileDownloadTarget, TransferFile, (Long, Long)->Unit)->Unit = ::receiveDownload,
 ) {
     init {scope.launch(Dispatchers.IO) {TemporaryDownloads.prepare(context.cacheDir)}}
     var viewing by mutableStateOf<FileDownloadTarget?>(null)
@@ -146,12 +146,20 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
             var receivedFile=false
             try {
                 val savedBytes=withContext(Dispatchers.IO) {
-                    TemporaryDownloads.stage(context.cacheDir) {file->
-                        receive(target,file) {received,total->
-                            bytesReceived=received.coerceAtLeast(0L)
-                            bytesTotal=total.coerceAtLeast(0L)
-                            if(total>0) fraction=(received.toDouble()/total).toFloat().coerceIn(0f,1f)
+                    val progress = { received: Long, total: Long ->
+                        bytesReceived=received.coerceAtLeast(0L)
+                        bytesTotal=total.coerceAtLeast(0L)
+                        if(total>0) fraction=(received.toDouble()/total).toFloat().coerceIn(0f,1f)
+                    }
+                    if (destination != null) {
+                        context.contentResolver.emptyDownloadDocument(destination)?.use { document ->
+                            receive(target, document, progress)
+                            document.descriptor.checkError()
+                            return@withContext document.length
                         }
+                    }
+                    TemporaryDownloads.stage(context.cacheDir) {file->
+                        receive(target,TransferFile.Staged(file),progress)
                         currentCoroutineContext().ensureActive()
                         val size=file.length()
                         if(destination==null) {
@@ -226,12 +234,17 @@ internal fun downloadError(target: FileDownloadTarget,error: Exception): String 
     }
 }
 
-private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,progress: (Long,Long)->Unit) {
+private suspend fun receiveDownload(target: FileDownloadTarget,output: TransferFile,progress: (Long,Long)->Unit) {
+    currentCoroutineContext().ensureActive()
+    val budget = when (output) {
+        is TransferFile.Staged -> stagingBudget(output.file.usableSpace)
+        is TransferFile.Document -> output.availableBytes()
+    }
     val request=JSONObject().put("endpoint",target.server.endpoint)
         .put("session",target.session).put("block",target.block)
-        .put("max_bytes",stagingBudget(staged.usableSpace))
-        .put("source",target.source).put("path",staged.absolutePath).put("ref","download:${UUID.randomUUID()}")
-    val handle=NativeBridge.downloadCreate(request.toString())
+        .put("max_bytes",budget)
+        .put("source",target.source).put("ref","download:${UUID.randomUUID()}")
+    val handle=output.start(request,NativeBridge::downloadCreate)
     check(handle!=0L) {"Could not start the Rex download."}
     try {
         var revision=0L
@@ -241,7 +254,13 @@ private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,prog
             when(status.getString("phase")) {
                 "done" -> break
                 "unsupported" -> error("Update this Rex server to download files.")
-                "failed","uncertain","canceled" -> error(status.optString("error").ifBlank {"Rex could not download this file."})
+                "failed","uncertain","canceled" -> {
+                    val message = status.optString("error")
+                    if (output is TransferFile.Document && "staging limit" in message) {
+                        error("There isn’t enough space at the selected destination.")
+                    }
+                    error(message.ifBlank {"Rex could not download this file."})
+                }
                 "receiving" -> progress(status.optLong("sent"),status.optLong("total"))
             }
         }

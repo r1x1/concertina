@@ -1,11 +1,14 @@
 package io.github.r1x1.concertina
 
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
+import android.system.Os
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.*
+import java.io.DataInputStream
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -17,7 +20,7 @@ internal data class ImageUploadStatus(val target: ImageTarget,val phase: ImagePh
     val progress: Float=0f,val error: String="",val retrySafe: Boolean=true,
     val fileNumber: Int=1,val totalFiles: Int=1,
     val fileName: String="",val bytesSent: Long=0L,val bytesTotal: Long=0L)
-internal data class StagedImage(val file: File,val name: String)
+internal data class PreparedUpload(val source: TransferFile, val name: String, val size: Long = source.length)
 internal val imageMimeTypes=arrayOf("image/png","image/jpeg","image/webp","image/gif")
 
 internal fun imageExtension(header: ByteArray): String? = when {
@@ -40,11 +43,10 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
     var state by mutableStateOf<ImageUploadStatus?>(null);private set
     var notice by mutableStateOf("")
     private var job: Job?=null
-    private var staged: StagedImage?=null
-    val retryable: Boolean get()=staged!=null && state?.retrySafe==true
+    private var prepared: PreparedUpload?=null
+    val retryable: Boolean get()=prepared!=null && state?.retrySafe==true
     private var operation=0L
     private val directory=File(context.cacheDir,"image-uploads")
-    private var preparing: File?=null
     private var files = emptyList<Uri>()
 
     fun start(uri: Uri,target: ImageTarget,onCopied: ()->Unit={}): Boolean = start(listOf(uri), target, onCopied)
@@ -66,24 +68,25 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
         val id = ++operation
         val uploadJob = scope.launch(start = CoroutineStart.LAZY) {
             var backend=native
+            var opening: PreparedUpload? = null
             try {
                 if(files.size>1) backend=native.beginSelection()
                 val current = checkNotNull(state)
                 for (index in (current.fileNumber - 1)..files.lastIndex) {
                     state = current.copy(phase = ImagePhase.PREPARING, error = "", progress = 0f, fileNumber = index + 1, fileName = "", bytesSent = 0L, bytesTotal = 0L)
-                    if (staged == null) {
-                        val uri = files[index]
-                        val file = File(directory, UUID.randomUUID().toString())
-                        preparing = file
-                        staged = withContext(Dispatchers.IO) { stage(uri, file, release) }
-                        preparing = null
+                    val uri = files[index]
+                    val ready = prepared ?: withContext(Dispatchers.IO) {
+                        prepare(uri).also { opening = it }
                     }
-                    staged?.let { ready ->
-                        val size = ready.file.length().coerceAtLeast(0L)
-                        state = state?.copy(fileName = ready.name, bytesTotal = size, bytesSent = 0L)
-                    }
+                    prepared = ready
+                    opening = null
+                    release()
+                    state = state?.copy(fileName = ready.name, bytesTotal = ready.size, bytesSent = 0L)
                     if (!upload(id,backend)) return@launch
-                    discardStagedFiles()
+                    prepared = null
+                    // Failure to release a read handle cannot undo a confirmed upload.
+                    withContext(Dispatchers.IO + NonCancellable) { runCatching { ready.source.close() } }
+                    currentCoroutineContext().ensureActive()
                 }
                 state = state?.copy(phase = ImagePhase.SUCCESS, progress = 1f, bytesSent = state?.bytesTotal ?: 0L)
                 delay(1_600)
@@ -92,40 +95,61 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
                 throw error
             } catch (error: Exception) {
                 if (id == operation) state = state?.copy(phase = ImagePhase.FAILED,
-                    error = error.message ?: if (staged == null) "Could not prepare this file" else "Upload failed")
-            } finally {backend.endSelection()}
+                    error = error.message ?: if (prepared == null) "Could not prepare this file" else "Upload failed")
+            } finally {
+                backend.endSelection()
+                // Cancellation can arrive between opening the file and returning to Main.
+                opening?.let { discard(it.source) }
+            }
         }
         job = uploadJob
         uploadJob.invokeOnCompletion { release() }
         uploadJob.start()
     }
-    private suspend fun stage(uri: Uri,file: File,onCopied: ()->Unit): StagedImage {
+    private suspend fun prepare(uri: Uri): PreparedUpload {
+        val resolver = context.contentResolver
+        val displayName = runCatching {
+            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        }.getOrNull()
+        val asset = resolver.openAssetFileDescriptor(uri, "r") ?: error("This file is no longer available")
+        val file = File(directory, UUID.randomUUID().toString())
         try {
+            // Never expose the backing file of an asset that grants only a byte range.
+            val descriptor = asset.parcelFileDescriptor
+            if (asset.startOffset == 0L && asset.declaredLength == AssetFileDescriptor.UNKNOWN_LENGTH && descriptor.statSize > 0) {
+                val header = runCatching {
+                    val bytes = ByteArray(12)
+                    bytes.copyOf(Os.pread(asset.fileDescriptor, bytes, 0, bytes.size, 0L))
+                }.getOrNull()
+                if (header != null) {
+                    return PreparedUpload(TransferFile.Document(descriptor), uploadName(displayName, header))
+                }
+            }
+            // Pipes and asset ranges need a stable, rewindable source for reservations and retries.
             directory.mkdirs()
             directory.listFiles()?.filter {it.lastModified()<System.currentTimeMillis()-24*60*60*1000L}?.forEach {it.delete()}
-            require(uri.scheme=="content") {"Choose a file from your clipboard or file picker"}
-            val input=context.contentResolver.openInputStream(uri) ?: error("This file is no longer available")
-            input.use { source ->
+            asset.createInputStream().use { source ->
                 file.outputStream().use { sink -> source.copyLimited(sink, stagingBudget(file.usableSpace)) }
             }
-            val header=file.inputStream().use {inputStream->val bytes=ByteArray(12);var n=0;while(n<12) {val count=inputStream.read(bytes,n,12-n);if(count<0) break;n+=count};bytes.copyOf(n)}
-            val displayName=runCatching {
-                context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
-                    if(it.moveToFirst()) it.getString(0) else null}
-            }.getOrNull()
-            return StagedImage(file,uploadName(displayName,header))
-        } catch(error: Throwable) {file.delete();throw error}
-        finally {onCopied()}
+            val header = ByteArray(minOf(file.length(), 12L).toInt())
+            DataInputStream(file.inputStream()).use { it.readFully(header) }
+            return PreparedUpload(TransferFile.Staged(file), uploadName(displayName, header))
+        } catch (error: Throwable) {
+            file.delete()
+            asset.close()
+            throw error
+        }
     }
     private suspend fun upload(id: Long,backend: RexUploadBackend): Boolean {
         val current=checkNotNull(state)
-        val image=staged ?: error("Choose the file again to retry")
-        val totalBytes = image.file.length().coerceAtLeast(0L)
-        val result=backend.upload(current.target,image) {phase,progress->
+        val image=prepared ?: error("Choose the file again to retry")
+        val result=backend.upload(current.target,image) {phase,sent,total->
             if(id==operation) {
-                val clamped = progress.coerceIn(0f, 1f)
+                val totalBytes = if (total > 0) total else image.size
+                val progress = if (totalBytes > 0) (sent.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f) else 0f
                 val nextPhase = when(phase) {"preparing"->ImagePhase.PREPARING;"finishing"->ImagePhase.FINISHING;else->ImagePhase.UPLOADING}
-                val sent = if (nextPhase == ImagePhase.FINISHING) totalBytes else (totalBytes * clamped).toLong()
                 state=state?.copy(phase=nextPhase,progress=progress,fileName=image.name,bytesTotal=totalBytes,bytesSent=sent)
             }
         }
@@ -151,13 +175,12 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
     private fun clear() {
         operation++;job?.cancel();job=null
         files = emptyList()
-        discardStagedFiles()
+        prepared?.let { discard(it.source) }
+        prepared=null
         state=null
     }
-    private fun discardStagedFiles() {
-        val temporaryFiles=listOfNotNull(preparing,staged?.file).distinct()
-        preparing=null;staged=null
-        if(temporaryFiles.isNotEmpty()) scope.launch(Dispatchers.IO+NonCancellable) {temporaryFiles.forEach {it.delete()}}
+    private fun discard(source: TransferFile) {
+        scope.launch(Dispatchers.IO + NonCancellable) { runCatching { source.close() } }
     }
     fun forget(serverId: String) {if(state?.target?.server==serverId) cancel()}
     fun close()=cancel()

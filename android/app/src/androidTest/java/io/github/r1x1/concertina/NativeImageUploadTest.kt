@@ -1,6 +1,9 @@
 package io.github.r1x1.concertina
 
+import android.content.ContentValues
+import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -25,7 +28,7 @@ class NativeImageUploadTest {
         while(android.os.SystemClock.uptimeMillis()<deadline) {var done=false;main {done=predicate()};if(done) return;Thread.sleep(20)}
         error("Upload did not settle")
     }
-    private class Peer(val welcome: Boolean=true,val chunkDelayMs: Long=0): AutoCloseable {
+    private class Peer(val welcome: Boolean=true,val chunkDelayMs: Long=0,val download: ByteArray?=null): AutoCloseable {
         val server=MockWebServer();val eof=CountDownLatch(1);val hello=CountDownLatch(1);val dataClosed=CountDownLatch(1)
         val bytes=ByteArrayOutputStream();@Volatile var data:WebSocket?=null;@Volatile var target:JSONObject?=null
         init {
@@ -37,11 +40,15 @@ class NativeImageUploadTest {
                         override fun onMessage(ws:WebSocket,text:String) {
                             val value=JSONObject(text)
                             if(value.optString("type")=="hello") {
-                                assertEquals(11,value.getInt("api_revision"))
-                                ws.send("""{"type":"welcome","protocol":"rex.control.v1","api_revision":11,"limits":{"max_message_bytes":65536}}""")
+                                val revision = if (download == null) 11 else 19
+                                assertEquals(revision,value.getInt("api_revision"))
+                                ws.send("""{"type":"welcome","protocol":"rex.control.v1","api_revision":$revision,"limits":{"max_message_bytes":65536}}""")
                             } else {
                                 val method=value.getString("method")
-                                val payload=if(method=="session.attach") """{"view":{}}""" else {
+                                val payload=if(method=="session.attach") """{"view":{}}""" else if(download!=null) {
+                                    assertEquals("com.superlogical.terminal.download_begin",method)
+                                    """{"ticket":"AAAAAAAAAAAAAAAAAAAAAA","size":${download.size}}"""
+                                } else {
                                     assertEquals("com.superlogical.terminal.upload_begin",method);target=value.getJSONObject("payload")
                                     """{"ticket":"AAAAAAAAAAAAAAAAAAAAAA","expires_in_ms":60000}"""
                                 }
@@ -53,6 +60,11 @@ class NativeImageUploadTest {
                                 assertArrayEquals(byteArrayOf(1)+ByteArray(16),value.toByteArray())
                                 hello.countDown()
                                 if(welcome) {val reply=ByteArray(32);reply[0]=0x81.toByte();reply[24]=1;ws.send(ByteString.of(*reply))}
+                                if (download != null) {
+                                    ws.send(ByteString.of(*download))
+                                    ws.send(ByteString.EMPTY)
+                                    ws.close(1000, "")
+                                }
                             } else if(value.size==0) eof.countDown() else {
                                 synchronized(bytes) {bytes.write(value.toByteArray())}
                                 if(chunkDelayMs>0) Thread.sleep(chunkDelayMs)
@@ -70,6 +82,63 @@ class NativeImageUploadTest {
         fun target()=ImageTarget("fixture","http://127.0.0.1:${server.port}","session:original","block:original",1,1,ProgramKind.CODEX,"Original pane")
         override fun close() {server.shutdown()}
     }
+    @Test @SdkSuppress(minSdkVersion = 29)
+    fun savesToANewDocumentAndUploadsItWithoutACacheCopy() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val context = instrumentation.targetContext
+        val resolver = context.contentResolver
+        val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "concertina-transfer-${System.nanoTime()}.png")
+            put(MediaStore.Downloads.MIME_TYPE, "image/png")
+        }))
+        try {
+            assertEquals(0L, requireNotNull(resolver.emptyDownloadDocument(uri)).use { it.length })
+            Peer(download = TestImageProvider.png).use { peer ->
+                val downloads = FileDownloads(context, scope)
+                val target = FileDownloadTarget(ServerProfile.create("Local", peer.target().endpoint), "s", "b", "/test.png")
+                main { downloads.start(target, uri) }
+                await { downloads.active == null }
+                assertEquals(downloads.notice, TestImageProvider.png.size.toLong(), downloads.completed?.bytesTotal)
+            }
+            // Replacements must go through staging without modifying the existing contents.
+            assertNull(resolver.emptyDownloadDocument(uri))
+            assertArrayEquals(TestImageProvider.png, resolver.openInputStream(uri)!!.use { it.readBytes() })
+            Peer().use { peer ->
+                var direct = false
+                val uploads = ImageUploads(context, scope, RexUploadBackend { target, image, progress ->
+                    direct = image.source is TransferFile.Document
+                    RexImageUpload().upload(target, image, progress)
+                })
+                main { assertTrue(uploads.start(uri, peer.target())) }
+                assertTrue(peer.eof.await(10, TimeUnit.SECONDS))
+                assertTrue(direct)
+                assertArrayEquals(TestImageProvider.png, synchronized(peer.bytes) { peer.bytes.toByteArray() })
+                peer.data!!.close(1000, "")
+                await { uploads.state?.phase == ImagePhase.SUCCESS }
+                main { uploads.close() }
+            }
+        } finally {
+            scope.cancel()
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    @Test fun onlyUploadsTheGrantedAssetRange() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val uri = TestImageProvider.uri.buildUpon().appendPath("range").build()
+        val target = ImageTarget("fixture", "https://fixture", "s", "b", 1, 1, ProgramKind.CODEX, "Fixture")
+        var contents: ByteArray? = null
+        val uploads = ImageUploads(instrumentation.targetContext, scope, RexUploadBackend { _, image, _ ->
+            contents = (image.source as TransferFile.Staged).file.readBytes()
+            RexUploadResult("done", "")
+        })
+        try {
+            main { assertTrue(uploads.start(uri, target)) }
+            await { uploads.state?.phase == ImagePhase.SUCCESS }
+            assertArrayEquals(byteArrayOf(1, 2, 3), contents)
+        } finally { main { uploads.close(); scope.cancel() } }
+    }
+
     @Test fun nativePickerUploadWaitsForConfirmationShowsSuccessThenDisappearsWithoutNotice() {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate);lateinit var uploads:ImageUploads;var released=0
         Peer().use {peer->try {
@@ -136,7 +205,7 @@ class NativeImageUploadTest {
         val third = first.buildUpon().appendPath("last.png").build()
         val calls = mutableListOf<Pair<ImageTarget, List<Byte>>>()
         val uploads = ImageUploads(instrumentation.targetContext, scope, RexUploadBackend { destination, image, _ ->
-            calls.add(destination to image.file.readBytes().toList())
+            calls.add(destination to (image.source as TransferFile.Staged).file.readBytes().toList())
             if (calls.size == 2) RexUploadResult("failed", "Connection closed") else RexUploadResult("done", "")
         })
         try {
@@ -190,7 +259,10 @@ class NativeImageUploadTest {
         file.writeBytes(TestImageProvider.png+ByteArray(1536*1024))
         val updates=mutableListOf<Pair<String,Float>>();var result:RexUploadResult?=null
         Peer(chunkDelayMs=15).use {peer->try {
-            main {scope.launch {result=RexImageUpload().upload(peer.target(),StagedImage(file,"fixture.png")) {phase,fraction->updates+=phase to fraction}}}
+            val image = PreparedUpload(TransferFile.Staged(file), "fixture.png")
+            main {scope.launch {result=RexImageUpload().upload(peer.target(),image) {phase,sent,total->
+                updates+=phase to if(total>0) sent.toFloat()/total else 0f
+            }}}
             assertTrue(peer.eof.await(10,TimeUnit.SECONDS))
             await {updates.any {it.first=="finishing"}}
             main {

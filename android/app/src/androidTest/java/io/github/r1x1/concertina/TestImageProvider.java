@@ -2,11 +2,14 @@ package io.github.r1x1.concertina;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.util.Base64;
+import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 
 /** Test APK providers run separately, without the target APK's Kotlin runtime. */
@@ -19,6 +22,18 @@ public final class TestImageProvider extends ContentProvider {
     @Override public Uri insert(Uri u,ContentValues values) {return null;}
     @Override public int update(Uri u,ContentValues v,String s,String[] a) {return 0;}
     @Override public int delete(Uri u,String s,String[] a) {return 0;}
+    @Override public AssetFileDescriptor openAssetFile(Uri value,String mode) throws FileNotFoundException {
+        if (!"range".equals(value.getLastPathSegment())) return super.openAssetFile(value, mode);
+        try {
+            File file = File.createTempFile("range", ".bin", getContext().getCacheDir());
+            try {
+                try (FileOutputStream out = new FileOutputStream(file)) {
+                    out.write(new byte[]{0, 1, 2, 3, 4});
+                }
+                return new AssetFileDescriptor(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), 1, 3);
+            } finally { file.delete(); }
+        } catch(IOException error) {throw new FileNotFoundException(error.getMessage());}
+    }
     @Override public ParcelFileDescriptor openFile(Uri value,String mode) throws FileNotFoundException {
         try {
             ParcelFileDescriptor[] pipe=ParcelFileDescriptor.createPipe();

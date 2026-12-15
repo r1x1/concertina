@@ -94,7 +94,7 @@ class FileDownloadDialogsTest {
                 attempted=true
                 error("com.superlogical.terminal.download_begin: not found (code=not_found, status=404)")
             }
-            file.writeText("Preview after retry")
+            (file as TransferFile.Staged).file.writeText("Preview after retry")
         }
         try {
             ui.setContent {MaterialTheme {FileDownloadDialogs(downloads) {error("Unexpected picker")}}}
@@ -117,7 +117,7 @@ class FileDownloadDialogsTest {
         var requests=0
         val downloads=FileDownloads(InstrumentationRegistry.getInstrumentation().targetContext,scope) {_,file,_->
             requests++
-            file.writeText("<title>Example</title>\u0000")
+            (file as TransferFile.Staged).file.writeText("<title>Example</title>\u0000")
         }
         try {
             ui.setContent {MaterialTheme {FileDownloadDialogs(downloads) {error("Unexpected picker")}}}

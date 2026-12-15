@@ -2,6 +2,8 @@
 
 [Android](../android/app/src/main/java/io/github/r1x1/concertina/ImageUploads.kt) prepares one nonempty file at a time. Concertina sends the full 64-bit file size to Rex, which can refuse a reservation with `too_large`. A batch shares one control connection to the original server, session and pane. Each file gets its own ticket and data stream.
 
+For a seekable document, Android keeps the descriptor open for retries. The native worker duplicates it and rewinds before sending. For a pipe or a provider that grants only a range of bytes, Android copies the granted stream to a private file in 64 KiB chunks. This gives Rex a known size before reservation and lets a retry start from the beginning.
+
 ## Reserve a file
 
 The [upload client](../core/src/upload.rs) negotiates API revisions 7–11 and stops before reservation if Rex selects a revision below 11. It attaches to the session and calls `com.superlogical.terminal.upload_begin` for each file.

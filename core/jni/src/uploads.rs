@@ -1,14 +1,15 @@
 use crate::job_status::JobStatus;
 use anyhow::{Context, Result};
 use concertina_core::{
-    download, files,
+    download,
+    files::{self, LocalFile},
     transport::Endpoint,
     upload::{self, Phase, Request},
 };
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    path::Path,
+    fs::File,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicU64, Ordering},
@@ -65,7 +66,7 @@ pub fn end_batch(id: u64) {
     }
 }
 
-pub fn create(value: Value, receiving: bool) -> Result<u64> {
+pub fn create(value: Value, receiving: bool, document: Option<File>) -> Result<u64> {
     let endpoint = Endpoint::new(
         value["endpoint"]
             .as_str()
@@ -81,7 +82,10 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
     };
     let session = field("session")?;
     let block = field("block")?;
-    let path = field("path")?;
+    let file = match document {
+        Some(file) => LocalFile::Document(file),
+        None => LocalFile::Staged(field("path")?.into()),
+    };
     let max_bytes = value["max_bytes"].as_u64().unwrap_or(0);
     let reference = field("ref")?;
     let archive = if value["archive"] == true {
@@ -165,12 +169,15 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
                         shared.set(upload::status(phase, sent, total, ""));
                     };
                     let (phase, error) = if let Some(archive) = archive {
+                        let LocalFile::Staged(path) = file else {
+                            anyhow::bail!("An archive requires a staging file");
+                        };
                         let transfer = files::Transfer {
                             endpoint,
                             session: &session,
                             pane: &block,
                             reference: &reference,
-                            staged: Path::new(&path),
+                            staged: &path,
                             archive,
                         };
                         runtime.block_on(transfer.run(rx, progress))
@@ -181,7 +188,7 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
                                 session: &session,
                                 block: &block,
                                 max_bytes,
-                                destination: Path::new(&path),
+                                destination: file,
                                 source: &name,
                                 reference: &reference,
                             },
@@ -195,7 +202,7 @@ pub fn create(value: Value, receiving: bool) -> Result<u64> {
                                 endpoint,
                                 session: &session,
                                 block: &block,
-                                path: Path::new(&path),
+                                file,
                                 name: &name,
                                 reference: &reference,
                             },

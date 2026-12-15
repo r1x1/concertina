@@ -14,10 +14,10 @@ object NativeBridge {
     @JvmStatic external fun uploadBatchCreate(): Long
     @JvmStatic external fun uploadBatchDestroy(handle: Long)
     @JvmStatic external fun transferAwait(handle: Long,after: Long): String
-    @JvmStatic external fun uploadCreate(request: String): Long
+    @JvmStatic external fun uploadCreate(request: String, fd: Int = -1): Long
     @JvmStatic external fun uploadPoll(handle: Long): String
     @JvmStatic external fun uploadDestroy(handle: Long)
-    @JvmStatic external fun downloadCreate(request: String): Long
+    @JvmStatic external fun downloadCreate(request: String, fd: Int = -1): Long
     @JvmStatic external fun downloadPoll(handle: Long): String
     @JvmStatic external fun downloadDestroy(handle: Long)
     @JvmStatic external fun forwardCreate(request: String): Long

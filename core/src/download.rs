@@ -1,24 +1,26 @@
-//! Stream a file from the tapped terminal to a private staging file.
+//! Stream a file to a new Android document or a private staging file.
 use crate::{
     control::{Control, RpcError},
+    files::LocalFile,
     transport::Endpoint,
     upload::{BYTES, Phase, bytes_handshake},
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
 use std::{
-    fs::OpenOptions,
-    io::{BufWriter, Write},
-    path::Path,
+    fs::{File, OpenOptions},
+    io::{BufWriter, Seek, Write},
     time::Duration,
 };
 use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::{Message, protocol::frame::coding::CloseCode};
 
 fn checked_size(current: u64, additional: u64, budget: u64) -> Result<u64> {
-    let size = current.checked_add(additional).context("Download size overflow")?;
-    anyhow::ensure!(size <= budget, "Download exceeds the staging limit");
+    let size = current
+        .checked_add(additional)
+        .context("Download size overflow")?;
+    ensure!(size <= budget, "Download exceeds the staging limit");
     Ok(size)
 }
 
@@ -28,7 +30,7 @@ pub struct Request<'a> {
     pub block: &'a str,
     pub source: &'a str,
     pub max_bytes: u64,
-    pub destination: &'a Path,
+    pub destination: LocalFile,
     pub reference: &'a str,
 }
 
@@ -41,14 +43,17 @@ pub async fn download(
     let operation = async {
         let control = connection.insert(Control::connect_download(request.endpoint.clone()).await?);
         control.attach(request.session).await?;
-        let reservation = control
-            .terminal(
-                request.session,
-                request.block,
-                "download_begin",
-                json!({"ref":request.reference,"path":request.source}),
-            );
-        let (ticket,upgrade) = match request.endpoint.reserve_stream(BYTES,false,reservation).await {
+        let reservation = control.terminal(
+            request.session,
+            request.block,
+            "download_begin",
+            json!({"ref":request.reference,"path":request.source}),
+        );
+        let (ticket, upgrade) = match request
+            .endpoint
+            .reserve_stream(BYTES, false, reservation)
+            .await
+        {
             Ok(ticket) => ticket,
             Err(error)
                 if error.downcast_ref::<RpcError>().is_some_and(|e| {
@@ -59,7 +64,15 @@ pub async fn download(
             }
             Err(error) => return Err(error),
         };
-        receive_file(upgrade?, &ticket, request.endpoint.timeout, request.destination, request.max_bytes, progress).await
+        receive_file(
+            upgrade?,
+            &ticket,
+            request.endpoint.timeout,
+            request.destination,
+            request.max_bytes,
+            progress,
+        )
+        .await
     };
     let result: Option<Result<Phase>> = tokio::select! {
         biased;
@@ -76,28 +89,67 @@ pub async fn download(
     }
 }
 
+// The worker owns rollback, so cancellation cannot race a final buffered write.
+struct PendingDownload {
+    file: File,
+    clear_on_drop: bool,
+}
+
+impl PendingDownload {
+    fn open(destination: LocalFile) -> Result<Self> {
+        match destination {
+            LocalFile::Staged(path) => Ok(Self {
+                file: OpenOptions::new()
+                    .write(true)
+                    .truncate(true)
+                    .open(path)
+                    .context("Could not stage the download")?,
+                clear_on_drop: false,
+            }),
+            LocalFile::Document(mut file) => {
+                let metadata = file.metadata()?;
+                ensure!(
+                    metadata.is_file() && metadata.len() == 0,
+                    "The destination is no longer empty."
+                );
+                file.rewind()?;
+                Ok(Self {
+                    file,
+                    clear_on_drop: true,
+                })
+            }
+        }
+    }
+}
+
+impl Drop for PendingDownload {
+    fn drop(&mut self) {
+        if self.clear_on_drop {
+            let _ = self.file.set_len(0);
+        }
+    }
+}
+
 pub(crate) async fn receive_file(
     mut stream: crate::transport::Ws,
     ticket: &serde_json::Value,
     timeout: Duration,
-    destination: &Path,
+    destination: LocalFile,
     max_bytes: u64,
     progress: impl Fn(Phase, u64, u64),
 ) -> Result<Phase> {
     // Check both the advertised size and each chunk before it reaches storage.
     let size = ticket["size"].as_u64().unwrap_or(0);
     // Filesystem tickets count content only. Tar headers and padding also consume space.
-    let total = if ticket.get("roots").is_some() { 0 } else { size };
+    let total = if ticket.get("roots").is_some() {
+        0
+    } else {
+        size
+    };
     checked_size(0, size, max_bytes)?;
     bytes_handshake(&mut stream, ticket, timeout).await?;
-    let mut file = BufWriter::with_capacity(
-        64 * 1024,
-        OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(destination)
-            .context("Could not stage the download")?,
-    );
+    let mut pending = PendingDownload::open(destination)?;
+    let mut file = BufWriter::with_capacity(64 * 1024, &pending.file);
     progress(Phase::Receiving, 0, total);
     let mut received = 0_u64;
     let mut eof = false;
@@ -112,14 +164,25 @@ pub(crate) async fn receive_file(
                     eof = true;
                 } else {
                     received = checked_size(received, bytes.len() as u64, max_bytes)?;
+                    ensure!(
+                        total == 0 || received <= total,
+                        "The file changed during download."
+                    );
                     file.write_all(&bytes)
-                        .context("Could not stage the download")?;
+                        .context("Could not write the download")?;
                     progress(Phase::Receiving, received, total);
                 }
             }
             Message::Close(Some(close)) if eof && close.code == CloseCode::Normal => {
+                ensure!(
+                    total == 0 || received == total,
+                    "The file changed during download."
+                );
                 file.flush().context("Could not finish the download")?;
+                drop(file);
                 let _ = tokio::time::timeout(Duration::from_secs(2), stream.flush()).await;
+                pending.clear_on_drop = false;
+                drop(pending);
                 progress(Phase::Done, received, received);
                 return Ok(Phase::Done);
             }
@@ -133,6 +196,11 @@ pub(crate) async fn receive_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio_tungstenite::{
+        WebSocketStream,
+        tungstenite::protocol::{CloseFrame, Role},
+    };
+
     #[test]
     fn checks_advertised_and_streamed_sizes_against_available_space() {
         let budget = 5 * 1024 * 1024 * 1024;
@@ -141,5 +209,88 @@ mod tests {
         assert!(checked_size(0, budget + 1, budget).is_err());
         assert!(checked_size(budget, 1, budget).is_err());
         assert!(checked_size(u64::MAX, 1, u64::MAX).is_err());
+    }
+
+    #[tokio::test]
+    async fn only_a_complete_download_leaves_bytes_in_a_new_document() {
+        let path = std::env::temp_dir().join(format!("concertina-download-{}", std::process::id()));
+        let file = File::create_new(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let size = 80 * 1024;
+        for mode in [
+            "complete",
+            "unknown",
+            "cancel",
+            "overrun",
+            "no space",
+            "truncated",
+            "existing",
+        ] {
+            file.set_len(if mode == "existing" { 42 } else { 0 })
+                .unwrap();
+            let (client, server) = tokio::io::duplex(128 * 1024);
+            let client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
+            let mut server = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+            let mut welcome = vec![0; 32];
+            welcome[0] = 0x81;
+            welcome[24] = 1;
+            server.send(Message::binary(welcome)).await.unwrap();
+            server.send(Message::binary(vec![7; size])).await.unwrap();
+            if matches!(mode, "overrun" | "no space") {
+                server.send(Message::binary("extra")).await.unwrap();
+            }
+            if mode != "cancel" {
+                server.send(Message::binary("")).await.unwrap();
+                server
+                    .close(Some(CloseFrame {
+                        code: CloseCode::Normal,
+                        reason: "".into(),
+                    }))
+                    .await
+                    .unwrap();
+            }
+            let total = match mode {
+                "truncated" => size + 1,
+                "unknown" | "no space" => 0,
+                _ => size,
+            };
+            let budget = if mode == "no space" { size } else { size + 64 };
+            let ticket = json!({"ticket":"MDEyMzQ1Njc4OWFiY2RlZg", "size":total});
+            let (stop, cancel) = oneshot::channel();
+            let stop = std::cell::Cell::new(Some(stop));
+            let operation = receive_file(
+                Box::new(client),
+                &ticket,
+                Duration::from_secs(1),
+                LocalFile::Document(file.try_clone().unwrap()),
+                budget as u64,
+                |_, bytes, _| {
+                    assert!(bytes <= size as u64, "{mode}");
+                    if mode == "cancel" && bytes > 0 {
+                        assert_eq!(file.metadata().unwrap().len(), bytes);
+                        stop.take().unwrap().send(()).unwrap();
+                    }
+                },
+            );
+            let result = tokio::select! {
+                result = operation => Some(result),
+                _ = cancel => None,
+            };
+            let expected = match mode {
+                "complete" | "unknown" => {
+                    assert_eq!(result.unwrap().unwrap(), Phase::Done);
+                    size as u64
+                }
+                "cancel" => {
+                    assert!(result.is_none());
+                    0
+                }
+                _ => {
+                    assert!(result.unwrap().is_err(), "{mode}");
+                    if mode == "existing" { 42 } else { 0 }
+                }
+            };
+            assert_eq!(file.metadata().unwrap().len(), expected, "{mode}");
+        }
     }
 }

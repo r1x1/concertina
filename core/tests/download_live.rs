@@ -1,10 +1,11 @@
 //! Use a disposable Rex server and terminal to check its real byte-stream framing.
 use concertina_core::{
     download::{self, Request},
+    files::LocalFile,
     transport::Endpoint,
     upload::Phase,
 };
-use std::{env, fs::File, io::Read, path::Path, time::Duration};
+use std::{env, fs::File, io::Read, time::Duration};
 use tokio::sync::oneshot;
 
 #[tokio::test]
@@ -28,7 +29,7 @@ async fn downloads_file_from_a_rex_terminal() {
             block: &block,
             source: &source,
             max_bytes: size,
-            destination: Path::new(&destination),
+            destination: LocalFile::Staged(destination.clone().into()),
             reference: &reference,
         },
         cancel,

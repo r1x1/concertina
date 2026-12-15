@@ -50,13 +50,17 @@ internal suspend fun Context.packDocuments(uris: List<Uri>, folder: Boolean, sta
                 archive.add(path)
                 for (child in contentResolver.items(item.uri, true)) append(child, "$path/")
             } else {
-                val stream = contentResolver.openInputStream(item.uri) ?: error("Android couldn’t read ${item.name}.")
-                stream.use { input ->
-                    if (item.size != null) archive.add(path, item.size, input)
-                    else TemporaryDownloads.stage(cacheDir) { part ->
-                        val size = part.outputStream().use { input.copyLimited(it, archive.remaining) }
-                        check(size <= stagingBudget(staged.usableSpace)) { "Not enough temporary space for this upload." }
-                        part.inputStream().use { archive.add(path, size, it) }
+                val asset = contentResolver.openAssetFileDescriptor(item.uri, "r") ?: error("Android couldn’t read ${item.name}.")
+                asset.use {
+                    // Some providers omit COLUMN_SIZE even when the open document has a known length.
+                    val length = item.size ?: asset.length.takeIf { it > 0 }
+                    asset.createInputStream().use { input ->
+                        if (length != null) archive.add(path, length, input)
+                        else TemporaryDownloads.stage(cacheDir) { part ->
+                            val size = part.outputStream().use { input.copyLimited(it, archive.remaining) }
+                            check(size <= stagingBudget(staged.usableSpace)) { "Not enough temporary space for this upload." }
+                            part.inputStream().use { archive.add(path, size, it) }
+                        }
                     }
                 }
             }

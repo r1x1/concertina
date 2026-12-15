@@ -15,7 +15,7 @@ use engine::Session;
 use jni::{
     JNIEnv,
     objects::{JClass, JString},
-    sys::{jlong, jstring, jbyteArray},
+    sys::{jbyteArray, jint, jlong, jstring},
 };
 use std::{
     collections::HashMap,
@@ -165,12 +165,26 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_transferAwait
 
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_uploadCreate(mut env:JNIEnv,_class:JClass,request:JString)->jlong {
-    create_file_transfer(&mut env, request, false)
+pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_uploadCreate(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+    fd: jint,
+) -> jlong {
+    create_file_transfer(&mut env, request, false, fd)
 }
-fn create_file_transfer(env: &mut JNIEnv, request: JString, receiving: bool) -> jlong {
-    let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->anyhow::Result<u64>{
-        let request:String=env.get_string(&request)?.into();uploads::create(serde_json::from_str(&request)?,receiving)
+fn create_file_transfer(env: &mut JNIEnv, request: JString, receiving: bool, fd: jint) -> jlong {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> anyhow::Result<u64> {
+        let request: String = env.get_string(&request)?.into();
+        let document = if fd < 0 {
+            None
+        } else {
+            // SAFETY: Kotlin holds the ParcelFileDescriptor open across this call.
+            // Duplicate it synchronously so the worker owns its lifetime on cancellation.
+            let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+            Some(std::fs::File::from(borrowed.try_clone_to_owned()?))
+        };
+        uploads::create(serde_json::from_str(&request)?, receiving, document)
     }));
     match result {
         Ok(Ok(id))=>id as jlong,
@@ -185,8 +199,13 @@ pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_uploadPoll(mu
 pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_uploadDestroy(_env:JNIEnv,_class:JClass,handle:jlong) {uploads::destroy(handle as u64);}
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_downloadCreate(mut env:JNIEnv,_class:JClass,request:JString)->jlong {
-    create_file_transfer(&mut env, request, true)
+pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_downloadCreate(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+    fd: jint,
+) -> jlong {
+    create_file_transfer(&mut env, request, true, fd)
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_r1x1_concertina_NativeBridge_downloadPoll(mut env:JNIEnv,_class:JClass,handle:jlong)->jstring {

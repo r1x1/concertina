@@ -12,7 +12,7 @@ internal data class RexUploadResult(val phase: String,val error: String)
 internal fun interface RexUploadBackend {
     fun beginSelection(): RexUploadBackend=this
     fun endSelection() {}
-    suspend fun upload(target: ImageTarget,image: StagedImage,onProgress: (String,Float)->Unit): RexUploadResult
+    suspend fun upload(target: ImageTarget,image: PreparedUpload,onProgress: (String,Long,Long)->Unit): RexUploadResult
 }
 internal suspend fun awaitTransfer(handle: Long,revision: Long,destroy: (Long)->Unit): JSONObject =
     suspendCancellableCoroutine { continuation->
@@ -29,10 +29,10 @@ internal class RexImageUpload(private val batch: Long=0): RexUploadBackend {
         return RexImageUpload(handle)
     }
     override fun endSelection() {if(batch!=0L) NativeBridge.uploadBatchDestroy(batch)}
-    override suspend fun upload(target: ImageTarget,image: StagedImage,onProgress: (String,Float)->Unit): RexUploadResult {
+    override suspend fun upload(target: ImageTarget,image: PreparedUpload,onProgress: (String,Long,Long)->Unit): RexUploadResult {
         val request=JSONObject().put("endpoint",target.endpoint).put("session",target.session).put("block",target.block)
-            .put("path",image.file.absolutePath).put("name",image.name).put("ref","upload:${UUID.randomUUID()}")
-        val handle=NativeBridge.uploadCreate(request.put("batch",batch).toString())
+            .put("name",image.name).put("ref","upload:${UUID.randomUUID()}")
+        val handle=image.source.start(request.put("batch",batch),NativeBridge::uploadCreate)
         check(handle!=0L) {"Could not start file upload"}
         try {
             var revision=0L
@@ -41,8 +41,7 @@ internal class RexImageUpload(private val batch: Long=0): RexUploadBackend {
                 val status=awaitTransfer(handle,revision,NativeBridge::uploadDestroy)
                 revision=status.optLong("revision");val phase=status.getString("phase")
                 if(phase in listOf("done","unsupported","failed","uncertain","canceled")) return RexUploadResult(phase,status.optString("error"))
-                val total=status.optLong("total");val sent=status.optLong("sent")
-                onProgress(phase,if(total>0) (sent.toDouble()/total).toFloat().coerceIn(0f,1f) else 0f)
+                onProgress(phase,status.optLong("sent"),status.optLong("total"))
             }
         } catch(error: CancellationException) {throw error}
         catch(error: Exception) {return RexUploadResult("uncertain","Could not confirm the file upload. Check the original terminal before trying again.")}

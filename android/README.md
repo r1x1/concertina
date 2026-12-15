@@ -41,7 +41,7 @@ Choose **⋮ → Files** in a connected terminal to open its working directory. 
 
 Browsing requires Rex’s `terminal.list_dir` method. Uploads from Files and multi-item or folder downloads require the Rex filesystem block. Concertina stages these transfers as archives with up to 10,000 entries. Downloads of folders or groups with `*`, `?` or `[` in their paths are blocked because Rex can interpret them as patterns.
 
-Concertina has no fixed file size limit for uploads or downloads. Rex and the selected storage provider may set their own limits. Temporary files must fit in the device’s available space after reserving 64 MiB.
+Concertina has no fixed maximum file size for uploads or downloads. Rex and the selected storage provider may set their own limits. Concertina streams single files directly into new, seekable documents. Previews, archives and replacements use private temporary storage and leave 64 MiB free. When saving a staged download on the same device, allow space for both the temporary file and the saved copy.
 
 ## File previews
 
@@ -68,7 +68,7 @@ For a Windows server using WSL, set **WSL distribution for file links** in the s
 
 While you control a terminal, choose **⋮ → Attach file** or **⋮ → Attach image**. You can also paste an image or send one from a supported keyboard.
 
-Terminal attachments require nonempty files and Rex API revision 11 or later. Concertina sends files in order and Rex inserts each path into the original terminal. If confirmation is lost, check that terminal before uploading again.
+Terminal attachments require nonempty files and Rex API revision 11 or later. Concertina reads regular files directly and stages other sources one at a time. It sends files in order and Rex inserts each path into the original terminal. If confirmation is lost, check that terminal before uploading again.
 
 ## Forward a port
 
