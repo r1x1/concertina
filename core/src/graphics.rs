@@ -75,7 +75,7 @@ fn decode_png(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let mut decoder = png::Decoder::new_with_limits(
         std::io::Cursor::new(bytes),
         png::Limits {
-            bytes: 16 * 1024 * 1024,
+            bytes: MAX_BYTES,
         },
     );
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
@@ -83,20 +83,22 @@ fn decode_png(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let info = reader.info();
     let (w, h) = (info.width, info.height);
     let output = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
-    if w == 0 || h == 0 || w > 8192 || h > 8192 || output > 16 * 1024 * 1024 {
+    if w == 0 || h == 0 || w > 8192 || h > 8192 || output > MAX_BYTES {
         return None;
     }
     let size = reader.output_buffer_size()?;
-    if size > 16 * 1024 * 1024 {
+    if size > MAX_BYTES {
         return None;
     }
     let mut pixels = vec![0; size];
     let info = reader.next_frame(&mut pixels).ok()?;
     pixels.truncate(info.buffer_size());
+    if info.color_type == png::ColorType::Rgba {
+        return (pixels.len() == output).then_some((w, h, pixels));
+    }
     let rgba = rgba(
         &pixels,
         match info.color_type {
-            png::ColorType::Rgba => 1,
             png::ColorType::Rgb => 0,
             png::ColorType::GrayscaleAlpha => 3,
             png::ColorType::Grayscale => 4,
@@ -147,7 +149,7 @@ pub(crate) fn init() -> Result<()> {
         out: *mut Decoded,
     ) -> bool {
         std::panic::catch_unwind(|| {
-            if data.is_null() || out.is_null() || len > 16 * 1024 * 1024 {
+            if data.is_null() || out.is_null() || len > MAX_BYTES {
                 return false;
             }
             let Some((width, height, pixels)) =
@@ -414,6 +416,19 @@ mod tests {
         terminal.write(b"\x1b_Ga=a,i=2,s=1,q=2\x1b\\").unwrap();
         assert_eq!(terminal.frame_at(70).unwrap().next_image_delay_ms, None);
     }
+    #[test]
+    fn allows_a_five_megapixel_png_without_lifting_dimension_guards() {
+        let mut encoded = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut encoded, 2560, 1920);
+            encoder.set_color(png::ColorType::Grayscale);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&vec![1; 2560 * 1920]).unwrap();
+        }
+        assert_eq!(super::decode_png(&encoded).unwrap().2.len(), 2560 * 1920 * 4);
+        assert!(super::rgba(&[], 1, 8193, 1).is_none());
+    }
+
     #[test]
     fn image_identity_and_geometry_survive_screen_switches_resizes_and_scrollback() {
         let mut terminal = Terminal::new(10, 5).unwrap();

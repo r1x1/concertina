@@ -96,7 +96,7 @@ int rp_render_hold_state(RpTerminal *t,uint8_t *held,uint64_t *generation) {
   *held=mode.value?1:0;*generation=t->render_hold_generation;
   return r;
 }
-#define RP_IMAGE_LIMIT (16ull * 1024 * 1024)
+#define RP_IMAGE_LIMIT (32ull * 1024 * 1024)
 int rp_graphics_init(GhosttySysDecodePngFn decode) {
   return ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, (const void *)decode);
 }

@@ -17,6 +17,7 @@ pub struct SnapshotBuffer {
     prefix_scan: usize,
     cursor: usize,
     consumed: usize,
+    discarded: usize,
     ready: bool,
     complete: bool,
 }
@@ -28,7 +29,7 @@ impl SnapshotBuffer {
                 .len()
                 .checked_add(chunk.len())
                 .is_some_and(|n| n <= LIMIT),
-            "snapshot exceeds 128 MiB"
+            "unprocessed snapshot data exceeds 128 MiB"
         );
         self.bytes.extend_from_slice(chunk);
         Ok(())
@@ -150,13 +151,26 @@ impl SnapshotBuffer {
         self.cursor = step.cursor;
         self.ready |= step.ready;
         self.complete = step.finish;
+        // Ghostty can read a header ahead of the current page. Keep that
+        // header for framing, without feeding the same ten bytes twice.
+        if self.cursor >= 64 * 1024 {
+            let discard = self.cursor;
+            self.discarded = self
+                .discarded
+                .checked_add(discard)
+                .ok_or_else(|| anyhow::anyhow!("snapshot byte count overflow"))?;
+            self.bytes.drain(..discard);
+            self.consumed -= discard;
+            self.cursor = 0;
+            self.prefix_scan = 0;
+        }
         Ok(())
     }
     pub(crate) fn finish(&mut self) -> (usize, Vec<u8>) {
         assert!(self.complete);
         let tail = self.bytes.split_off(self.consumed);
         self.bytes = Vec::new();
-        (self.consumed, tail)
+        (self.discarded + self.consumed, tail)
     }
 }
 #[cfg(test)]
@@ -203,6 +217,31 @@ mod tests {
             assert_eq!(finished, Some((snapshot_len, b"live".to_vec())));
         }
     }
+    #[test]
+    fn history_larger_than_the_buffer_preserves_read_ahead_and_live_bytes() {
+        let mut p = SnapshotBuffer::default();
+        let mut first = b"GHOSTSNP\x01\0".to_vec();
+        first.extend(record(5, b""));
+        p.append(&first).unwrap();
+        let mut total = first.len();
+        let page = record(3, &[7; 65536]);
+        for _ in 0..2050 {
+            p.append(&page).unwrap();
+            total += page.len();
+            while let Some(step) = p.next_step().unwrap() {
+                p.advance(step, p.input(step).len()).unwrap();
+            }
+            assert!(p.bytes.len() <= page.len() + first.len());
+        }
+        let end = record(6, b"");
+        p.append(&end).unwrap();
+        p.append(b"live").unwrap();
+        while let Some(step) = p.next_step().unwrap() {
+            p.advance(step, p.input(step).len()).unwrap();
+        }
+        assert_eq!(p.finish(), (total + end.len(), b"live".to_vec()));
+    }
+
     #[test]
     fn rejects_unknown_versions_and_oversized_records() {
         let mut p = SnapshotBuffer::default();
