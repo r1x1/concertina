@@ -4,7 +4,7 @@ use concertina_core::{
     transport::Endpoint,
     upload::Phase,
 };
-use std::{env, path::Path, time::Duration};
+use std::{env, fs::File, io::Read, path::Path, time::Duration};
 use tokio::sync::oneshot;
 
 #[tokio::test]
@@ -16,6 +16,8 @@ async fn downloads_file_from_a_rex_terminal() {
     let session = required("REX_DOWNLOAD_SESSION");
     let block = required("REX_DOWNLOAD_BLOCK");
     let source = required("REX_DOWNLOAD_SOURCE");
+    let mut fixture = File::open(&source).unwrap();
+    let size = fixture.metadata().unwrap().len();
     let destination = required("REX_DOWNLOAD_DESTINATION");
     let reference = required("REX_DOWNLOAD_REFERENCE");
     let (_cancel, cancel) = oneshot::channel();
@@ -25,7 +27,7 @@ async fn downloads_file_from_a_rex_terminal() {
             session: &session,
             block: &block,
             source: &source,
-            max_bytes: download::MAX_DOWNLOAD_BYTES,
+            max_bytes: size,
             destination: Path::new(&destination),
             reference: &reference,
         },
@@ -34,8 +36,16 @@ async fn downloads_file_from_a_rex_terminal() {
     )
     .await;
     assert_eq!(phase, Phase::Done, "{error}");
-    assert_eq!(
-        std::fs::read(&destination).unwrap(),
-        std::fs::read(&source).unwrap()
-    );
+    let mut saved = File::open(destination).unwrap();
+    assert_eq!(saved.metadata().unwrap().len(), size);
+    let mut expected = [0; 64 * 1024];
+    let mut actual = [0; 64 * 1024];
+    loop {
+        let count = fixture.read(&mut expected).unwrap();
+        if count == 0 {
+            break;
+        }
+        saved.read_exact(&mut actual[..count]).unwrap();
+        assert_eq!(&actual[..count], &expected[..count]);
+    }
 }

@@ -87,10 +87,7 @@ pub async fn upload_in_session(
     let operation = async {
         let mut file = std::fs::File::open(request.path).context("Could not read staged file")?;
         let size = file.metadata()?.len();
-        ensure!(
-            size > 0 && size <= 100 * 1024 * 1024,
-            "Choose a file smaller than 100 MiB"
-        );
+        ensure!(size > 0, "Choose a nonempty file");
         let target=(request.endpoint.address().to_owned(), request.session.to_owned(),request.block.to_owned());
         if session.control.is_none() || session.target.as_ref()!=Some(&target) {
             session.close().await;
@@ -262,7 +259,7 @@ pub(crate) async fn send_file(
     const IN_FLIGHT: u64 = 4 * 1024 * 1024;
     let mut buffer = [0u8; 16384];
     while sent < size {
-        let limit = ((size - sent) as usize).min(buffer.len());
+        let limit = (size - sent).min(buffer.len() as u64) as usize;
         let count = file.read(&mut buffer[..limit])?;
         ensure!(count > 0, "Staged file changed during upload");
         tokio::time::timeout(

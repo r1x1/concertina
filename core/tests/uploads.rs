@@ -66,7 +66,15 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
     ));
     let bytes = if mode == "slow" { 1536 * 1024 } else { 70000 };
     let expected = (0..bytes).map(|i| (i % 251) as u8).collect::<Vec<_>>();
-    std::fs::write(&path, &expected).unwrap();
+    let size = if mode == "too_large" {
+        // A sparse fixture exercises a 64-bit reservation without sending its contents.
+        let size = 5_u64 * 1024 * 1024 * 1024;
+        std::fs::File::create(&path).unwrap().set_len(size).unwrap();
+        size
+    } else {
+        std::fs::write(&path, &expected).unwrap();
+        expected.len() as u64
+    };
     let (cancel_tx, cancel_rx) = oneshot::channel();
     let (started_tx, started_rx) = oneshot::channel();
     let received_count = Arc::new(AtomicU64::new(0));
@@ -92,7 +100,7 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
             }
             assert_eq!(begin["method"], "com.superlogical.terminal.upload_begin");
             assert_eq!(begin["payload"]["block_id"], "block:original");
-            assert_eq!(begin["payload"]["args"]["size"], expected.len());
+            assert_eq!(begin["payload"]["args"]["size"], size);
             if matches!(mode, "method_not_found" | "revision_too_low" | "too_large") {
                 control.send(Message::Text(json!({"type":"response","id":begin["id"],"error":{"code":mode,"message":"fixture rejection"}}).to_string().into())).await.unwrap();
                 return;
@@ -244,11 +252,18 @@ async fn older_servers_are_unsupported_before_reservation() {
     assert_eq!(run("old").await.0, Phase::Unsupported);
 }
 #[tokio::test]
-async fn compatibility_errors_allow_fallback_but_size_limits_do_not() {
+async fn compatibility_errors_allow_fallback() {
     for code in ["method_not_found", "revision_too_low"] {
         assert_eq!(run(code).await.0, Phase::Unsupported, "{code}");
     }
-    assert_eq!(run("too_large").await.0, Phase::Failed);
+}
+#[tokio::test]
+async fn sends_large_file_sizes_to_rex_and_respects_its_limit() {
+    let (phase, error, _) = tokio::time::timeout(Duration::from_secs(5), run("too_large"))
+        .await
+        .expect("The upload must reach the server");
+    assert_eq!(phase, Phase::Failed);
+    assert!(error.contains("server's upload limit"), "{error}");
 }
 #[tokio::test]
 async fn missing_or_rejected_confirmation_never_reports_success() {

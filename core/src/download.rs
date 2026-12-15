@@ -16,11 +16,9 @@ use std::{
 use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::{Message, protocol::frame::coding::CloseCode};
 
-pub const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
-
 fn checked_size(current: u64, additional: u64, budget: u64) -> Result<u64> {
     let size = current.checked_add(additional).context("Download size overflow")?;
-    anyhow::ensure!(size <= budget.min(MAX_DOWNLOAD_BYTES), "Download exceeds the staging limit");
+    anyhow::ensure!(size <= budget, "Download exceeds the staging limit");
     Ok(size)
 }
 
@@ -92,7 +90,8 @@ pub(crate) async fn receive_file(
     let total = if ticket.get("roots").is_some() { 0 } else { size };
     checked_size(0, size, max_bytes)?;
     bytes_handshake(&mut stream, ticket, timeout).await?;
-    let mut file = BufWriter::new(
+    let mut file = BufWriter::with_capacity(
+        64 * 1024,
         OpenOptions::new()
             .write(true)
             .truncate(true)
@@ -135,10 +134,12 @@ pub(crate) async fn receive_file(
 mod tests {
     use super::*;
     #[test]
-    fn enforces_both_stream_budget_and_absolute_limit() {
-        assert_eq!(checked_size(9, 1, 10).unwrap(), 10);
-        assert!(checked_size(10, 1, 10).is_err());
-        assert!(checked_size(MAX_DOWNLOAD_BYTES, 1, u64::MAX).is_err());
-        assert!(checked_size(u64::MAX, 1, 10).is_err());
+    fn checks_advertised_and_streamed_sizes_against_available_space() {
+        let budget = 5 * 1024 * 1024 * 1024;
+        assert_eq!(checked_size(0, budget, budget).unwrap(), budget);
+        assert_eq!(checked_size(budget - 1, 1, budget).unwrap(), budget);
+        assert!(checked_size(0, budget + 1, budget).is_err());
+        assert!(checked_size(budget, 1, budget).is_err());
+        assert!(checked_size(u64::MAX, 1, u64::MAX).is_err());
     }
 }
