@@ -132,10 +132,6 @@ internal object PortForwards {
                 PortConflictPolicy.REPLACE->{stop(context,owner.id);startApproved(context,id,item.localPort,true);return}
             }
         }
-        if(items.count {it.running}>=8) {
-            notice="Stop a forward before starting another (maximum 8)."
-            val failure=saved.copy(phase="failed",error=notice.orEmpty());update(failure);failed(failure);return
-        }
         update(item.copy(phase="connecting",address="",error="",generation=item.generation+1));persist()
         try {context.startForegroundService(Intent(context,PortForwardService::class.java).setAction(PortForwardService.ADD).putExtra("id",id))}
         catch(e: Exception) {val failure=item.copy(phase="failed",error=e.message ?: "Could not start forward",generation=item.generation+1);update(failure);notice=failure.error;failed(failure)}

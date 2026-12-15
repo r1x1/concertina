@@ -188,6 +188,8 @@ async fn serve(
     control: &mut Control,
     block: &str,
 ) -> Result<()> {
+    // Bound aggregate socket and relay buffer use across all listeners.
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(256);
     let mut connections = JoinSet::new();
     let mut tickets = FuturesUnordered::new();
     let mut verified = tokio::time::Instant::now();
@@ -201,8 +203,11 @@ async fn serve(
             continue;
         }
         tokio::select! {
-            accepted = listener.accept(), if tickets.len()<8 && tickets.len()+connections.len()<32 => {
-                let (socket, _) = accepted?;
+            accepted = async {
+                let permit = SLOTS.acquire().await.expect("relay semaphore stays open");
+                listener.accept().await.map(|(socket, _)| (socket, permit))
+            }, if tickets.len()<8 && tickets.len()+connections.len()<32 => {
+                let (socket, permit) = accepted?;
                 if verified.elapsed() >= Duration::from_secs(10) {
                     verify_owner(control, &request.session, block).await?;
                     verified = tokio::time::Instant::now();
@@ -210,12 +215,12 @@ async fn serve(
                 let pending = control.start_call("data.connect", json!({"session_id":request.session,"block_id":block,
                     "data_ref_id":connection_ref()?,"subprotocol":BYTES})).await?;
                 let endpoint=&request.endpoint;
-                tickets.push(async move {(socket,endpoint.reserve_stream(BYTES,false,pending.receive()).await)});
+                tickets.push(async move {(socket,permit,endpoint.reserve_stream(BYTES,false,pending.receive()).await)});
             }
-            Some((socket,result)) = tickets.next(), if !tickets.is_empty() => {
+            Some((socket,permit,result)) = tickets.next(), if !tickets.is_empty() => {
                 let (ticket,upgrade) = result?;
                 let endpoint = request.endpoint.clone();
-                connections.spawn(async move { let _ = relay(endpoint, ticket, upgrade, socket).await; });
+                connections.spawn(async move { let _ = relay(endpoint, ticket, upgrade, socket).await; drop(permit); });
             }
             _ = connections.join_next(), if !connections.is_empty() => (),
             message = control.pump() => message?,

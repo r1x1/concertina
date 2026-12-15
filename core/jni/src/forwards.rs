@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use concertina_core::{forward, transport::Endpoint};
+use futures_util::FutureExt;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -9,7 +10,27 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::oneshot;
+use tokio::{
+    runtime::{Builder, Handle},
+    sync::oneshot,
+};
+
+// All listeners and relays share one event loop, including during reconnects.
+fn runtime() -> Result<&'static Handle> {
+    static RUNTIME: OnceLock<Result<Handle, std::io::Error>> = OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            let runtime = Builder::new_current_thread().enable_all().build()?;
+            let handle = runtime.handle().clone();
+            std::thread::Builder::new()
+                .name("concertina-forwards".into())
+                .spawn(move || runtime.block_on(std::future::pending::<()>()))?;
+            Ok(handle)
+        })
+        .as_ref()
+        .map_err(|e| anyhow::anyhow!("Forward runtime unavailable: {e}"))
+}
+
 struct Job {
     state: Arc<crate::job_status::JobStatus>,
     cancel: oneshot::Sender<()>,
@@ -55,45 +76,33 @@ pub fn create(value: Value) -> Result<u64> {
     let mut registry = jobs()
         .lock()
         .map_err(|_| anyhow::anyhow!("Forward registry unavailable"))?;
-    ensure!(
-        registry.len() < 8,
-        "Stop a forward before adding another (maximum 8)"
-    );
-    std::thread::Builder::new()
-        .name("concertina-forward".into())
-        .spawn(move || {
-            let result =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
-                    tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()?
-                        .block_on(forward::run(request, rx, |value| {
-                            shared.set(value);
-                        }))
-                }));
-            let error: Option<String> = match result {
-                Ok(Ok(())) => None,
-                Ok(Err(e)) => {
-                    let busy = e.chain().any(|cause| {
-                        cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
-                            matches!(
-                                io.kind(),
-                                std::io::ErrorKind::AddrInUse
-                                    | std::io::ErrorKind::PermissionDenied
-                            )
-                        })
-                    });
-                    shared.set(
-                        json!({"phase":"failed","error":e.to_string(),"port_unavailable":busy}),
-                    );
-                    return;
-                }
-                Err(_) => Some("Forward worker failed".into()),
-            };
-            if let Some(error) = error {
-                shared.set(json!({"phase":"failed","error":error}));
+    ensure!(registry.len() < 64, "All saved forward slots are in use");
+    runtime()?.spawn(async move {
+        let result = std::panic::AssertUnwindSafe(forward::run(request, rx, |value| {
+            shared.set(value);
+        }))
+        .catch_unwind()
+        .await;
+        let error: Option<String> = match result {
+            Ok(Ok(())) => None,
+            Ok(Err(e)) => {
+                let busy = e.chain().any(|cause| {
+                    cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                        matches!(
+                            io.kind(),
+                            std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
+                        )
+                    })
+                });
+                shared.set(json!({"phase":"failed","error":e.to_string(),"port_unavailable":busy}));
+                return;
             }
-        })?;
+            Err(_) => Some("Forward worker failed".into()),
+        };
+        if let Some(error) = error {
+            shared.set(json!({"phase":"failed","error":error}));
+        }
+    });
     registry.insert(id, Job { state, cancel });
     Ok(id)
 }
@@ -113,5 +122,20 @@ pub fn destroy(id: u64) {
     {
         job.state.close();
         let _ = job.cancel.send(());
+    }
+}
+
+#[test]
+fn ninth_forward_can_run_and_stop_independently() {
+    let handles: Vec<_> = (0..9)
+        .map(|n| {
+            create(json!({"endpoint":"http://127.0.0.1:1",
+        "session":"s","host":"localhost","port":8080,"id":n.to_string()}))
+            .unwrap()
+        })
+        .collect();
+    for handle in handles {
+        assert!(jobs().lock().unwrap().contains_key(&handle));
+        destroy(handle);
     }
 }

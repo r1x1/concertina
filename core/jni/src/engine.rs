@@ -1098,9 +1098,11 @@ impl Actor {
                                     changed.insert(self.selected_session.clone());
                                 }
                             }
+                            // Keep each RPC batch small and leave later sessions queued.
                             let sessions: Vec<_> = self.sessions.as_array().into_iter().flatten()
-                                .filter(|s| s["session_id"].as_str().is_some_and(|id| changed.contains(id)))
-                                .take(64).cloned().collect();
+                                .filter(|s| s["session_id"].as_str().is_some_and(|id| changed.remove(id)))
+                                .take(8).cloned().collect();
+                            if sessions.len() == 8 { self.activity_views.extend(changed); }
                             if !sessions.is_empty() {
                                 self.activity_inflight_full = true;
                                 self.activity_task = Some(Box::pin(crate::activity::views(
@@ -1578,7 +1580,7 @@ impl Actor {
             if let Some(session) = self.sessions.as_array().into_iter().flatten()
                 .find(|s| s["session_id"] == self.selected_session)
             {
-                let panes = crate::activity::view_panes(session, view).take(257).collect::<Vec<_>>();
+                let panes = crate::activity::view_panes(session, view).take(crate::activity::MAX_PANES + 1).collect::<Vec<_>>();
                 self.local_topology = Some(json!({"session":self.selected_session,"revision":view["revision"],"panes":panes}));
                 self.activity_views.insert(self.selected_session.clone());
             }
@@ -1703,7 +1705,7 @@ impl Actor {
         let here = |pane: &&Value| pane["session"]["session_id"] == sid;
         if panes.iter().filter(here).eq(next.iter()) { return; }
         let previous: Vec<_> = panes.iter().filter(here).collect();
-        if panes.len() - previous.len() + next.len() > 256 {
+        if panes.len() - previous.len() + next.len() > crate::activity::MAX_PANES {
             self.activity_partial = true;
             return;
         }
@@ -1787,7 +1789,7 @@ impl Actor {
         if !known && !local && !self.metadata.contains_key(&key) {
             if name != "title_changed" {
                 self.activity_views.insert(sid.to_owned());
-                if self.activity_task.is_some() && self.activity_pending.len() < 256 {
+                if self.activity_task.is_some() && self.activity_pending.len() < crate::activity::MAX_PANES {
                     self.activity_pending.insert(key);
                 }
             }
@@ -5131,6 +5133,21 @@ while True:
         }));
         for id in &ids {runtime.block_on(writer.attach(id)).unwrap();runtime.block_on(writer.call("session.destroy",json!({"session_id":id}))).unwrap();}
         runtime.block_on(writer.close()).unwrap();result.unwrap();
+    }
+
+    #[test]
+    fn monitor_keeps_large_topologies_and_reports_overflow() {
+        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
+        for i in 0..65 {
+            let sid = format!("s{i}");
+            let panes = (0..5).map(|j| json!({"session":{"session_id":sid},"block":{"block_id":j.to_string()}})).collect::<Vec<_>>();
+            actor.update_activity_view(&sid, &json!({"panes":panes}));
+        }
+        assert_eq!(actor.activity_panes.as_array().unwrap().len(), 325);
+        assert!(!actor.activity_partial);
+        actor.update_activity_view("s", &json!({"panes":vec![Value::Null;crate::activity::MAX_PANES]}));
+        assert!(actor.activity_partial);
     }
 
     #[test]

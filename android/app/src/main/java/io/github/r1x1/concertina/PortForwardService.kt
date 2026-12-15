@@ -14,6 +14,7 @@ import java.util.UUID
 class PortForwardService: Service() {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private data class Worker(val handle: Long,val job: Job,val generation: Long)
+    private val waits=Dispatchers.IO.limitedParallelism(64)
     private val workers=mutableMapOf<String,Worker>()
     private val notifications by lazy {getSystemService(NotificationManager::class.java)}
     private var lastSpec: PortForwardNotificationSpec?=null
@@ -63,7 +64,6 @@ class PortForwardService: Service() {
                 if(it.generation==item.generation) return START_NOT_STICKY
                 workers.remove(id);it.job.cancel();NativeBridge.forwardDestroy(it.handle)
             }
-            require(workers.size<8) {"Stop a forward before adding another (maximum 8)"}
             val request=JSONObject().put("id","$id-${UUID.randomUUID().toString().replace("-", "").take(16)}").put("endpoint",item.endpoint)
                 .put("session",item.session).put("host",item.host).put("port",item.port).put("local_port",item.localPort)
             val handle=NativeBridge.forwardCreate(request.toString())
@@ -71,7 +71,7 @@ class PortForwardService: Service() {
             val job=scope.launch {
                 var revision=0L
                 while(isActive) {
-                    val state=withContext(Dispatchers.IO) {JSONObject(NativeBridge.forwardAwait(handle,revision))}
+                    val state=withContext(waits) {JSONObject(NativeBridge.forwardAwait(handle,revision))}
                     revision=state.optLong("revision")
                     val current=PortForwards.items.firstOrNull {it.id==id} ?: break
                     if(current.generation!=item.generation) break

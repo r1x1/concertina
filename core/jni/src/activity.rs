@@ -149,6 +149,9 @@ pub fn view_panes<'a>(session: &'a Value, view: &'a Value) -> impl Iterator<Item
     })
 }
 
+// Bound resident topology, independently of the number of sessions queried.
+pub(super) const MAX_PANES: usize = 2048;
+
 pub async fn views(endpoint: Endpoint, sessions: Vec<Value>, reader: ReaderCache) -> Result<Value> {
     tokio::time::timeout(Duration::from_secs(15), async {
         let mut control = match reader.take("").await {Some(c)=>c,None=>open(endpoint).await?.0};
@@ -157,7 +160,7 @@ pub async fn views(endpoint: Endpoint, sessions: Vec<Value>, reader: ReaderCache
         for (session, result) in sessions.iter().zip(control.read_batch(queries).await?) {
             let view = result?;
             let id = session["session_id"].as_str().context("missing session")?;
-            changes[id] = json!({"revision":view["revision"],"panes":view_panes(session, &view).take(257).collect::<Vec<_>>()});
+            changes[id] = json!({"revision":view["revision"],"panes":view_panes(session, &view).take(MAX_PANES + 1).collect::<Vec<_>>()});
         }
         reader.park(String::new(), control);
         Ok(json!({"views":changes}))
@@ -165,7 +168,7 @@ pub async fn views(endpoint: Endpoint, sessions: Vec<Value>, reader: ReaderCache
 }
 
 pub async fn scan(endpoint: Endpoint, reader: ReaderCache, shared: std::collections::BTreeSet<String>)->Result<Value> {
-    tokio::time::timeout(Duration::from_secs(15),async {
+    tokio::time::timeout(Duration::from_secs(60),async {
         let (mut control,sessions)=match reader.take("").await {
             Some(mut control)=>{
                 let sessions = attach_all(&mut control).await?;
@@ -176,9 +179,9 @@ pub async fn scan(endpoint: Endpoint, reader: ReaderCache, shared: std::collecti
         let sessions=sessions.as_array().context("missing sessions")?;
         let mut panes=Vec::new();
         let mut revisions=json!({});
-        let mut partial=sessions.len()>64;
-        let deadline=tokio::time::Instant::now()+Duration::from_secs(10);
-        'topology: for batch in sessions[..sessions.len().min(64)].chunks(8) {
+        let mut partial=false;
+        let deadline=tokio::time::Instant::now()+Duration::from_secs(55);
+        'topology: for batch in sessions.chunks(8) {
             let sessions:Vec<_>=batch.iter().filter(|s|s["session_id"].is_string()).collect();
             let queries=sessions.iter().map(|s|("session.view".into(),json!({"session_id":s["session_id"]}))).collect();
             let Ok(views)=tokio::time::timeout_at(deadline,control.read_batch(queries)).await else {partial=true;break;};
@@ -186,7 +189,7 @@ pub async fn scan(endpoint: Endpoint, reader: ReaderCache, shared: std::collecti
                 let Ok(view)=view else {partial=true;continue;};
                 revisions[session["session_id"].as_str().unwrap()] = view["revision"].clone();
                 for pane in view_panes(session, &view) {
-                    if panes.len()>=256 {partial=true;break 'topology;}
+                    if panes.len()>=MAX_PANES {partial=true;break 'topology;}
                     panes.push(pane);
                 }
             }
@@ -199,9 +202,9 @@ pub async fn scan(endpoint: Endpoint, reader: ReaderCache, shared: std::collecti
     }).await.context("Activity refresh timed out")?
 }
 pub async fn refresh(endpoint: Endpoint,panes: Vec<Value>,reader: ReaderCache)->Result<Value> {
-    tokio::time::timeout(Duration::from_secs(15),async {
+    tokio::time::timeout(Duration::from_secs(60),async {
         let mut control=match reader.take("").await {Some(c)=>c,None=>open(endpoint).await?.0};
-        let (snapshots,partial)=read_panes(&mut control,&panes,tokio::time::Instant::now()+Duration::from_secs(10)).await?;
+        let (snapshots,partial)=read_panes(&mut control,&panes,tokio::time::Instant::now()+Duration::from_secs(55)).await?;
         if !partial {reader.park(String::new(),control);}
         Ok::<_,anyhow::Error>(json!({"full":false,"snapshots":snapshots,"partial":partial}))
     }).await.context("Activity refresh timed out")?
