@@ -19,8 +19,34 @@ class FilePreviewTest {
         assertTrue(folder.contains("regular file"))
         val internal=downloadError(target,IllegalStateException("com.superlogical.terminal.download_chunk: denied"))
         assertFalse(internal.contains("download_chunk"))
+        assertEquals("There isn’t enough temporary space for this file.",
+            downloadError(target,IllegalStateException("Download exceeds the staging limit")))
+        assertTrue(downloadError(target,IllegalStateException("code=too_large")).contains("server"))
         assertTrue(previewError(SecurityException()).contains("password"))
         assertTrue(previewError(java.util.zip.ZipException()).contains("archive"))
+    }
+
+    @Test fun stagingOnlyReservesFreeSpaceAndCopiesInBoundedChunks()=runBlocking {
+        val mib=1024L*1024
+        assertEquals(0L,stagingBudget(63*mib))
+        assertEquals(1L,stagingBudget(64*mib+1))
+        val size=5120*mib+1
+        assertEquals(size,stagingBudget(size+64*mib))
+        val input=object : java.io.InputStream() {
+            var remaining=size
+            override fun read(): Int=error("Expected a buffered read")
+            override fun read(buffer: ByteArray,offset: Int,length: Int): Int {
+                check(length in 1..64*1024)
+                if(remaining==0L) return -1
+                val count=minOf(length.toLong(),remaining).toInt()
+                remaining-=count
+                return count
+            }
+        }
+        assertEquals(size,input.copyLimited(java.io.OutputStream.nullOutputStream(),size))
+        val saved=java.io.ByteArrayOutputStream()
+        assertTrue(runCatching {"abc".byteInputStream().copyLimited(saved,2)}.isFailure)
+        assertEquals(0,saved.size())
     }
 
     @Test fun boundedLayoutPreservesTextAndHandlesUnicode() {

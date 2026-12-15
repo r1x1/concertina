@@ -68,6 +68,15 @@ class PagedTextTest {
         assertEquals(PREVIEW_TEXT_BYTES,result.source.length)
     }
 
+    @Test fun filesBeyondTheTextIndexRangeUseAPartialPreview()=runBlocking {
+        val file=folder.newFile()
+        file.writeText("one\ntwo\n".repeat(PREVIEW_TEXT_BYTES/8))
+        java.io.RandomAccessFile(file,"rw").use {it.setLength(Int.MAX_VALUE+1L)}
+        val result=openPreviewText(file) as FilePreview.Text
+        assertTrue(result.truncated)
+        assertEquals("one",result.rows.first())
+    }
+
     @Test fun aLongLineFollowedByThousandsOfShortOnesDoesNotOverflowTheBlock()=runBlocking {
         val file=folder.newFile()
         val body="z".repeat(65_535)+"\r\n"+"b".repeat(155_000)+"\r"+"\n".repeat(140_000)+"Done"

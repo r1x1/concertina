@@ -6,11 +6,11 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
-import java.io.OutputStream
 
 internal const val MAX_ARCHIVE_ENTRIES = 10_000
-internal const val MAX_ARCHIVE_BYTES = 256L * 1024 * 1024
+private fun tarPadding(size: Long) = (512 - size % 512) % 512
 
 internal fun safeComponent(name: String) = name.isNotBlank() && name != "." && name != ".." &&
     name.none { it == '/' || it == '\\' || it == ':' || it.isISOControl() }
@@ -21,30 +21,19 @@ private fun checkArchivePath(path: String) {
     }
 }
 
-internal suspend fun InputStream.copyLimited(output: OutputStream, limit: Long): Long {
-    val buffer = ByteArray(64 * 1024)
-    var total = 0L
-    while (true) {
-        currentCoroutineContext().ensureActive()
-        val count = read(buffer)
-        if (count < 0) return total
-        total += count
-        check(total <= limit) { "The selection is too large or a file changed during upload." }
-        output.write(buffer, 0, count)
-    }
-}
-
 internal data class ArchiveCounts(val roots: Int, val entries: Int, val bytes: Long)
 
 internal class UploadArchive(private val output: TarArchiveOutputStream, private val budget: Long) {
     private val names = mutableSetOf<String>()
     private var bytes = 0L
     private var roots = 0
-    val remaining get() = budget - bytes
+    // Reserve the two end records and count all headers and padding already written.
+    val remaining get() = budget - output.bytesWritten - 1024
     val counts get() = ArchiveCounts(roots, names.size, bytes)
 
     init {
         output.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+        output.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
         output.setAddPaxHeadersForNonAsciiNames(true)
     }
 
@@ -53,22 +42,47 @@ internal class UploadArchive(private val output: TarArchiveOutputStream, private
         checkArchivePath(path)
         check(names.size < MAX_ARCHIVE_ENTRIES) { "Choose up to 10,000 files and folders." }
         check(names.add(path)) { "The selection contains duplicate names." }
-        check(size in 0..remaining) { "The selection exceeds available space or the 256 MiB limit." }
+        check(size in 0..remaining) { "Not enough temporary space for this upload." }
         if ('/' !in path) roots++
         val entry = TarArchiveEntry(if (input == null) "$path/" else path)
         entry.size = size
         output.putArchiveEntry(entry)
+        check(size <= remaining - tarPadding(size)) { "Not enough temporary space for this upload." }
         if (input != null) {
             check(input.copyLimited(output, size) == size) { "A file changed during upload." }
         }
         output.closeArchiveEntry()
         bytes += size
-        check(output.bytesWritten + 1024 <= budget) { "The archive exceeds available space or the 256 MiB limit." }
     }
 }
 
 internal data class SavedEntry(val path: String, val directory: Boolean, val offset: Long, val size: Long)
 internal data class ArchiveIndex(val entries: List<SavedEntry>, val skippedLinks: Int)
+
+// Commons Compress normally reads through each payload to reach the next header.
+// The staged tar is seekable. Only metadata needs to pass through the parser.
+private class ArchiveHeaders(private val file: FileInputStream) : TarArchiveInputStream(file) {
+    private var records = 0
+
+    override fun readRecord(): ByteArray? {
+        check(++records <= 16) { "Too many extended headers in download." }
+        return super.readRecord()
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        // PAX and GNU long names are materialized in memory before nextEntry returns.
+        check(currentEntry.size <= 64 * 1024) { "Oversized archive metadata." }
+        return super.read(buffer, offset, length)
+    }
+
+    fun skipPayload(size: Long) {
+        val padded = size + tarPadding(size)
+        file.channel.position(bytesRead + padded)
+        count(padded)
+        setCurrentEntry(null)
+        records = 0
+    }
+}
 
 // Inspect the whole archive before creating anything in the chosen document tree.
 // Only ordinary file byte ranges are copied. Never resolve archive links on Android.
@@ -79,15 +93,17 @@ internal suspend fun inspectDownload(file: File, expected: Map<String, Boolean>)
     val roots = mutableMapOf<String, Boolean>()
     var links = 0
     val length = file.length()
-    check(length in 1024..MAX_ARCHIVE_BYTES && length % 512 == 0L)
-    TarArchiveInputStream(file.inputStream().buffered()).use { input ->
+    check(length >= 1024 && length % 512 == 0L)
+    ArchiveHeaders(file.inputStream()).use { input ->
         while (true) {
             currentCoroutineContext().ensureActive()
             val entry = input.nextEntry ?: break
             val path = entry.name.removeSuffix("/")
             checkArchivePath(path)
             check(names.size < MAX_ARCHIVE_ENTRIES && names.add(path)) { "Too many items or duplicate paths in download." }
-            check(entry.isCheckSumOK && !entry.isSparse && entry.size in 0..(length - input.bytesRead - 1024))
+            val offset = input.bytesRead
+            check(entry.isCheckSumOK && !entry.isSparse && entry.size in 0..(length - offset - 1024))
+            input.skipPayload(entry.size)
             val parent = path.substringBeforeLast('/', "")
             if (parent.isEmpty()) {
                 check(expected[path] == entry.isDirectory) { "Rex returned an unexpected item." }
@@ -102,7 +118,7 @@ internal suspend fun inspectDownload(file: File, expected: Map<String, Boolean>)
                 check(entry.size == 0L)
                 directories += path
             }
-            entries += SavedEntry(path, entry.isDirectory, input.bytesRead, entry.size)
+            entries += SavedEntry(path, entry.isDirectory, offset, entry.size)
         }
     }
     check(roots == expected && roots.isNotEmpty()) { "Incomplete download." }

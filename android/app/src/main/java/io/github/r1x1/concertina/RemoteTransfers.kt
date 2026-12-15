@@ -46,7 +46,7 @@ internal class RemoteTransfers(private val context: Context, private val scope: 
     fun download(pane: RemotePane, directory: String, items: Map<String, Boolean>, destination: Uri) {
         start(FolderTransfer(pane, false, "Preparing download")) { staged ->
             val request = pane.request().put("paths", JSONArray(items.keys.map { directory + it }))
-                .put("max_bytes", archiveBudget(staged))
+                .put("max_bytes", stagingBudget(staged.usableSpace))
             transfer(request, staged, false)
             currentCoroutineContext().ensureActive()
             active = active?.copy(title = "Saving to device", bytes = 0, total = 0)
@@ -99,7 +99,8 @@ internal class RemoteTransfers(private val context: Context, private val scope: 
                     "unsupported" -> error("This Rex server doesn’t offer filesystem transfers.")
                     "uncertain" -> error("Check the remote folder before trying again.")
                     "failed", "canceled" -> error(when {
-                        "staging limit" in status.optString("error") -> "Not enough temporary space, or the archive exceeds 256 MiB."
+                        "staging limit" in status.optString("error") -> "Not enough temporary space for this download."
+                        "code=too_large" in status.optString("error") -> "This selection exceeds the Rex server’s $direction limit."
                         "literal paths" in status.optString("error") -> "Rex can’t copy paths containing *, ? or [ as a group."
                         else -> "Rex couldn’t $direction this selection. Check the folder and its permissions."
                     })

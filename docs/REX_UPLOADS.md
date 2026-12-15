@@ -1,6 +1,6 @@
 # Terminal upload protocol
 
-[Android](../android/app/src/main/java/io/github/r1x1/concertina/ImageUploads.kt) stages one file at a time. Each must contain 1 byte to 100 MiB. Rex can impose a lower limit. A batch shares one control connection to the original server, session and pane. Each file gets its own ticket and data stream.
+[Android](../android/app/src/main/java/io/github/r1x1/concertina/ImageUploads.kt) prepares one nonempty file at a time. Concertina sends the full 64-bit file size to Rex, which can refuse a reservation with `too_large`. A batch shares one control connection to the original server, session and pane. Each file gets its own ticket and data stream.
 
 ## Reserve a file
 

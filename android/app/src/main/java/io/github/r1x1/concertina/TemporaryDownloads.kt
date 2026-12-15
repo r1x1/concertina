@@ -1,8 +1,26 @@
 package io.github.r1x1.concertina
 
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+internal fun stagingBudget(usableSpace: Long) =
+    (usableSpace - 64L * 1024 * 1024).coerceAtLeast(0L)
+
+internal suspend fun InputStream.copyLimited(output: OutputStream, limit: Long): Long {
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val count = read(buffer)
+        if (count < 0) return total
+        check(count <= limit - total) { "Not enough temporary space or a file changed during upload." }
+        output.write(buffer, 0, count)
+        total += count
+    }
+}
 
 /** Only call on an IO dispatcher. The first use in a new process clears
  * interrupted transfers. A second activity must never clear a live transfer.

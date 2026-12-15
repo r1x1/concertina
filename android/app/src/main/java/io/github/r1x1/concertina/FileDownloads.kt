@@ -201,7 +201,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
     private suspend fun saveFile(file: File,destination: Uri) = withContext(NonCancellable) {
         val output=context.contentResolver.openOutputStream(destination,"wt")
             ?: error("Android couldn't open the selected destination.")
-        output.use {out->file.inputStream().use {it.copyTo(out)}}
+        output.use {out->file.inputStream().use {it.copyTo(out, 64 * 1024)}}
     }
 }
 
@@ -218,7 +218,8 @@ internal fun downloadError(target: FileDownloadTarget,error: Exception): String 
         "code=not_found" in message || "does not exist" in message ->
             "Couldn’t find ${target.name} on ${target.server.label}." +
                 if(target.wsl) " Check the path and WSL distribution (${target.server.wslDistribution})." else ""
-        "staging limit" in message -> "There isn’t enough temporary space for this file, or it exceeds 256 MB."
+        "staging limit" in message -> "There isn’t enough temporary space for this file."
+        "code=too_large" in message -> "This file exceeds the Rex server’s download limit."
         "code=" in message || "com.superlogical." in message -> "Rex couldn’t read ${target.name}. Check the file and its permissions."
         error is IllegalStateException && message.isNotBlank() -> message
         else -> "Couldn’t open ${target.name} on ${target.server.label}. Try the link again."
@@ -228,7 +229,7 @@ internal fun downloadError(target: FileDownloadTarget,error: Exception): String 
 private suspend fun receiveDownload(target: FileDownloadTarget,staged: File,progress: (Long,Long)->Unit) {
     val request=JSONObject().put("endpoint",target.server.endpoint)
         .put("session",target.session).put("block",target.block)
-        .put("max_bytes",(staged.usableSpace - 64L * 1024 * 1024).coerceAtLeast(0))
+        .put("max_bytes",stagingBudget(staged.usableSpace))
         .put("source",target.source).put("path",staged.absolutePath).put("ref","download:${UUID.randomUUID()}")
     val handle=NativeBridge.downloadCreate(request.toString())
     check(handle!=0L) {"Could not start the Rex download."}

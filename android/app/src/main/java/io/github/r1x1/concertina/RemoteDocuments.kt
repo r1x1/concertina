@@ -37,14 +37,11 @@ private fun ContentResolver.items(uri: Uri, children: Boolean): List<LocalItem> 
     }
 }
 
-internal fun archiveBudget(file: File) =
-    (file.usableSpace - 64L * 1024 * 1024).coerceIn(0L, MAX_ARCHIVE_BYTES)
-
 internal suspend fun Context.packDocuments(uris: List<Uri>, folder: Boolean, staged: File): ArchiveCounts {
     check(uris.isNotEmpty() && uris.all { it.scheme == "content" })
     val seenDirectories = mutableSetOf<Uri>()
-    return TarArchiveOutputStream(staged.outputStream().buffered()).use { output ->
-        val archive = UploadArchive(output, archiveBudget(staged))
+    return TarArchiveOutputStream(staged.outputStream().buffered(64 * 1024)).use { output ->
+        val archive = UploadArchive(output, stagingBudget(staged.usableSpace))
         suspend fun append(item: LocalItem, parent: String) {
             currentCoroutineContext().ensureActive()
             val path = parent + item.name
@@ -58,7 +55,7 @@ internal suspend fun Context.packDocuments(uris: List<Uri>, folder: Boolean, sta
                     if (item.size != null) archive.add(path, item.size, input)
                     else TemporaryDownloads.stage(cacheDir) { part ->
                         val size = part.outputStream().use { input.copyLimited(it, archive.remaining) }
-                        check(size <= archiveBudget(staged)) { "Not enough temporary space for this upload." }
+                        check(size <= stagingBudget(staged.usableSpace)) { "Not enough temporary space for this upload." }
                         part.inputStream().use { archive.add(path, size, it) }
                     }
                 }

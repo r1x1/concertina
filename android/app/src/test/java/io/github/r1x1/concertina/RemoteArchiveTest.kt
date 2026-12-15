@@ -1,6 +1,8 @@
 package io.github.r1x1.concertina
 
 import java.io.File
+import java.io.InputStream
+import java.io.RandomAccessFile
 import kotlinx.coroutines.runBlocking
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
@@ -17,7 +19,7 @@ class RemoteArchiveTest {
         val longPath = "docs/" + "Å".repeat(101) + ".txt"
         val text = "hello".toByteArray()
         val counts = TarArchiveOutputStream(file.outputStream()).use { tar ->
-            val archive = UploadArchive(tar, MAX_ARCHIVE_BYTES)
+            val archive = UploadArchive(tar, 16 * 1024L)
             archive.add("docs")
             archive.add("docs/empty")
             archive.add(longPath, text.size.toLong(), text.inputStream())
@@ -38,6 +40,42 @@ class RemoteArchiveTest {
         }
     }
 
+    @Test fun largeEntryUsesPaxSizeAndPreservesFollowingOffsets() = runBlocking {
+        val file = temp.newFile()
+        val size = 9L * 1024 * 1024 * 1024
+        // Keep the real upload headers, then use a sparse file for the payload.
+        val headerWritten = java.io.IOException()
+        val result = runCatching {
+            TarArchiveOutputStream(file.outputStream()).use { tar ->
+                UploadArchive(tar, size + 4096).add("large", size, object : InputStream() {
+                    override fun read(): Int = throw headerWritten
+                })
+            }
+        }
+        assertSame(headerWritten, result.exceptionOrNull())
+        val offset = file.length()
+        RandomAccessFile(file, "rw").use {
+            it.seek(offset + size)
+            it.write(archive(TarArchiveEntry("last")).readBytes())
+        }
+        val index = inspectDownload(file, mapOf("large" to false, "last" to false))
+        assertEquals(SavedEntry("large", false, offset, size), index.entries.first())
+        assertEquals(SavedEntry("last", false, offset + size + 512, 0), index.entries.last())
+    }
+
+    @Test fun rejectsTruncatedPayloadsAndOversizedMetadataBeforeSkipping() = runBlocking {
+        val file = temp.newFile()
+        val expected = mapOf("large" to false)
+        val header = ByteArray(512)
+        TarArchiveEntry("large").apply { size = 1024 }.writeEntryHeader(header)
+        file.writeBytes(header + ByteArray(1024))
+        assertTrue(runCatching { inspectDownload(file, expected) }.isFailure)
+        TarArchiveEntry("././@LongLink", 'L'.code.toByte()).apply { size = 128 * 1024L }.writeEntryHeader(header)
+        file.writeBytes(header + ByteArray(1024))
+        val result = runCatching { inspectDownload(file, expected) }
+        assertEquals("Oversized archive metadata.", result.exceptionOrNull()?.message)
+    }
+
     @Test fun neverFollowsLinksOrUnselectedPaths() = runBlocking {
         val root = TarArchiveEntry("docs/")
         val link = TarArchiveEntry("docs/link", '2'.code.toByte()).apply { linkName = "../outside" }
@@ -53,7 +91,7 @@ class RemoteArchiveTest {
     }
 
     @Test fun rejectsOverBudgetAndChangedSources() = runBlocking {
-        for ((budget, length) in listOf(100L to 3L, 4096L to 2L, 4096L to 4L)) {
+        for ((budget, length) in listOf(100L to 3L, 2047L to 3L, 4096L to 2L, 4096L to 4L)) {
             val result = runCatching {
                 TarArchiveOutputStream(temp.newFile().outputStream()).use {
                     UploadArchive(it, budget).add("file", length, "abc".byteInputStream())

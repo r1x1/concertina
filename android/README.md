@@ -39,19 +39,21 @@ Choose **⋮ → Files** in a connected terminal to open its working directory. 
 - Long-press a file or folder, or choose **⋮ → Select to download**. Tap any other items you want, then tap **Download**. For folders or multiple items, pick a destination folder on the device. Concertina skips symbolic links inside downloaded folders.
 - Tap the up arrow to upload files or a folder into the directory on screen. Check the server and path before confirming. Rex merges matching folders and replaces matching files. This leaves the terminal input untouched.
 
-Browsing requires Rex’s `terminal.list_dir` method. Uploads from Files and multi-item or folder downloads require the Rex filesystem block. Each archive is limited to 10,000 entries and 256 MiB including headers, subject to free space. Downloads of folders or groups with `*`, `?` or `[` in their paths are blocked because Rex can interpret them as patterns.
+Browsing requires Rex’s `terminal.list_dir` method. Uploads from Files and multi-item or folder downloads require the Rex filesystem block. Concertina stages these transfers as archives with up to 10,000 entries. Downloads of folders or groups with `*`, `?` or `[` in their paths are blocked because Rex can interpret them as patterns.
+
+Concertina has no fixed file size limit for uploads or downloads. Rex and the selected storage provider may set their own limits. Temporary files must fit in the device’s available space after reserving 64 MiB.
 
 ## File previews
 
 Tap a highlighted path to preview the file from the terminal’s server. Long-press it and choose **Save as…** to keep a copy. **File details → Copy path** copies the remote path. If a preview is unavailable, try **View as text** when offered.
 
-Downloads use private temporary storage. Each download is limited to 256 MiB or the space available after reserving 64 MiB, whichever is smaller. Canceling removes the partial file.
+Previews use private temporary storage. Canceling removes the partial download.
 
 For a Windows server using WSL, set **WSL distribution for file links** in the server editor if you use a distribution other than Debian. Paths such as `/mnt/c/work` map to the corresponding Windows drive.
 
 **HTML previews run embedded JavaScript by default.** Open only trusted files or disable **Settings → File handling → Run JavaScript**.
 
-- **Text, code and logs.** Search or jump to a line. Tap two line numbers to select a range and copy its text or link. Paths ending in `:42` or `#L42-L48` open at that location. Lines over 4 MiB may result in a partial preview.
+- **Text, code and logs.** Search or jump to a line. Tap two line numbers to select a range and copy its text or link. Paths ending in `:42` or `#L42-L48` open at that location. Files of 2 GiB or more and lines over 4 MiB may result in a partial preview.
 - **HTML, Markdown and SVG.** Previews run offline. Embed assets in HTML. Use **File details → Reload page** to restart a page. Truncated documents and Markdown over 750,000 characters open as source.
 - **Images.** Pinch or double-tap to zoom. When the whole image fits on screen, swipe up or down to dismiss it.
 - **Video and audio.** Playback starts paused. Drag the timeline or change speed. Double-tap either side of a video to skip ten seconds. Available codecs and tracks depend on the device and file.
@@ -66,7 +68,7 @@ For a Windows server using WSL, set **WSL distribution for file links** in the s
 
 While you control a terminal, choose **⋮ → Attach file** or **⋮ → Attach image**. You can also paste an image or send one from a supported keyboard.
 
-Uploads require Rex API revision 11 or later. Files must be nonempty and at most 100 MiB each. The server may set a lower limit. Concertina sends files in order and Rex inserts each path into the original terminal. If confirmation is lost, check that terminal before uploading again.
+Terminal attachments require nonempty files and Rex API revision 11 or later. Concertina sends files in order and Rex inserts each path into the original terminal. If confirmation is lost, check that terminal before uploading again.
 
 ## Forward a port
 

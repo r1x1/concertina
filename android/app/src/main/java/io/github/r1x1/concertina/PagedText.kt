@@ -124,6 +124,8 @@ internal class PagedText private constructor(
 
         private suspend fun indexFile(file: RandomAccessFile): PagedText? {
             val length=file.length()
+            // Search offsets and row numbers are Ints. Fall back to a bounded preview.
+            if(length>Int.MAX_VALUE) return null
             val prefix=ByteArray(3)
             file.read(prefix)
             val charset=when {

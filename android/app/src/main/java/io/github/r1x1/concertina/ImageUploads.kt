@@ -18,7 +18,6 @@ internal data class ImageUploadStatus(val target: ImageTarget,val phase: ImagePh
     val fileNumber: Int=1,val totalFiles: Int=1,
     val fileName: String="",val bytesSent: Long=0L,val bytesTotal: Long=0L)
 internal data class StagedImage(val file: File,val name: String)
-internal const val MAX_IMAGE_BYTES=100L*1024*1024
 internal val imageMimeTypes=arrayOf("image/png","image/jpeg","image/webp","image/gif")
 
 internal fun imageExtension(header: ByteArray): String? = when {
@@ -106,11 +105,9 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
             directory.listFiles()?.filter {it.lastModified()<System.currentTimeMillis()-24*60*60*1000L}?.forEach {it.delete()}
             require(uri.scheme=="content") {"Choose a file from your clipboard or file picker"}
             val input=context.contentResolver.openInputStream(uri) ?: error("This file is no longer available")
-            input.use {source->file.outputStream().use {sink->
-                val buffer=ByteArray(65536);var total=0L
-                while(true) {currentCoroutineContext().ensureActive();val n=source.read(buffer);if(n<0) break;total+=n
-                    require(total<=MAX_IMAGE_BYTES) {"Choose a file smaller than 100 MiB"};sink.write(buffer,0,n)}
-            }}
+            input.use { source ->
+                file.outputStream().use { sink -> source.copyLimited(sink, stagingBudget(file.usableSpace)) }
+            }
             val header=file.inputStream().use {inputStream->val bytes=ByteArray(12);var n=0;while(n<12) {val count=inputStream.read(bytes,n,12-n);if(count<0) break;n+=count};bytes.copyOf(n)}
             val displayName=runCatching {
                 context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
