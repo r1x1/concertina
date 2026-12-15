@@ -35,10 +35,18 @@ private fun markdown(text: String,dark: Boolean): String {
     // Delimiter-rich documents can allocate many nodes even with shallow nesting.
     val budget=PreviewBudget()
     budget.charge(8L*text.length)
+    var pipes=0
+    var columns=0
     for(c in text) {
         when(c) {
-            '\n','\r' -> budget.charge(256)
-            '*','_','~','[',']','`','|','<','&','!' -> budget.charge(96)
+            '\n','\r' -> {
+                // GFM pads short rows to the width of their table header.
+                columns=if(pipes==0) 0 else maxOf(columns,pipes)
+                budget.charge(256L+columns*192L)
+                pipes=0
+            }
+            '|' -> {pipes++;budget.charge(192)}
+            '*','_','~','[',']','`','<','&','!' -> budget.charge(96)
         }
     }
     val extensions=listOf(TablesExtension.create(),TaskListItemsExtension.create(),StrikethroughExtension.create())
@@ -68,5 +76,17 @@ private fun markdown(text: String,dark: Boolean): String {
         th,td{padding:.5em .7em;border:1px solid var(--line);white-space:nowrap}
         th{background:var(--wash);text-align:left}
         </style>
-    """.trimIndent()+renderer.render(parser.parse(text))
+    """.trimIndent()+buildString {
+        // Repeated references can expand into much longer links in the HTML.
+        val output=this
+        val bounded=object: Appendable {
+            override fun append(c: Char)=apply {budget.charge(2);output.append(c)}
+            override fun append(s: CharSequence?)=append(s,0,s?.length ?: 4)
+            override fun append(s: CharSequence?,start: Int,end: Int)=apply {
+                budget.charge(2L*(end-start))
+                output.append(s,start,end)
+            }
+        }
+        renderer.render(parser.parse(text),bounded)
+    }
 }

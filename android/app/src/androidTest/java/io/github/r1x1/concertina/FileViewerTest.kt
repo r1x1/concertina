@@ -458,6 +458,19 @@ class FileViewerTest {
         ui.onNodeWithText("100,Grove 100").assertIsDisplayed()
     }
 
+    @Test fun wideCsvPagesAndSortsByTheActualColumn() {
+        val target=FileDownloadTarget(server,"session","pane","/tmp/wide.csv")
+        val text=indexedText((1..40).joinToString(",") {"Field $it"}+"\n"+"0,".repeat(39)+"last")
+        ui.setContent {MaterialTheme {FileViewer(target,text,1f,200L,200L,{})}}
+        ui.waitUntil(10_000) {ui.onAllNodesWithContentDescription("Next columns").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithContentDescription("Next columns").performClick()
+        ui.onNodeWithText("Field 33").performClick().assert(hasStateDescription("Ascending"))
+        ui.onNodeWithContentDescription("Go to column").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("40")
+        ui.onNodeWithText("Go").performClick()
+        ui.onNodeWithText("last").assertIsDisplayed()
+    }
+
     @Test fun csvCanSortFilterAndOpenACompleteRow() {
         val target=FileDownloadTarget(server,"session","pane","/tmp/samples.csv")
         val text=indexedText("id,city\n10,Chicago\n2,Austin")

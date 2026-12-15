@@ -23,6 +23,15 @@ class PreviewTableTest {
         assertFalse(budget.reserve(1))
     }
 
+    @Test fun naturalOrderSkipsOnlyTheHeaderAndHandlesEmptySheets() {
+        val table=PreviewTable(List(200_000) {emptyList()},1)
+        val rows=table.order(true,"",-1,false)
+        assertEquals(199_999,rows.size)
+        assertEquals(1,rows.first())
+        assertEquals(199_999,rows.last())
+        assertTrue(PreviewTable(emptyList(),1).order(true,"",-1,false).isEmpty())
+    }
+
     @Test fun numericSortingFilteringAndHeaderToggleDoNotChangeSourceOrder() {
         val table=parseTable("n\tlabel\n10\tGreen\n2\tBlue\n1\tgreen", '\t')!!
         assertEquals(listOf(3,2,1),table.order(true,"",0,false))

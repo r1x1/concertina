@@ -78,3 +78,14 @@ fun UnreadableFolder() {
     }
     PreviewTheme { Column { RemoteFilesContent(browser, true, {}, {}) } }
 }
+
+@PreviewTest
+@Preview(name = "wide", widthDp = 320, heightDp = 460, fontScale = 1.4f)
+@Composable
+fun WideTable() {
+    val target = FileDownloadTarget(ServerProfile("preview", "Desktop", ""), "session", "pane", "/survey.csv")
+    val data = listOf(List(80) { "Question ${it+1}" }, List(80) { "Response ${it+1}" })
+    PreviewTheme {
+        TableViewer(ViewerFile(target, 2200) {}, remember { PreviewTable(data, 80) }, source = {})
+    }
+}

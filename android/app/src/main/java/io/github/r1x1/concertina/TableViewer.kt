@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,19 +56,22 @@ import kotlinx.coroutines.withContext
     var selected by remember {mutableIntStateOf(-1)}
     val list=rememberLazyListState()
     // Keep measured rows small even for very wide spreadsheets.
-    val pageSize=24
+    val pageSize=32
     var first by rememberSaveable {mutableIntStateOf(0)}
     val end=minOf(first+pageSize,table.columns)
+    var jump by remember {mutableStateOf(false)}
+    if(jump) NumberPrompt("Go to column","Column",table.columns,{jump=false}) {first=it-1}
     // Freeze the input for each worker. A new query cancels publication of the previous result.
     val filter=query
     val skipHeader=header
     val column=sort
     val reverse=descending
-    val rows by produceState<List<Int>?>(null,table,skipHeader,filter,column,reverse) {
+    val visible=if(filter.isEmpty() && column<0) {
+        remember(table,skipHeader) {table.order(skipHeader,"",-1,false)}
+    } else produceState<List<Int>?>(null,table,skipHeader,filter,column,reverse) {
         if(filter.isNotEmpty()) delay(100)
         value=withContext(Dispatchers.Default) {table.order(skipHeader,filter,column,reverse)}
-    }
-    val visible=rows
+    }.value
     val count=visible?.size ?: 0
     // Only remeasure after the new row keys are installed, on the composition's UI thread.
     var initialized by remember {mutableStateOf(false)}
@@ -87,11 +91,13 @@ import kotlinx.coroutines.withContext
         sheetBar?.invoke()
         if(table.columns>pageSize) {
             ViewerFooter {
-                TextButton(enabled=first>0,onClick={first-=pageSize}) {Text("Previous")}
+                ChromeButton(ChromeIcon.LEFT,"Previous columns",first>0) {first=(first-pageSize).coerceAtLeast(0)}
                 Spacer(Modifier.weight(1f))
-                Text("Columns ${first+1}–$end",style=SettingsType.paneDetail)
+                TextButton(onClick={jump=true},modifier=Modifier.semantics {contentDescription="Go to column"}) {
+                    Text("Columns ${first+1}–$end",maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
                 Spacer(Modifier.weight(1f))
-                TextButton(enabled=end<table.columns,onClick={first=end}) {Text("Next")}
+                ChromeButton(ChromeIcon.RIGHT,"Next columns",end<table.columns) {first=end}
             }
         }
         if(table.records.isEmpty()) {

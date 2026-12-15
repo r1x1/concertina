@@ -18,8 +18,17 @@ internal class PreviewTable(val records: List<List<String>>,val columns: Int,val
     }
 
     fun order(header: Boolean,query: String,sort: Int,descending: Boolean): List<Int> {
+        val first=if(header && records.isNotEmpty()) 1 else 0
+        // The default order is a contiguous range. Keep it allocation-free per row.
+        if(query.isEmpty() && sort !in 0 until columns) return object: AbstractList<Int>() {
+            override val size=records.size-first
+            override fun get(index: Int): Int {
+                if(index !in indices) throw IndexOutOfBoundsException()
+                return first+index
+            }
+        }
         val rows=ArrayList<Int>()
-        for(i in (if(header) 1 else 0) until records.size) {
+        for(i in first until records.size) {
             if(query.isEmpty() || records[i].any {it.contains(query,ignoreCase=true)}) rows.add(i)
         }
         if(sort !in 0 until columns) return rows

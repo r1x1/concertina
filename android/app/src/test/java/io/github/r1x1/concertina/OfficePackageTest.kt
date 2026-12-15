@@ -50,6 +50,25 @@ class OfficePackageTest {
         }
     }
 
+    @Test fun denseSheetExceedsFormerGridAndTokenLimits() {
+        val row="<row>"+"<c><v>1</v></c>".repeat(50)+"</row>"
+        read(
+            "xl/workbook.xml" to """<workbook xmlns:r="urn:office/relationships"><sheet r:id="r"/></workbook>""",
+            "xl/_rels/workbook.xml.rels" to """<Relationships><Relationship Id="r" Target="worksheets/one.xml"/></Relationships>""",
+            "xl/worksheets/one.xml" to "<worksheet>"+row.repeat(3100)+"</worksheet>"
+        ) {pkg->
+            val rows=pkg.workbook().sheets.single().table.records
+            assertEquals(155_000,rows.sumOf {it.size})
+            assertEquals("1",rows.last().last())
+        }
+    }
+
+    @Test fun oversizedIndividualTokenStopsTheStreamingParser() {
+        read("part.xml" to ("<doc>"+"x".repeat(2*1024*1024)+"</doc>")) {pkg->
+            assertThrows(Exception::class.java) {pkg.read("part.xml") {}}
+        }
+    }
+
     @Test fun wideSparseSheetStreamsMoreThanEightMiB() {
         val padding="<!--"+"a".repeat(8192)+"-->"
         read(
