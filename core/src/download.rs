@@ -130,6 +130,25 @@ impl Drop for PendingDownload {
     }
 }
 
+// Other transfers may consume space after a staging file is opened. Check
+// the actual filesystem periodically, leaving room for other concurrent writers.
+#[cfg(unix)]
+fn check_staging_space(file: &File, next: u64) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let mut space = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: the file remains open for the call and a successful fstatvfs
+    // initializes the entire result.
+    let space = unsafe {
+        if libc::fstatvfs(file.as_raw_fd(), space.as_mut_ptr()) != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        space.assume_init()
+    };
+    let available = (space.f_bavail as u64).saturating_mul(space.f_frsize as u64);
+    checked_size(64 * 1024 * 1024, next, available)?;
+    Ok(())
+}
+
 pub(crate) async fn receive_file(
     mut stream: crate::transport::Ws,
     ticket: &serde_json::Value,
@@ -152,6 +171,8 @@ pub(crate) async fn receive_file(
     let mut file = BufWriter::with_capacity(64 * 1024, &pending.file);
     progress(Phase::Receiving, 0, total);
     let mut received = 0_u64;
+    #[cfg(unix)]
+    let mut next_check = 0;
     let mut eof = false;
     loop {
         let message = tokio::time::timeout(Duration::from_secs(30), stream.next())
@@ -168,6 +189,12 @@ pub(crate) async fn receive_file(
                         total == 0 || received <= total,
                         "The file changed during download."
                     );
+                    #[cfg(unix)]
+                    if !pending.clear_on_drop && received >= next_check {
+                        let interval = 1024 * 1024;
+                        check_staging_space(&pending.file, bytes.len() as u64 + interval)?;
+                        next_check = received.saturating_add(interval);
+                    }
                     file.write_all(&bytes)
                         .context("Could not write the download")?;
                     progress(Phase::Receiving, received, total);

@@ -10,6 +10,19 @@ import org.junit.Test
 class RemoteFilesTest {
     private val pane = RemotePane(ServerProfile("server", "Dev", "https://dev.example"), "session", "pane", false)
 
+    @Test fun simultaneousFolderJobsProtectTheirOwnDestinations() {
+        fun upload(dir: String) = FolderTransfer(pane, true, dir, dir)
+        fun save(tree: String) = FolderTransfer(pane, false, "/", tree)
+        val first = upload("/docs")
+        assertTrue(first.conflicts(upload("/docs/")))
+        assertTrue(first.conflicts(upload("/docs/a/")))
+        assertTrue(first.conflicts(upload("/")))
+        assertFalse(first.conflicts(upload("/docs2")))
+        assertFalse(first.conflicts(save("/docs")))
+        assertTrue(save("one").conflicts(save("one")))
+        assertFalse(save("one").conflicts(save("two")))
+    }
+
     @Test fun handlesDriveUncAndUnixRoots() {
         assertEquals(listOf("/", "/home", "/home/me"), remoteCrumbs("/home/me/").map { it.path })
         assertEquals(listOf("C:\\", "C:\\src"), remoteCrumbs("C:\\src").map { it.path })

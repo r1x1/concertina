@@ -18,8 +18,9 @@ import androidx.compose.ui.unit.dp
     val pane = browser.pane
     val listing = browser.listing
     val available = !browser.loading && listing != null && listing.failure == null
-    val canTransfer = transfers.active == null
-    val canDownload = canTransfer && downloads.active == null && downloads.pendingSave == null
+    val canTransfer = transfers.available(upload = true)
+    val canOpen = downloads.active == null && downloads.pendingSave == null
+    val canDownload = transfers.available(upload = false)
     val focus = LocalFocusManager.current
     LaunchedEffect(browser, browser.revision, transfers.changes) { browser.load() }
     var uploadMenu by remember { mutableStateOf(false) }
@@ -55,6 +56,10 @@ import androidx.compose.ui.unit.dp
         if (!available || !canDownload || items.isEmpty()) return
         val single = items.singleOrNull()
         if (single != null && !single.directory) {
+            if (!canOpen) {
+                downloads.notice = "Finish the current single file download first."
+                return
+            }
             downloads.offer(browser.target(single))
             browser.clearSelection()
         } else {
@@ -104,7 +109,7 @@ import androidx.compose.ui.unit.dp
         RemoteFilesContent(browser, canDownload, onOpen = { item ->
             focus.clearFocus()
             if (item.directory) browser.navigate(browser.target(item).path)
-            else if (canDownload) {
+            else if (canOpen) {
                 val target = browser.target(item)
                 withNetwork { downloads.open(target) }
             } else downloads.notice = "Finish the current transfer before opening a file."
@@ -136,15 +141,17 @@ import androidx.compose.ui.unit.dp
 }
 
 @Composable internal fun RemoteTransferNotices(transfers: RemoteTransfers) {
-    transfers.active?.let { transfer ->
-        FloatingNotice(transfer.pane, timeout = null) {
-            TransferNotice(transfer.title, transfer.pane.server.label,
+    transfers.active.forEach { transfer -> key(transfer) {
+        FloatingNotice(transfer, timeout = null) {
+            TransferNotice(transfer.title, "${transfer.pane.server.label} · ${transfer.directory}",
                 if (transfer.total > 0) transfer.bytes.toFloat() / transfer.total else null,
                 MaterialTheme.colorScheme.primary, direction = if (transfer.upload) ChromeIcon.UP else ChromeIcon.DOWN,
-                actions = { if (!transfer.finishing) NoticeAction("Cancel", onClick = transfers::cancel) }) {
+                actions = { if (!transfer.finishing) NoticeAction("Cancel") { transfer.job?.cancel() } }) {
                 if (transfer.bytes > 0) Text(formatTransferProgress(transfer.bytes, transfer.total), style = NoticeType.detail)
             }
         }
-    }
-    MessageNotice(transfers.notice, error = transfers.error) { transfers.notice = "" }
+    } }
+    transfers.results.forEach { result -> key(result) {
+        MessageNotice(result.message, error = result.error) { transfers.results.remove(result) }
+    } }
 }

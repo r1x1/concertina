@@ -2,6 +2,7 @@ package io.github.r1x1.concertina
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,73 +16,91 @@ internal data class RemotePane(val server: ServerProfile, val session: String, v
     fun request(): JSONObject = JSONObject().put("endpoint", server.endpoint).put("session", session).put("block", block)
 }
 
-internal data class FolderTransfer(val pane: RemotePane, val upload: Boolean, val title: String,
-    val bytes: Long = 0, val total: Long = 0, val finishing: Boolean = false)
+internal class FolderTransfer(val pane: RemotePane, val upload: Boolean, val directory: String, val destination: String) {
+    var title by mutableStateOf(if (upload) "Preparing upload" else "Preparing download")
+    var bytes by mutableStateOf(0L)
+    var total by mutableStateOf(0L)
+    var finishing by mutableStateOf(false)
+    var job: Job? = null
+
+    fun conflicts(other: FolderTransfer): Boolean {
+        if (upload != other.upload) return false
+        if (!upload) return destination == other.destination
+        if (pane.server.endpoint != other.pane.server.endpoint) return false
+        fun path(directory: String) = directory.replace('\\', '/').trimEnd('/') + "/"
+        val a = path(directory)
+        val b = path(other.directory)
+        return a.startsWith(b, ignoreCase = true) || b.startsWith(a, ignoreCase = true)
+    }
+}
+
+internal class TransferResult(val message: String, val error: Boolean)
 
 internal class RemoteTransfers(private val context: Context, private val scope: CoroutineScope) {
-    var active by mutableStateOf<FolderTransfer?>(null)
-        private set
-    var notice by mutableStateOf("")
-    var error by mutableStateOf(false)
-        private set
+    val active = mutableStateListOf<FolderTransfer>()
+    val results = mutableStateListOf<TransferResult>()
     var changes by mutableStateOf(0)
         private set
-    private var job: Job? = null
 
-    fun cancel() { job?.cancel() }
+    // Two archive jobs plus one ordered terminal batch or individual download.
+    fun available(upload: Boolean) = active.count { it.upload == upload } < 2
     fun forget(id: String) {
-        if (active?.pane?.server?.id == id) cancel()
+        active.filter { it.pane.server.id == id }.forEach { it.job?.cancel() }
     }
 
     fun upload(pane: RemotePane, directory: String, uris: List<Uri>, folder: Boolean) {
-        start(FolderTransfer(pane, true, "Preparing upload")) { staged ->
+        start(FolderTransfer(pane, true, directory, directory)) { staged ->
             val counts = context.packDocuments(uris, folder, staged)
             val request = pane.request().put("directory", directory).put("roots", counts.roots)
                 .put("entries", counts.entries).put("size", counts.bytes)
-            transfer(request, staged, true)
+            transfer(request, staged)
             "Uploaded to $directory"
         }
     }
 
     fun download(pane: RemotePane, directory: String, items: Map<String, Boolean>, destination: Uri) {
-        start(FolderTransfer(pane, false, "Preparing download")) { staged ->
+        start(FolderTransfer(pane, false, directory, destination.toString())) { staged ->
             val request = pane.request().put("paths", JSONArray(items.keys.map { directory + it }))
                 .put("max_bytes", stagingBudget(staged.usableSpace))
-            transfer(request, staged, false)
+            transfer(request, staged)
             currentCoroutineContext().ensureActive()
-            active = active?.copy(title = "Saving to device", bytes = 0, total = 0)
+            title = "Saving to device"
+            bytes = 0
+            total = 0
             val links = context.contentResolver.saveDocuments(destination, staged, items)
             if (links == 0) "Saved to device" else "Saved to device. Skipped $links symbolic links."
         }
     }
 
-    private fun start(initial: FolderTransfer, action: suspend (File) -> String) {
-        if (active != null) return
-        active = initial
-        notice = ""
-        error = false
-        job = scope.launch {
+    private fun start(task: FolderTransfer, action: suspend FolderTransfer.(File) -> String) {
+        if (!available(task.upload) || active.any { it.conflicts(task) }) {
+            results.add(TransferResult("Wait for the current transfer or choose a different folder.", true))
+            return
+        }
+        active.add(task)
+        task.job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                notice = withContext(Dispatchers.IO) {
-                    TemporaryDownloads.stage(context.cacheDir, action)
+                val message = withContext(Dispatchers.IO) {
+                    TemporaryDownloads.stage(context.cacheDir) { task.action(it) }
                 }
+                results.add(TransferResult(message, false))
             } catch (canceled: CancellationException) {
-                notice = if (initial.upload && active?.finishing == true)
-                    "Check the remote folder before trying again." else "Transfer canceled"
+                val uncertain = task.upload && task.finishing
+                results.add(TransferResult(if (uncertain) "Check the remote folder before trying again."
+                    else "Transfer canceled", uncertain))
                 throw canceled
             } catch (failure: Exception) {
-                error = true
-                notice = (failure as? IllegalStateException)?.message?.takeUnless { it == "Check failed." }
+                val message = (failure as? IllegalStateException)?.message?.takeUnless { it == "Check failed." }
                     ?: "Couldn’t complete the transfer. Check the selection and folder permissions."
+                results.add(TransferResult(message, true))
             } finally {
-                if (initial.upload) changes++
-                active = null
-                job = null
+                if (task.upload) changes++
+                active.remove(task)
             }
         }
     }
 
-    private suspend fun transfer(request: JSONObject, staged: File, upload: Boolean) {
+    private suspend fun FolderTransfer.transfer(request: JSONObject, staged: File) {
         currentCoroutineContext().ensureActive()
         val direction = if (upload) "upload" else "download"
         val payload = request.put("archive", true).put("path", staged.absolutePath)
@@ -104,9 +123,12 @@ internal class RemoteTransfers(private val context: Context, private val scope: 
                         "literal paths" in status.optString("error") -> "Rex can’t copy paths containing *, ? or [ as a group."
                         else -> "Rex couldn’t $direction this selection. Check the folder and its permissions."
                     })
-                    "sending", "receiving", "finishing" -> active = active?.copy(
-                        title = if (phase == "finishing") "Finishing upload" else if (upload) "Uploading" else "Downloading",
-                        bytes = status.optLong("sent"), total = status.optLong("total"), finishing = phase == "finishing")
+                    "sending", "receiving", "finishing" -> {
+                        finishing = phase == "finishing"
+                        title = if (finishing) "Finishing upload" else if (upload) "Uploading" else "Downloading"
+                        bytes = status.optLong("sent")
+                        total = status.optLong("total")
+                    }
                 }
             }
         } finally { destroy(handle) }

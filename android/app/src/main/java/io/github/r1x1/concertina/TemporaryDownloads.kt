@@ -9,14 +9,22 @@ import kotlinx.coroutines.ensureActive
 internal fun stagingBudget(usableSpace: Long) =
     (usableSpace - 64L * 1024 * 1024).coerceAtLeast(0L)
 
-internal suspend fun InputStream.copyLimited(output: OutputStream, limit: Long): Long {
+internal suspend fun InputStream.copyLimited(output: OutputStream, limit: Long, staged: File? = null): Long {
     val buffer = ByteArray(64 * 1024)
     var total = 0L
+    var nextCheck = 0L
     while (true) {
         currentCoroutineContext().ensureActive()
         val count = read(buffer)
         if (count < 0) return total
         check(count <= limit - total) { "Not enough temporary space or a file changed during upload." }
+        if (staged != null && total + count >= nextCheck) {
+            val interval = 1024L * 1024
+            check(stagingBudget(staged.usableSpace) >= count + minOf(interval, limit - total - count)) {
+                "Not enough temporary space for this upload."
+            }
+            nextCheck = total + count + interval
+        }
         output.write(buffer, 0, count)
         total += count
     }

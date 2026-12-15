@@ -131,7 +131,7 @@ internal class ImageUploads(private val context: Context,private val scope: Coro
             directory.mkdirs()
             directory.listFiles()?.filter {it.lastModified()<System.currentTimeMillis()-24*60*60*1000L}?.forEach {it.delete()}
             asset.createInputStream().use { source ->
-                file.outputStream().use { sink -> source.copyLimited(sink, stagingBudget(file.usableSpace)) }
+                file.outputStream().use { sink -> source.copyLimited(sink, stagingBudget(file.usableSpace), file) }
             }
             val header = ByteArray(minOf(file.length(), 12L).toInt())
             DataInputStream(file.inputStream()).use { it.readFully(header) }

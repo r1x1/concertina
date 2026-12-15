@@ -43,7 +43,7 @@ internal suspend fun Context.packDocuments(uris: List<Uri>, folder: Boolean, sta
     check(uris.isNotEmpty() && uris.all { it.scheme == "content" })
     val seenDirectories = mutableSetOf<Uri>()
     return TarArchiveOutputStream(staged.outputStream().buffered(64 * 1024)).use { output ->
-        val archive = UploadArchive(output, stagingBudget(staged.usableSpace))
+        val archive = UploadArchive(output, stagingBudget(staged.usableSpace), staged)
         suspend fun append(item: LocalItem, parent: String) {
             currentCoroutineContext().ensureActive()
             val path = parent + item.name
@@ -59,7 +59,7 @@ internal suspend fun Context.packDocuments(uris: List<Uri>, folder: Boolean, sta
                     asset.createInputStream().use { input ->
                         if (length != null) archive.add(path, length, input)
                         else TemporaryDownloads.stage(cacheDir) { part ->
-                            val size = part.outputStream().use { input.copyLimited(it, archive.remaining) }
+                            val size = part.outputStream().use { input.copyLimited(it, archive.remaining, part) }
                             check(size <= stagingBudget(staged.usableSpace)) { "Not enough temporary space for this upload." }
                             part.inputStream().use { archive.add(path, size, it) }
                         }

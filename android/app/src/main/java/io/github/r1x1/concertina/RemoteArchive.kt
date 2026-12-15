@@ -30,7 +30,9 @@ private fun checkArchivePath(path: String) {
 
 internal data class ArchiveCounts(val roots: Int, val entries: Int, val bytes: Long)
 
-internal class UploadArchive(private val output: TarArchiveOutputStream, private val budget: Long, val metadata: ArchiveMetadata = ArchiveMetadata()) {
+internal class UploadArchive(private val output: TarArchiveOutputStream, private val budget: Long,
+    private val staged: File? = null) {
+    val metadata = ArchiveMetadata()
     private val names = mutableSetOf<String>()
     private var bytes = 0L
     private var roots = 0
@@ -50,13 +52,16 @@ internal class UploadArchive(private val output: TarArchiveOutputStream, private
         metadata.reserve(128L + 2L * path.length)
         check(names.add(path)) { "The selection contains duplicate names." }
         check(size in 0..remaining) { "Not enough temporary space for this upload." }
+        if (staged != null && names.size % 256 == 0) {
+            check(stagingBudget(staged.usableSpace) >= 1024) { "Not enough temporary space for this upload." }
+        }
         if ('/' !in path) roots++
         val entry = TarArchiveEntry(if (input == null) "$path/" else path)
         entry.size = size
         output.putArchiveEntry(entry)
         check(size <= remaining - tarPadding(size)) { "Not enough temporary space for this upload." }
         if (input != null) {
-            check(input.copyLimited(output, size) == size) { "A file changed during upload." }
+            check(input.copyLimited(output, size, staged) == size) { "A file changed during upload." }
         }
         output.closeArchiveEntry()
         bytes += size

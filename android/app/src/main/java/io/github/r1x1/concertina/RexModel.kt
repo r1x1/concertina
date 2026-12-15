@@ -587,11 +587,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             ImagePhase.PREPARING,ImagePhase.UPLOADING,ImagePhase.FINISHING -> true
             else -> false
         }
-        val transfer = transfers.active?.takeIf { it.pane.server.id == id }
+        val running = transfers.active.filter { it.pane.server.id == id }
         return ServerUrlChangeImpact(
             removesForwards=PortForwards.items.any {it.serverId==id},
-            cancelsUpload=uploading || transfer?.upload == true,
-            cancelsDownload=transfer?.upload == false || downloads.active?.server?.id==id || downloads.pendingSave?.server?.id==id,
+            cancelsUpload=uploading || running.any { it.upload },
+            cancelsDownload=running.any { !it.upload } || downloads.active?.server?.id==id || downloads.pendingSave?.server?.id==id,
         )
     }
     fun saveServer(

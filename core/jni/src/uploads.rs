@@ -130,8 +130,8 @@ pub fn create(value: Value, receiving: bool, document: Option<File>) -> Result<u
         .lock()
         .map_err(|_| anyhow::anyhow!("File transfer registry unavailable"))?;
     anyhow::ensure!(
-        !registry.values().any(|job| job.receiving == receiving),
-        "A file transfer in this direction is already running"
+        registry.values().filter(|job| job.receiving == receiving).count() < 3,
+        "Three transfers in this direction are already running"
     );
     let worker = std::thread::Builder::new()
         .name(
@@ -258,5 +258,23 @@ pub fn destroy(id: u64) {
     {
         job.state.close();
         let _ = job.cancel.send(());
+    }
+}
+
+#[test]
+fn independent_transfers_have_separate_direction_budgets() {
+    let start = |receiving| create(json!({
+        "endpoint":"http://127.0.0.1:1","session":"s","block":"b","path":"unused",
+        "ref":"test","source":"/file","name":"file"
+    }), receiving, None);
+    let first = start(false).unwrap();
+    let second = start(false).unwrap();
+    let third = start(false).unwrap();
+    assert!(start(false).is_err());
+    let download = start(true).unwrap();
+    destroy(second);
+    let replacement = start(false).unwrap();
+    for id in [first, third, download, replacement] {
+        destroy(id);
     }
 }
