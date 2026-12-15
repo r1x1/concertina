@@ -54,11 +54,12 @@ internal class PreviewJson(val fields: List<JsonField>): StructuredDocument {
 }
 
 internal fun parseJson(source: String): PreviewJson? {
+    val budget=PreviewBudget()
     val fields=ArrayList<JsonField>()
     try {
         JsonReader(StringReader(source)).use {reader->
             fun read(parent: Int,depth: Int,key: String) {
-                require(depth<=64 && fields.size<25_000 && key.length<=1024)
+                require(depth<=64 && key.length<=1024)
                 val type=reader.peek()
                 val value=when(type) {
                     JsonToken.NUMBER,JsonToken.STRING -> reader.nextString()
@@ -69,6 +70,7 @@ internal fun parseJson(source: String): PreviewJson? {
                     else -> error("Invalid JSON token")
                 }
                 require(value.length<=65_536)
+                budget.charge(192L+2L*(key.length+value.length))
                 val index=fields.size
                 val field=JsonField(parent,depth,key,type,value)
                 fields.add(field)

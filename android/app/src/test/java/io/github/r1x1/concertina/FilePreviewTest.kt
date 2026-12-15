@@ -10,6 +10,16 @@ import org.junit.rules.TemporaryFolder
 class FilePreviewTest {
     @get:Rule val temp=TemporaryFolder()
 
+    @Test fun pdfCountsReachLaterPagesWithoutKeepingEachHighlight() {
+        val hits=PdfHits()
+        hits.add(0,1001)
+        hits.add(1,0)
+        hits.add(2,Int.MAX_VALUE)
+        assertEquals(0 to 1000,hits.locate(1000))
+        assertEquals(2 to 0,hits.locate(1001))
+        assertEquals(2 to Int.MAX_VALUE-1,hits.locate(hits.size-1))
+    }
+
     @Test fun missingFilesAndDirectoriesHaveReadableMessages() {
         val target=FileDownloadTarget(ServerProfile.create("Desktop","http://127.0.0.1"),"session","pane","/tmp/test.png",wsl=true)
         val missing=downloadError(target,IllegalStateException("com.superlogical.terminal.download_begin: not found (code=not_found, status=404)"))

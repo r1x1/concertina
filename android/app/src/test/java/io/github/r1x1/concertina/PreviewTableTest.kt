@@ -14,7 +14,13 @@ class PreviewTableTest {
         assertEquals("name",table.columnName(0,true))
         assertEquals("Column 1",table.columnName(0,false))
         assertNull(parseTable("x,\"open",','))
-        assertNull(parseTable("x,".repeat(32)+"too many",','))
+        val wide=parseTable("x,".repeat(128)+"last",',')!!
+        assertEquals(129,wide.columns)
+        assertEquals("last",wide.columnName(128,true))
+        val budget=PreviewBudget(100)
+        assertFalse(budget.reserve(Long.MAX_VALUE))
+        assertTrue(budget.reserve(100))
+        assertFalse(budget.reserve(1))
     }
 
     @Test fun numericSortingFilteringAndHeaderToggleDoNotChangeSourceOrder() {

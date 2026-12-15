@@ -27,6 +27,14 @@ class WebDocumentTest {
         assertTrue("script-src 'none'" in svg)
     }
 
+    @Test fun longProseRendersButPathologicalMarkupIsBounded() {
+        val prose="ordinary prose ".repeat(55_000).trimEnd()
+        assertTrue(prose in webDocument(prose,TextMode.MARKDOWN,false,false))
+        assertThrows(IllegalArgumentException::class.java) {
+            webDocument("*_".repeat(300_000),TextMode.MARKDOWN,false,false)
+        }
+    }
+
     @Test fun markdownSupportsTasksTablesAndCodeButDoesNotExecuteEmbeddedMarkup() {
         val markdown="""
             # Notes

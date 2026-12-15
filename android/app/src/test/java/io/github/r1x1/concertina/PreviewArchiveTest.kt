@@ -47,6 +47,19 @@ class PreviewArchiveTest {
         }
     }
 
+    @Test fun largeEntryUsesPagedTextAndReleasesStagingFile()=runBlocking {
+        val file=temp.newFile()
+        ZipOutputStream(file.outputStream()).use {zip->
+            zip.putNextEntry(ZipEntry("large.txt"))
+            val block=("a".repeat(1023)+"\n").repeat(1024).toByteArray()
+            repeat(33) {zip.write(block)}
+        }
+        PreviewArchive.open(file).use {zip->
+            zip.preview(temp.root,zip.members.single()) {assertEquals(33*1024,(it as PagedText).lineCount)}
+        }
+        assertTrue(TemporaryDownloads.prepare(temp.root).listFiles()!!.isEmpty())
+    }
+
     @Test fun nestedZipIsRejectedWithoutLeavingFilesBehind()=runBlocking {
         val cache=temp.root
         val result=runCatching {

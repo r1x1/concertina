@@ -4,8 +4,9 @@ import java.math.BigDecimal
 
 /** The source remains available when a delimited file is too large or irregular for a grid. */
 internal class PreviewTable(val records: List<List<String>>,val columns: Int,val sheet: Boolean=false): StructuredDocument {
+    private val sample=records.take(100)
     val widths=List(columns) {column->
-        val length=records.take(100).maxOfOrNull {it.getOrNull(column)?.length ?: 0} ?: 0
+        val length=sample.maxOfOrNull {it.getOrNull(column)?.length ?: 0} ?: 0
         (length*8+48).coerceIn(88,260)
     }
     val hasHeader=records.size>1 && records.first().size==columns &&
@@ -43,7 +44,7 @@ internal fun parseTable(text: String,separator: Char): PreviewTable? {
     val records=ArrayList<List<String>>()
     var record=ArrayList<String>()
     val field=StringBuilder()
-    var count=0
+    val budget=PreviewBudget()
     var width=0
     var quoted=false
     var afterQuote=false
@@ -59,12 +60,14 @@ internal fun parseTable(text: String,separator: Char): PreviewTable? {
             }
             c==null || c==separator || c=='\n' || c=='\r' -> {
                 if(c==null && field.isEmpty() && !afterQuote && record.isEmpty()) break
-                if(record.size>=32 || ++count>150_000 || field.length>65_536) return null
+                if(field.length>65_536 || !budget.reserve(56L+2L*field.length)) return null
+                if(record.isEmpty() && !budget.reserve(96)) return null
                 record.add(field.toString())
                 field.clear()
                 afterQuote=false
                 if(c!=separator) {
                     if(c=='\r' && text.getOrNull(i)=='\n') i++
+                    if(record.size>width && !budget.reserve(40L*(record.size-width))) return null
                     width=maxOf(width,record.size)
                     records.add(record)
                     record=ArrayList()

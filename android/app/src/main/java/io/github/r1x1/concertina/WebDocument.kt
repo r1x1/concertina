@@ -32,6 +32,15 @@ internal fun webDocument(text: String,mode: TextMode,dark: Boolean,scripts: Bool
 }
 
 private fun markdown(text: String,dark: Boolean): String {
+    // Delimiter-rich documents can allocate many nodes even with shallow nesting.
+    val budget=PreviewBudget()
+    budget.charge(8L*text.length)
+    for(c in text) {
+        when(c) {
+            '\n','\r' -> budget.charge(256)
+            '*','_','~','[',']','`','|','<','&','!' -> budget.charge(96)
+        }
+    }
     val extensions=listOf(TablesExtension.create(),TaskListItemsExtension.create(),StrikethroughExtension.create())
     val parser=Parser.builder().extensions(extensions).maxOpenBlockParsers(48).maxInlineNesting(48).build()
     val renderer=HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build()

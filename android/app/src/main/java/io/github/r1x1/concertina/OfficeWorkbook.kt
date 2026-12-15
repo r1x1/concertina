@@ -39,10 +39,10 @@ internal fun OfficePackage.workbook(): Workbook {
                     "si" -> value.clear()
                     "t" -> collecting=true
                 }
-                TEXT -> if(collecting) value.append(text)
+                TEXT -> if(collecting) {require(value.length+text.length<=65536);value.append(text)}
                 END_TAG -> when(name) {
                     "t" -> collecting=false
-                    "si" -> {require(strings.size<150_000 && value.length<=65536);strings.add(value.toString())}
+                    "si" -> {model.charge(56L+2L*value.length);strings.add(value.toString())}
                 }
             }
         }
@@ -53,10 +53,9 @@ internal fun OfficePackage.workbook(): Workbook {
         read("xl/styles.xml") {event->
             if(event==START_TAG && name=="cellXfs") cells=true
             if(event==END_TAG && name=="cellXfs") cells=false
-            if(event==START_TAG && cells && name=="xf") formats.add(attr("numFmtId")?.toIntOrNull() ?: 0)
+            if(event==START_TAG && cells && name=="xf") {model.charge(24);formats.add(attr("numFmtId")?.toIntOrNull() ?: 0)}
         }
     }
-    var remaining=150_000
     return Workbook(parts.map {(title,path)->
         val rows=ArrayList<List<String>>()
         val value=StringBuilder()
@@ -72,13 +71,14 @@ internal fun OfficePackage.workbook(): Workbook {
                 START_TAG -> when(name) {
                     "row" -> {
                         val number=attr("r")?.toIntOrNull() ?: rows.size+1
-                        require(number in rows.size+1..minOf(remaining,50_000))
+                        require(number in rows.size+1..1_048_576)
+                        model.charge(96L*(number-rows.size))
                         while(rows.size<number-1) rows.add(emptyList())
                         record=ArrayList()
                     }
                     "c" -> {
                         column=attr("r")?.let(::cellColumn) ?: record.size
-                        require(column in record.size..63)
+                        require(column in record.size until 16_384)
                         value.clear()
                         formula.clear()
                         type=attr("t").orEmpty()
@@ -87,13 +87,13 @@ internal fun OfficePackage.workbook(): Workbook {
                     "t","v","f" -> collecting=name
                 }
                 TEXT -> when(collecting) {
-                    "v","t" -> value.append(text)
-                    "f" -> formula.append(text)
+                    "v","t" -> {require(value.length+text.length<=65536);value.append(text)}
+                    "f" -> {require(formula.length+text.length<=65536);formula.append(text)}
                 }
                 END_TAG -> when(name) {
                     "v","t","f" -> collecting=""
                     "c" -> {
-                        require(value.length<=65536 && formula.length<=65536)
+                        model.charge(64L+2L*(value.length+formula.length)+8L*(column-record.size))
                         while(record.size<column) record.add("")
                         val raw=value.toString()
                         // Formulas are never executed. Prefer the workbook's cached value.
@@ -108,12 +108,11 @@ internal fun OfficePackage.workbook(): Workbook {
                     "row" -> {
                         maxColumns=maxOf(maxColumns,record.size)
                         rows.add(record)
-                        require(rows.size*maxColumns<=remaining)
                     }
                 }
             }
         }
-        remaining-=rows.size*maxColumns
+        model.charge(40L*maxColumns)
         Sheet(title,PreviewTable(rows,maxColumns,sheet=true))
     })
 }
@@ -123,14 +122,20 @@ private fun cellColumn(reference: String): Int {
     for(c in reference) {
         if(c !in 'A'..'Z') break
         column=column*26+(c-'A')+1
-        require(column<=64)
+        require(column<=16_384)
     }
     return column-1
 }
 
 internal fun excelColumn(index: Int): String {
-    val tail='A'+(index%26)
-    return if(index<26) tail.toString() else "${'A'+(index/26-1)}$tail"
+    var n=index+1
+    return buildString {
+        while(n>0) {
+            append('A'+((n-1)%26))
+            n=(n-1)/26
+        }
+        reverse()
+    }
 }
 
 internal fun excelDisplay(raw: String,format: Int,from1904: Boolean): String {

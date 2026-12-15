@@ -74,44 +74,48 @@ import kotlinx.coroutines.*
 @Composable private fun PdfSearch(pdf: FilePreview.Pdf,close: ()->Unit,highlight: (PdfMatch?)->Unit) {
     var query by remember {mutableStateOf("")}
     val term=query.trim()
-    val hits=remember(term) {mutableStateListOf<PdfMatch>()}
-    var position by remember(term) {mutableIntStateOf(0)}
-    var searching by remember(term) {mutableStateOf(term.isNotEmpty())}
-    var partial by remember(term) {mutableStateOf(false)}
-    val active=hits.getOrNull(position)
-    LaunchedEffect(active) {highlight(active)}
-    LaunchedEffect(term) {
+    val hits=remember(pdf,term) {PdfHits()}
+    var total by remember(hits) {mutableLongStateOf(0L)}
+    var position by remember(hits) {mutableLongStateOf(0L)}
+    var searching by remember(hits) {mutableStateOf(term.isNotEmpty())}
+    var partial by remember(hits) {mutableStateOf(false)}
+    LaunchedEffect(hits,position,total>0) {
+        highlight(null)
+        if(total==0L) return@LaunchedEffect
+        val (page,offset)=hits.locate(position)
+        val active=withContext(Dispatchers.IO) {
+            try {pdf.find(page,term,offset)} catch(_: Exception) {null}
+        }
+        if(active==null) partial=true
+        highlight(active)
+    }
+    LaunchedEffect(hits) {
         if(term.isEmpty()) return@LaunchedEffect
         delay(200)
-        // Publish the first results while the remaining pages are still being searched.
         withContext(Dispatchers.IO) {
-            var remaining=1000
             for(page in 0 until pdf.pages) {
                 ensureActive()
-                val pageHits=try {pdf.find(page,term,remaining)} catch(_: Exception) {
+                val count=try {pdf.matchCount(page,term)} catch(_: Exception) {
                     withContext(Dispatchers.Main.immediate) {partial=true}
                     continue
                 }
-                if(pageHits.isEmpty()) continue
-                remaining-=pageHits.size
-                withContext(Dispatchers.Main.immediate) {
-                    hits.addAll(pageHits)
-                    if(remaining==0) partial=true
+                if(count>0) withContext(Dispatchers.Main.immediate) {
+                    hits.add(page,count)
+                    total=hits.size
                 }
-                if(remaining==0) break
             }
         }
         searching=false
     }
     val count=when {
         term.isEmpty() -> ""
-        hits.isNotEmpty() -> "${position+1} / ${hits.size}"+if(searching || partial) "+" else ""
+        total>0 -> "${position+1} / $total"+if(searching || partial) "+" else ""
         searching -> "Searching…"
         partial -> "Incomplete"
         else -> "No results"
     }
-    ViewerFind(query,{query=it},count,close,hits.isNotEmpty(),
-        {position=(position+it+hits.size)%hits.size},"Find in PDF")
+    ViewerFind(query,{query=it},count,close,total>0,
+        {if(total>0) position=(position+it+total)%total},"Find in PDF")
 }
 
 @Composable private fun PdfOverview(pdf: FilePreview.Pdf,current: Int,close: ()->Unit,choose: (Int)->Unit) {

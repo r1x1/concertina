@@ -39,7 +39,7 @@ internal sealed interface StructuredDocument
     val complete=!text.truncated && text.source.isNotEmpty()
     val web=complete && when(syntax.mode) {
         TextMode.HTML,TextMode.SVG -> true
-        TextMode.MARKDOWN -> text.source.length<=750_000
+        TextMode.MARKDOWN -> true
         else -> false
     }
     val structured=complete && syntax.mode in setOf(TextMode.JSON,TextMode.CSV,TextMode.TSV)

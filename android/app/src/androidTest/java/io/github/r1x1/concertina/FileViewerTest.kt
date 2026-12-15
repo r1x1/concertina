@@ -404,6 +404,7 @@ class FileViewerTest {
         assertEquals(listOf(1,2,3,4),json.visible(setOf(1,2),""))
         assertEquals(listOf(4),json.visible(emptySet(),"true"))
         assertNull(parseJson("[1,2"))
+        assertEquals(30_002,parseJson("["+"0,".repeat(30_000)+"1]")?.fields?.size)
         val target=FileDownloadTarget(server,"session","pane","/tmp/results.json")
         val text=indexedText(source)
         ui.setContent {MaterialTheme {FileViewer(target,text,1f,70L,70L,{})}}

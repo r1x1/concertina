@@ -19,6 +19,22 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** Store cumulative counts only. Rectangles are fetched for the current match. */
+internal class PdfHits {
+    private val pages=ArrayList<Pair<Int,Long>>()
+    val size get()=pages.lastOrNull()?.second ?: 0L
+    fun add(page: Int,count: Int) {
+        if(count>0) pages.add(page to size+count)
+    }
+    fun locate(position: Long): Pair<Int,Int> {
+        require(position in 0 until size)
+        val result=pages.binarySearchBy(position+1) {it.second}
+        val index=if(result<0) result.inv() else result
+        val start=pages.getOrNull(index-1)?.second ?: 0L
+        return pages[index].first to (position-start).toInt()
+    }
+}
+
 internal class PdfMatch(val page: Int,val bounds: List<RectF>)
 
 internal sealed interface FilePreview {
@@ -78,16 +94,20 @@ internal sealed interface FilePreview {
         } catch(_: Exception) {null}
 
         @RequiresApi(35)
-        @Synchronized fun find(index: Int,query: String,limit: Int): List<PdfMatch> =
+        @Synchronized fun matchCount(index: Int,query: String): Int =
+            renderer.openPage(index).use {it.searchText(query).size}
+
+        @RequiresApi(35)
+        @Synchronized fun find(index: Int,query: String,offset: Int): PdfMatch? =
             renderer.openPage(index).use {page->
                 val width=page.width.toFloat()
                 val height=page.height.toFloat()
-                page.searchText(query).asSequence().take(limit).mapNotNull {match->
+                page.searchText(query).getOrNull(offset)?.let {match->
                     val rects=match.bounds.take(256).filterNot {it.isEmpty}.map {
                         RectF(it.left/width,it.top/height,it.right/width,it.bottom/height)
                     }
                     if(rects.isEmpty()) null else PdfMatch(index,rects)
-                }.toList()
+                }
             }
 
         @Synchronized override fun close()=renderer.close()

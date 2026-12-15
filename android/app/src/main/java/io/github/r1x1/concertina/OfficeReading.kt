@@ -87,9 +87,10 @@ private fun OfficePackage.readingPage(path: String,slide: Boolean): List<Reading
                 "sp" -> shape=ReadingStyle.BODY
                 "ph" -> shape=paragraphStyle(attr("type"))
                 "tbl" -> {require(++tableDepth==1);rows=ArrayList()}
-                "tr" -> cells=ArrayList()
-                "tc" -> cell=StringBuilder()
+                "tr" -> {model.charge(128);cells=ArrayList()}
+                "tc" -> {model.charge(64);cell=StringBuilder()}
                 "p" -> {
+                    model.charge(256)
                     require(++paragraphs<=25_000)
                     paragraph=AnnotatedString.Builder()
                     style=if(slide) shape else ReadingStyle.BODY
@@ -97,6 +98,7 @@ private fun OfficePackage.readingPage(path: String,slide: Boolean): List<Reading
                 "pStyle" -> style=paragraphStyle(attr("val"))
                 "numPr","buChar","buAutoNum" -> style=ReadingStyle.BULLET
                 "r" -> {
+                    model.charge(128)
                     require(++runs<=100_000)
                     runStart=paragraph.length
                     bold=false
@@ -112,12 +114,14 @@ private fun OfficePackage.readingPage(path: String,slide: Boolean): List<Reading
                 "tab" -> paragraph.append('\t')
                 "br" -> paragraph.append('\n')
                 "blip" -> {
+                    model.charge(64)
                     val image=links[attr("embed")] ?: return@read
                     if(image.startsWith(if(slide) "ppt/media/" else "word/media/")) result.add(ReadingBlock.Picture(image))
                 }
             }
             TEXT -> if(inText) {
                 require(paragraph.length+text.length<=32_768)
+                model.charge(2L*text.length)
                 paragraph.append(text)
             }
             END_TAG -> when(name) {

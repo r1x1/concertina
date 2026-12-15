@@ -50,6 +50,21 @@ class OfficePackageTest {
         }
     }
 
+    @Test fun wideSparseSheetStreamsMoreThanEightMiB() {
+        val padding="<!--"+"a".repeat(8192)+"-->"
+        read(
+            "xl/workbook.xml" to """<workbook xmlns:r="urn:office/relationships"><sheet r:id="r"/></workbook>""",
+            "xl/_rels/workbook.xml.rels" to """<Relationships><Relationship Id="r" Target="worksheets/one.xml"/></Relationships>""",
+            "xl/worksheets/one.xml" to """<worksheet>${padding.repeat(1024)}
+                <row r="40"><c r="XFD40"><v>42</v></c></row></worksheet>"""
+        ) {pkg->
+            val table=pkg.workbook().sheets.single().table
+            assertEquals(40,table.records.size)
+            assertEquals("XFD",table.columnName(16_383,false))
+            assertEquals("42",table.records.last().last())
+        }
+    }
+
     @Test fun linksCannotEscapeThePackageAndXmlTypesAreRejected() {
         read(
             "xl/_rels/workbook.xml.rels" to """<Relationships>

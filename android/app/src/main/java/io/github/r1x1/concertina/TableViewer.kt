@@ -54,6 +54,10 @@ import kotlinx.coroutines.withContext
     var query by remember {mutableStateOf("")}
     var selected by remember {mutableIntStateOf(-1)}
     val list=rememberLazyListState()
+    // Keep measured rows small even for very wide spreadsheets.
+    val pageSize=24
+    var first by rememberSaveable {mutableIntStateOf(0)}
+    val end=minOf(first+pageSize,table.columns)
     // Freeze the input for each worker. A new query cancels publication of the previous result.
     val filter=query
     val skipHeader=header
@@ -81,6 +85,15 @@ import kotlinx.coroutines.withContext
                 tool=ViewerAction.search("Filter rows") {find=true},compactDetail="$kind · $count × ${table.columns}")
         }
         sheetBar?.invoke()
+        if(table.columns>pageSize) {
+            ViewerFooter {
+                TextButton(enabled=first>0,onClick={first-=pageSize}) {Text("Previous")}
+                Spacer(Modifier.weight(1f))
+                Text("Columns ${first+1}–$end",style=SettingsType.paneDetail)
+                Spacer(Modifier.weight(1f))
+                TextButton(enabled=end<table.columns,onClick={first=end}) {Text("Next")}
+            }
+        }
         if(table.records.isEmpty()) {
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {Text("Empty sheet",style=SettingsType.body)}
             return@Column
@@ -88,17 +101,19 @@ import kotlinx.coroutines.withContext
         when {
             visible==null -> Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
             else -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val widths=remember(table,maxWidth) {
-                    val extra=(maxWidth-table.widths.sum().dp).coerceAtLeast(0.dp)/table.columns
-                    table.widths.map {it.dp+extra}
+                val widths=remember(table,maxWidth,first) {
+                    val page=table.widths.subList(first,end)
+                    val extra=(maxWidth-page.sum().dp).coerceAtLeast(0.dp)/page.size
+                    page.map {it.dp+extra}
                 }
                 // Header and rows share one horizontal scroll state, only the body scrolls vertically.
-                Column(Modifier.horizontalScroll(rememberScrollState())) {
+                val horizontal=key(first) {rememberScrollState()}
+                Column(Modifier.horizontalScroll(horizontal)) {
                     Row(Modifier.background(colors.surfaceContainerHigh)) {
-                        for(col in widths.indices) {
+                        for(col in first until end) {
                             val name=table.columnName(col,skipHeader)
                             val direction=when {column!=col -> "Unsorted";reverse -> "Descending";else -> "Ascending"}
-                            Row(Modifier.width(widths[col]).heightIn(min=48.dp).semantics {stateDescription=direction}.clickable {
+                            Row(Modifier.width(widths[col-first]).heightIn(min=48.dp).semantics {stateDescription=direction}.clickable {
                                 when {
                                     sort!=col -> {sort=col;descending=false}
                                     !descending -> descending=true
@@ -118,9 +133,9 @@ import kotlinx.coroutines.withContext
                             val row=visible[i]
                             Row(Modifier.background(if(i%2==0) colors.surface else colors.surfaceContainerLow)
                                 .fillMaxWidth().heightIn(min=46.dp).clickable {selected=row},verticalAlignment=Alignment.CenterVertically) {
-                                for(col in widths.indices) {
+                                for(col in first until end) {
                                     val value=table.records[row].getOrNull(col).orEmpty()
-                                    Text(value.take(100),Modifier.width(widths[col]).padding(horizontal=10.dp),
+                                    Text(value.take(100),Modifier.width(widths[col-first]).padding(horizontal=10.dp),
                                         maxLines=1,style=SettingsType.paneDetail.copy(fontFamily=MonoUi),overflow=TextOverflow.Ellipsis)
                                 }
                             }
@@ -145,8 +160,8 @@ import kotlinx.coroutines.withContext
     val context=LocalContext.current
     val values=table.records[row]
     AlertDialog(onDismissRequest=close,title={Text("Row ${row+1}",style=SettingsType.title)},text={
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-            for(column in 0 until table.columns) {
+        LazyColumn(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+            items(table.columns) {column->
                 val name=table.columnName(column,header)
                 val value=values.getOrNull(column).orEmpty()
                 Row(verticalAlignment=Alignment.CenterVertically) {

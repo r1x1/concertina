@@ -21,8 +21,9 @@ internal class PreviewArchive private constructor(
 
     suspend fun preview(cache: File,member: ArchiveMember,show: suspend (FilePreview)->Unit) {
         val entry=checkNotNull(zip.getEntry(member.path)) {"This entry is no longer available."}
-        check(entry.size in 0L..MAX_MEMBER_BYTES) {"This entry exceeds the 32 MB preview limit."}
+        check(entry.size>=0L) {"Unknown archive entry size."}
         TemporaryDownloads.stage(cache) {staged->
+            check(entry.size<=stagingBudget(staged.usableSpace)) {"Not enough temporary space for this entry."}
             zip.getInputStream(entry).use {input->
                 staged.outputStream().use {out->
                     val buffer=ByteArray(32*1024)
@@ -31,8 +32,11 @@ internal class PreviewArchive private constructor(
                         currentCoroutineContext().ensureActive()
                         val length=input.read(buffer)
                         if(length<0) break
+                        check(length<=entry.size-written) {"Invalid archive entry."}
+                        if(written%(1024*1024)<length) {
+                            check(entry.size-written<=stagingBudget(staged.usableSpace)) {"Not enough temporary space for this entry."}
+                        }
                         written+=length
-                        check(written<=entry.size && written<=MAX_MEMBER_BYTES) {"Invalid archive entry."}
                         out.write(buffer,0,length)
                     }
                     check(written==entry.size) {"Incomplete archive entry."}
@@ -43,7 +47,6 @@ internal class PreviewArchive private constructor(
     }
 
     companion object {
-        private const val MAX_MEMBER_BYTES=32L*1024L*1024L
         private const val MAX_ENTRIES=5000
 
         fun open(file: File,name: String=file.name): PreviewArchive {
