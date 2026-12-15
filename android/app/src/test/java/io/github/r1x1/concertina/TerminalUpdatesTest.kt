@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalUpdatesTest {
+    @Test fun alphaStripsHonorSourceOffsetsAndShortFinalRows() {
+        val rgba=byteArrayOf(0,1,2,3,-1,4,5,6,-128,7,8,9,0)
+        val pixels=IntArray(2)
+        readArgb(rgba,1,pixels,2)
+        assertArrayEquals(intArrayOf(0xff010203.toInt(),0x80040506.toInt()),pixels)
+        readArgb(rgba,9,pixels,1)
+        assertEquals(0x00070809,pixels[0])
+    }
+
     private fun packet(revision: Long,flag: Int,changed: Map<Int,String>,metadata: String="",version: Int=1,links: Map<Int,List<Triple<Int,Int,String>>> = emptyMap()): ByteArray {
         val out=ByteArrayOutputStream()
         fun number(value: Long,size: Int) {repeat(size){out.write((value ushr (8*it)).toInt() and 255)}}
