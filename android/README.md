@@ -24,13 +24,15 @@ To reorder items, drag a grip or tap it for **Move up** and **Move down**. Moves
 
 Opening a live terminal requests control and resizes the shared terminal to fit your screen. Use **⋮ → Release control** to watch or **⋮ → Take control** to type again. During [connection recovery](../docs/connection-recovery.md), input pauses and Workspace stays available. Check the terminal before repeating unconfirmed input.
 
-The terminal supports scrollback, text selection, links and Kitty graphics. Tap an inline Codex image to inspect it without downloading a file.
+The terminal supports scrollback, text selection, links and Kitty graphics. Tap an inline Codex image to inspect it without downloading a file. History loads incrementally. Each terminal has 32 MiB for Kitty images.
+
+Explicit command and output copies support up to 1 MiB of UTF-8 text. Remote clipboard writes still require permission and are limited to 256 KiB. Concertina shares large text clips as read-only text URIs for up to an hour while the app process is alive. Some apps only paste plain inline text.
 
 - **Keyboard.** Hold and slide the arrow joystick. Hold **Shift**, **Alt** or **Ctrl** with another finger for modified arrows. Tap **Fn** to browse keys or hold it and slide to a button.
 - **Shortcuts.** In **Settings → Keyboard**, edit the toolbar, Ctrl shortcuts and macros. To customize **Fn**, open **Fn menu**, select or add a section and tap **Choose buttons**. Drag grips to reorder buttons or sections.
 - **Voice typing.** By default, Concertina asks the keyboard to suppress suggestions and personalized learning. Enabling **Settings → Keyboard → Terminal voice typing** lets the keyboard apply its usual learning settings to terminal input.
 - **Display.** In **Settings → Display → Appearance**, choose **System**, **Light** or **Dark**. Light and dark palettes are saved separately.
-- **Alerts.** With a server connected, enable **Settings → Background alerts → Notify about task updates** for completions and requests for attention. Allow notifications when prompted. Concertina shows a monitoring notification while alerts are on.
+- **Alerts.** With a server connected, enable **Settings → Background alerts → Notify about task updates** for completions and requests for attention. Allow notifications when prompted. Concertina shows a monitoring notification while alerts are on. Monitoring scans sessions in batches and tracks up to 2,048 panes. A timeout or too many panes or status records can leave results incomplete.
 
 ## Browse remote files
 
@@ -39,9 +41,11 @@ Choose **⋮ → Files** in a connected terminal to open its working directory. 
 - Long-press a file or folder, or choose **⋮ → Select to download**. Tap any other items you want, then tap **Download**. For folders or multiple items, pick a destination folder on the device. Concertina skips symbolic links inside downloaded folders.
 - Tap the up arrow to upload files or a folder into the directory on screen. Check the server and path before confirming. Rex merges matching folders and replaces matching files. This leaves the terminal input untouched.
 
-Browsing requires Rex’s `terminal.list_dir` method. Uploads from Files and multi-item or folder downloads require the Rex filesystem block. Concertina stages these transfers as archives with up to 10,000 entries. Downloads of folders or groups with `*`, `?` or `[` in their paths are blocked because Rex can interpret them as patterns.
+Browsing requires Rex’s `terminal.list_dir` method. Uploads from Files and multi-item or folder downloads require the Rex filesystem block. Concertina stages these transfers as archives. The selection must fit the available temporary storage and a device-dependent memory budget for file names and folder metadata. Downloads of folders or groups with `*`, `?` or `[` in their paths are blocked because Rex can interpret them as patterns.
 
-Concertina has no fixed maximum file size for uploads or downloads. Rex and the selected storage provider may set their own limits. Concertina streams single files directly into new, seekable documents. Previews, archives and replacements use private temporary storage and leave 64 MiB free. When saving a staged download on the same device, allow space for both the temporary file and the saved copy.
+Files can run two archive uploads and two archive downloads concurrently, each with separate progress and cancellation. Choose separate destination folders for concurrent jobs. One individual download and one ordered terminal attachment batch can also run alongside them.
+
+Concertina has no fixed maximum file size for uploads or downloads. Rex and the selected storage provider may set their own limits. Concertina streams single files directly into new, seekable documents. Previews, archives and replacements use private temporary storage and budget for 64 MiB of free space. When saving a staged download on the same device, allow space for both the temporary file and the saved copy.
 
 ## File previews
 
@@ -53,14 +57,14 @@ For a Windows server using WSL, set **WSL distribution for file links** in the s
 
 **HTML previews run embedded JavaScript by default.** Open only trusted files or disable **Settings → File handling → Run JavaScript**.
 
-- **Text, code and logs.** Search or jump to a line. Tap two line numbers to select a range and copy its text or link. Paths ending in `:42` or `#L42-L48` open at that location. Files of 2 GiB or more and lines over 4 MiB may result in a partial preview.
-- **HTML, Markdown and SVG.** Previews run offline. Embed assets in HTML. Use **File details → Reload page** to restart a page. Truncated documents and Markdown over 750,000 characters open as source.
+- **Text, code and logs.** Search or jump to a line. Tap two line numbers to select a range and copy its text or link. Copy up to 4,194,304 UTF-16 code units at a time. Paths ending in `:42` or `#L42-L48` open at that location. Files of 2 GiB or more and lines over 4 MiB may result in a partial preview.
+- **HTML, Markdown and SVG.** Previews run offline. Embed assets in HTML. Use **File details → Reload page** to restart a page. Truncated documents open as source. If Markdown is too complex to render within the device memory budget, choose **View source**.
 - **Images.** Pinch or double-tap to zoom. When the whole image fits on screen, swipe up or down to dismiss it.
 - **Video and audio.** Playback starts paused. Drag the timeline or change speed. Double-tap either side of a video to skip ten seconds. Available codecs and tracks depend on the device and file.
-- **PDF.** Pinch to zoom, swipe between pages or tap the page count to jump. Text search requires Android 15 or later and a text layer.
-- **JSON, CSV and TSV.** Search JSON keys and values or copy a value’s path. Filter and sort tables and choose whether the first row contains headers.
+- **PDF.** Pinch to zoom, swipe between pages or tap the page count to jump. Text search requires Android 15 or later and a text layer. Search scans all pages and loads highlights on demand.
+- **JSON, CSV and TSV.** Search JSON keys and values or copy a value’s path. Filter and sort tables and choose whether the first row contains headers. Wide tables show up to 32 columns at a time. Use the arrows or tap the range to jump to a column.
 - **Office documents.** Read Word documents and PowerPoint slides in a simplified layout. Excel shows stored results. The viewer supports DOCX, PPTX, XLSX and their macro-enabled variants. It never runs macros or evaluates formulas.
-- **ZIP.** Browse up to 5,000 files and preview one entry at a time, up to 32 MiB each. Nested archives are unsupported. Large Office documents may open as ZIP files.
+- **ZIP.** Browse up to 5,000 files and preview one entry at a time if it fits in temporary storage. Nested archives are unsupported. Large Office documents may open as ZIP files.
 
 **Settings → File handling** controls viewer defaults. Use **Open as source** for HTML, Markdown, SVG, JSON, CSV or TSV. Line links always open as source. **Aa** saves separate sizes for reading and for code and logs. Both start at 12. PowerPoint uses the reading size plus two, up to 26. **Reset file settings** restores all defaults.
 
@@ -78,4 +82,4 @@ Open **Port forwarding** from the terminal menu or **Workspace → ⋮**. On sup
 
 To forward a port manually, open **Workspace → ⋮ → Port forwarding → +** and enter the remote port. Under **Advanced**, set the phone port to `0` to use any available port. Leaving it blank requests the same port as the remote service. Confirm with **Open port**.
 
-Other apps on the phone can reach the listener. Use services with their own authentication. Forwarding can continue in the background, so tap **Stop** in **Port forwarding** when finished.
+Up to 64 saved forwards can run together. They share a connection budget. Other apps on the phone can reach the listener. Use services with their own authentication. Forwarding can continue in the background, so tap **Stop** in **Port forwarding** when finished.
