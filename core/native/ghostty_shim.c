@@ -269,17 +269,26 @@ static int screen_ref(RpTerminal *t,uint16_t x,uint32_t y,GhosttyGridRef *ref) {
   GhosttyPoint point={.tag=GHOSTTY_POINT_TAG_SCREEN,.value.coordinate={.x=x,.y=y}};
   return ghostty_terminal_grid_ref(t->terminal,point,ref);
 }
+#define RP_COPY_LIMIT (1024u * 1024u)
 static int format_selection(RpTerminal *t,const GhosttySelection *selection,bool trim,uint8_t **out,size_t *len) {
   GhosttyFormatter formatter=NULL;bool unwrap=true;
   int r=ghostty_formatter_terminal_new(NULL,&formatter,t->terminal);
   if(r==0)r=ghostty_formatter_set(formatter,GHOSTTY_FORMATTER_OPT_SELECTION,selection);
   if(r==0)r=ghostty_formatter_set(formatter,GHOSTTY_FORMATTER_OPT_UNWRAP,&unwrap);
   if(r==0)r=ghostty_formatter_set(formatter,GHOSTTY_FORMATTER_OPT_TRIM,&trim);
-  if(r==0)r=ghostty_formatter_format_alloc(formatter,NULL,out,len);
+  // Query the size before materializing output from a potentially huge history.
+  if(r==0) {
+    size_t needed=0;
+    r=ghostty_formatter_format_buf(formatter,NULL,0,&needed);
+    if(r==GHOSTTY_OUT_OF_SPACE) {
+      r=needed>RP_COPY_LIMIT ? GHOSTTY_LIMIT_EXCEEDED :
+        ghostty_formatter_format_alloc(formatter,NULL,out,len);
+    }
+  }
   ghostty_formatter_free(formatter);return r;
 }
 static int append_command(uint8_t **buffer,size_t *size,size_t *capacity,const uint8_t *text,size_t len) {
-  if(len>1024*1024-*size)return GHOSTTY_LIMIT_EXCEEDED;
+  if(len>RP_COPY_LIMIT-*size)return GHOSTTY_LIMIT_EXCEEDED;
   if(!len)return 0;
   if(*size+len>*capacity) {
     size_t cap=*capacity ? *capacity : 4096;

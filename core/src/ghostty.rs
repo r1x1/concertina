@@ -331,6 +331,7 @@ impl Terminal {
         let code=unsafe {rp_command_text(self.handle.as_ptr(),col,row,output as i32,&mut bytes,&mut len)};
         // GHOSTTY_NO_VALUE means this location has no matching command/output.
         if code== -4 {return Ok(None);}
+        ensure!(code != -6,"Selection exceeds the 1 MiB terminal copy budget");
         check(code,"select semantic command")?;
         if len>1024*1024 {
             unsafe {rp_bytes_free(bytes,len)};
@@ -755,6 +756,14 @@ mod tests {
         let (mut restored,_)=Terminal::decode(&t.encode().unwrap()).unwrap();
         assert_eq!(restored.frame().unwrap().input_flags & 32,32);
         assert_eq!(restored.command_text(0,1,false).unwrap().as_deref(),Some("long-task"));
+    }
+    #[test] fn semantic_copy_rejects_excessive_utf8_before_allocating_output() {
+        let mut t=Terminal::new(400,1000).unwrap();
+        t.write(b"\x1b]133;A\x07$ \x1b]133;B\x07print\x1b]133;C\x07\r\n").unwrap();
+        t.write("€".repeat(360_000).as_bytes()).unwrap();
+        t.write(b"\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        assert!(t.command_text(0,0,true).unwrap_err().to_string().contains("1 MiB"));
+        assert_eq!(t.command_text(0,0,false).unwrap().as_deref(),Some("print"));
     }
     #[test] fn semantic_copy_accepts_large_output() {
         let mut t=Terminal::new(320,1000).unwrap();
