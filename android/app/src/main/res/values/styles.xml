@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <color name="launch_canvas">#f3f4f9</color>
+    <color name="launch_canvas">#e3dac8</color>
     <style name="Theme.Concertina" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/launch_canvas</item>
         <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/launcher_background</item>

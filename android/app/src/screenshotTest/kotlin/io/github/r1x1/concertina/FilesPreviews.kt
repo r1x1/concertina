@@ -2,9 +2,15 @@ package io.github.r1x1.concertina
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.sp
 import com.android.tools.screenshot.PreviewTest
 
 @PreviewTest
@@ -87,5 +93,36 @@ fun WideTable() {
     val data = listOf(List(80) { "Question ${it+1}" }, List(80) { "Response ${it+1}" })
     PreviewTheme {
         TableViewer(ViewerFile(target, 2200) {}, remember { PreviewTable(data, 80) }, source = {})
+    }
+}
+
+@PreviewTest
+@Preview(name = "folio", widthDp = 360, heightDp = 320)
+@Preview(name = "sakura", widthDp = 360, heightDp = 320, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun ThemedSourcePreview() {
+    val sample = """
+        // Render active theme tokens
+        fun greet(name: String, count: Int = 3): String {
+            val message = "Hello, ${'$'}name"
+            return message
+        }
+    """.trimIndent()
+    val text = remember { indexedText(sample, "UTF-8", false) }
+    val dark = Configuration.UI_MODE_NIGHT_YES == (LocalContext.current.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+    val context = LocalContext.current
+    val theme = remember(context, dark) {
+        ThemeCatalog.resolve(ThemeCatalog.load(context), dark = dark, id = if (dark) "sakura" else "folio")
+    }
+    ConcertinaTheme(theme.dark, theme) {
+        Surface {
+            SourceRows(
+                text = text, mode = TextMode.CODE, list = rememberLazyListState(),
+                horizontal = rememberScrollState(),
+                style = TextStyle(fontFamily = MonoUi, fontSize = 13.sp, lineHeight = 20.sp),
+                wrap = true, numbers = true, highlight = IntRange.EMPTY,
+                matches = TextMatches.Empty, hit = null, select = null,
+            )
+        }
     }
 }

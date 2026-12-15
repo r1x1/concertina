@@ -93,8 +93,15 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
     }
 }
 
+internal fun mediaColorScheme(current: ColorScheme): ColorScheme {
+    val base=if(current.surface.luminance()<.5f) current else rexColorScheme(true,DefaultUiTokens.dark)
+    return base.copy(surface=Color.Black,onSurface=Color.White)
+}
+
 @Composable internal fun MediaTheme(content: @Composable ()->Unit) {
-    MaterialTheme(colorScheme=darkColorScheme(surface=Color.Black,onSurface=Color.White)) {
+    val current=MaterialTheme.colorScheme
+    val scheme=remember(current) {mediaColorScheme(current)}
+    MaterialTheme(colorScheme=scheme) {
         CompositionLocalProvider(LocalContentColor provides Color.White,content=content)
     }
 }

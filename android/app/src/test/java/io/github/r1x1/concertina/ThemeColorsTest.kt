@@ -1,6 +1,7 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.luminance
@@ -154,5 +155,70 @@ class ThemeColorsTest {
                 assertTrue("$id $name contrast ${contrast(pair.first, pair.second)}", contrast(pair.first, pair.second) >= 4.5f)
             }
         }
+    }
+
+    @Test fun markdownThemeFollowsEveryThemeAndKeepsReadableContrast() {
+        val entries = themes.map { it.id to (rexColorScheme(it.terminal.dark, it.ui) to it.colors.values.toSet()) } +
+            ThemeCatalog.deviceThemes.map { theme ->
+                val base = if (theme.dark) darkColorScheme() else lightColorScheme()
+                theme.id to (systemThemeColors(theme, base).scheme to null)
+            }
+        for ((id, entry) in entries) {
+            val (scheme, palette) = entry
+            val md = markdownTheme(scheme)
+            if (palette != null) {
+                val used = listOf(md.paper, md.ink, md.muted, md.wash, md.line, md.accent)
+                used.forEach { assertTrue("$id leaked ${it.toArgb().toUInt().toString(16)}", it.toArgb() in palette) }
+            }
+            val pairs = listOf(
+                "paper ink" to (md.paper to md.ink),
+                "paper muted" to (md.paper to md.muted),
+                "paper accent" to (md.paper to md.accent),
+                "wash ink" to (md.wash to md.ink),
+            )
+            pairs.forEach { (name, pair) ->
+                assertTrue("$id $name contrast ${contrast(pair.first, pair.second)}", contrast(pair.first, pair.second) >= 4.5f)
+            }
+        }
+    }
+
+    @Test fun sourceInkColorsFollowEveryThemeAndKeepReadableContrast() {
+        val entries = themes.map { Triple(it.id, rexColorScheme(it.terminal.dark, it.ui), it.terminal to it.colors.values.toSet()) } +
+            ThemeCatalog.deviceThemes.map { theme ->
+                val base = if (theme.dark) darkColorScheme() else lightColorScheme()
+                val resolved = systemThemeColors(theme, base)
+                Triple(theme.id, resolved.scheme, resolved.terminal to null)
+            }
+        for ((id, scheme, pair) in entries) {
+            val (terminal, palette) = pair
+            val source = SourceColors(scheme, terminal)
+            for (ink in Ink.entries) {
+                val color = source.color(ink)
+                if (palette != null && ink != Ink.COMMENT) {
+                    assertTrue("$id $ink leaked ${color.toArgb().toUInt().toString(16)}", color.toArgb() in palette)
+                }
+                val rendered = color.compositeOver(scheme.surface)
+                assertTrue("$id $ink contrast ${contrast(scheme.surface, rendered)}", contrast(scheme.surface, rendered) >= 4.5f)
+            }
+        }
+    }
+
+    @Test fun mediaColorSchemePreservesDarkThemesAndFallsBackToGraphiteForLight() {
+        val sakura = themes.first { it.id == "sakura" }
+        val sakuraScheme = rexColorScheme(true, sakura.ui)
+        val sakuraMedia = mediaColorScheme(sakuraScheme)
+        assertEquals(Color.Black, sakuraMedia.surface)
+        assertEquals(Color.White, sakuraMedia.onSurface)
+        assertEquals(sakuraScheme.primary, sakuraMedia.primary)
+        assertEquals(sakuraScheme.surfaceContainerHigh, sakuraMedia.surfaceContainerHigh)
+        assertEquals(sakuraScheme.surfaceContainerLowest, sakuraMedia.surfaceContainerLowest)
+
+        val folio = themes.first { it.id == "folio" }
+        val folioMedia = mediaColorScheme(rexColorScheme(false, folio.ui))
+        val graphite = rexColorScheme(true, DefaultUiTokens.dark)
+        assertEquals(Color.Black, folioMedia.surface)
+        assertEquals(Color.White, folioMedia.onSurface)
+        assertEquals(graphite.primary, folioMedia.primary)
+        assertEquals(graphite.surfaceContainerHigh, folioMedia.surfaceContainerHigh)
     }
 }

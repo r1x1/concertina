@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.ContentScale
@@ -282,7 +283,10 @@ import kotlinx.coroutines.withContext
     val cover by produceState<android.graphics.Bitmap?>(null,bytes) {
         value=if(bytes==null) null else withContext(Dispatchers.IO) {decodeThumbnail(bytes)}
     }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF273443),Color(0xFF0E1319)))))
+    val colors=MaterialTheme.colorScheme
+    val top=lerp(colors.surfaceContainerHigh,colors.primaryContainer,.25f)
+    val bottom=colors.surfaceContainerLowest
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(top,bottom))))
     Column(Modifier.align(Alignment.Center).padding(start=24.dp,end=24.dp,bottom=176.dp),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
         val art=cover

@@ -24,7 +24,10 @@ import kotlinx.coroutines.*
     file: ViewerFile,text: FilePreview.Text,syntax: SourceSyntax,source: ()->Unit,
 ) {
     val html=syntax.mode==TextMode.HTML
-    val systemDark=MaterialTheme.colorScheme.surface.luminance()<.5f
+    val scheme=MaterialTheme.colorScheme
+    val systemDark=scheme.surface.luminance()<.5f
+    val markdownColors=remember(scheme) {markdownTheme(scheme)}
+    val documentThemeKey: Any=if(syntax.mode==TextMode.MARKDOWN) markdownColors else systemDark
     val svg=syntax.mode==TextMode.SVG
     val options=LocalFileHandling.current
     var darkCanvas by rememberSaveable(systemDark) {mutableStateOf(options.imageBackground.dark(systemDark))}
@@ -48,11 +51,11 @@ import kotlinx.coroutines.*
         savedY=0
         reload++
     }
-    val payload by key(text,systemDark,scripts,reload) {
+    val payload by key(text,documentThemeKey,scripts,reload) {
         produceState<String?>(null) {
             try {
                 value=withContext(Dispatchers.Default) {
-                    val document=webDocument(text.source,syntax.mode,systemDark,scripts)
+                    val document=webDocument(text.source,syntax.mode,systemDark,scripts,markdownColors)
                     if(svg) document else document.webPayload()
                 }
             } catch(canceled: CancellationException) {throw canceled}
@@ -100,7 +103,7 @@ import kotlinx.coroutines.*
                     TextButton(onClick=source) {Text("View source")}
                 }
                 data==null -> CircularProgressIndicator()
-                else -> key(text,systemDark,scripts,reload) {
+                else -> key(text,documentThemeKey,scripts,reload) {
                     // Change the native canvas under a transparent SVG. Rebuilding
                     // the document would lose the current pinch zoom and pan.
                     val background=when {

@@ -56,11 +56,14 @@ import kotlinx.coroutines.withContext
     wrap: Boolean,numbers: Boolean,highlight: IntRange,matches: TextMatches,hit: Int?,select: ((Int)->Unit)?,
 ) {
     val colors=MaterialTheme.colorScheme
+    val dark=colors.surface.luminance()<.5f
+    val palette=LocalTerminalPalette.current.takeIf {it.dark==dark}
+        ?: if(dark) TerminalPalette.Dark else TerminalPalette.Light
     val density=LocalDensity.current
     val index=text.index
     val single=remember(text) {if(text is FilePreview.Text) TextBlock(0,0,text) else null}
     val blocks=if(text is PagedText) rememberBlocks(text,list) else null
-    val ink=remember(colors) {SourceColors(colors)}
+    val ink=remember(colors,palette) {SourceColors(colors,palette)}
     val measurer=rememberTextMeasurer()
     val cell=remember(style,measurer) {measurer.measure("0000000000",style).size.width/10f}
     val margin=if(numbers) 12.dp else 20.dp
@@ -166,15 +169,14 @@ import kotlinx.coroutines.withContext
     }
 }
 
-private class SourceColors(private val colors: ColorScheme) {
-    private val light=colors.surface.luminance()>.5f
-    private fun color(ink: Ink): Color=when(ink) {
+internal class SourceColors(private val colors: ColorScheme,private val palette: TerminalPalette) {
+    internal fun color(ink: Ink): Color=when(ink) {
         Ink.COMMENT -> colors.onSurfaceVariant.copy(alpha=.88f)
-        Ink.STRING -> if(light) Color(0xFF20663B) else Color(0xFFA6DAA1)
-        Ink.KEY -> if(light) Color(0xFF155A9D) else Color(0xFF8CC9FA)
-        Ink.KEYWORD -> if(light) Color(0xFF804298) else Color(0xFFDFACFF)
-        Ink.NUMBER,Ink.WARNING -> if(light) Color(0xFF8A460A) else Color(0xFFFFC386)
-        Ink.TYPE -> if(light) Color(0xFF006B66) else Color(0xFF85DCCE)
+        Ink.STRING -> Color(palette.ansi[2])
+        Ink.KEY -> Color(palette.ansi[4])
+        Ink.KEYWORD -> Color(palette.ansi[5])
+        Ink.NUMBER,Ink.WARNING -> Color(palette.ansi[3])
+        Ink.TYPE -> Color(palette.ansi[6])
         Ink.ERROR -> colors.error
     }
 

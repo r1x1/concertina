@@ -1,6 +1,11 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import java.util.Base64
+import java.util.Locale
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
@@ -9,9 +14,34 @@ import org.commonmark.renderer.html.HtmlRenderer
 
 internal fun String.webPayload(): String=Base64.getEncoder().encodeToString(toByteArray(Charsets.UTF_8))
 
+internal data class MarkdownTheme(
+    val dark: Boolean,
+    val paper: Color,
+    val ink: Color,
+    val muted: Color,
+    val wash: Color,
+    val line: Color,
+    val accent: Color,
+)
+
+internal fun markdownTheme(scheme: ColorScheme) = MarkdownTheme(
+    dark = scheme.surface.luminance() < .5f,
+    paper = scheme.surface,
+    ink = scheme.onSurface,
+    muted = scheme.onSurfaceVariant,
+    wash = scheme.surfaceContainer,
+    line = scheme.outlineVariant,
+    accent = scheme.primary,
+)
+
+private fun Color.cssHex(): String = "#%06x".format(Locale.ROOT, toArgb() and 0xffffff)
+
 /** Build the document on a worker. Put the policy before all user markup, including <base>.
  * The WebView is independently restricted to embedded data with no file or network access. */
-internal fun webDocument(text: String,mode: TextMode,dark: Boolean,scripts: Boolean): String {
+internal fun webDocument(
+    text: String,mode: TextMode,dark: Boolean,scripts: Boolean,
+    theme: MarkdownTheme=markdownTheme(rexColorScheme(dark,if(dark) DefaultUiTokens.dark else DefaultUiTokens.light)),
+): String {
     val scriptPolicy=if(scripts && mode==TextMode.HTML) "'unsafe-inline' blob: data:" else "'none'"
     val head="""<!doctype html><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; script-src $scriptPolicy">
@@ -25,13 +55,13 @@ internal fun webDocument(text: String,mode: TextMode,dark: Boolean,scripts: Bool
             img{display:block;width:100%;max-height:100vh;object-fit:contain}</style>
             <img alt="SVG image" src="data:image/svg+xml;base64,${text.webPayload()}">
         """.trimIndent()
-        TextMode.MARKDOWN -> markdown(text,dark)
+        TextMode.MARKDOWN -> markdown(text,theme)
         else -> error("Unsupported web document")
     }
     return head+body
 }
 
-private fun markdown(text: String,dark: Boolean): String {
+private fun markdown(text: String,theme: MarkdownTheme): String {
     // Delimiter-rich documents can allocate many nodes even with shallow nesting.
     val budget=PreviewBudget()
     budget.charge(8L*text.length)
@@ -52,8 +82,8 @@ private fun markdown(text: String,dark: Boolean): String {
     val extensions=listOf(TablesExtension.create(),TaskListItemsExtension.create(),StrikethroughExtension.create())
     val parser=Parser.builder().extensions(extensions).maxOpenBlockParsers(48).maxInlineNesting(48).build()
     val renderer=HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build()
-    val colors=if(dark) "color-scheme:dark;--paper:#161a1e;--ink:#e4e9ef;--muted:#bcc6d0;--wash:#232a30;--line:#3b454d;--accent:#a7cff1"
-        else "color-scheme:light;--paper:#fff;--ink:#20262b;--muted:#4b5c66;--wash:#f0f4f7;--line:#d8e0e6;--accent:#165a86"
+    val scheme=if(theme.dark) "dark" else "light"
+    val colors="color-scheme:$scheme;--paper:${theme.paper.cssHex()};--ink:${theme.ink.cssHex()};--muted:${theme.muted.cssHex()};--wash:${theme.wash.cssHex()};--line:${theme.line.cssHex()};--accent:${theme.accent.cssHex()}"
     return """
         <style>
         :root{$colors}
