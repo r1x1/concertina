@@ -9,7 +9,14 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 
-internal const val MAX_ARCHIVE_ENTRIES = 10_000
+// Account for the path sets, provider objects and directory metadata held while
+// walking a selection. File contents are streamed independently of this budget.
+internal class ArchiveMetadata {
+    private val budget = PreviewBudget(PreviewBudget.capacity / 2)
+    fun reserve(bytes: Long) {
+        check(budget.reserve(bytes)) { "Too much folder metadata. Choose a smaller selection." }
+    }
+}
 private fun tarPadding(size: Long) = (512 - size % 512) % 512
 
 internal fun safeComponent(name: String) = name.isNotBlank() && name != "." && name != ".." &&
@@ -23,7 +30,7 @@ private fun checkArchivePath(path: String) {
 
 internal data class ArchiveCounts(val roots: Int, val entries: Int, val bytes: Long)
 
-internal class UploadArchive(private val output: TarArchiveOutputStream, private val budget: Long) {
+internal class UploadArchive(private val output: TarArchiveOutputStream, private val budget: Long, val metadata: ArchiveMetadata = ArchiveMetadata()) {
     private val names = mutableSetOf<String>()
     private var bytes = 0L
     private var roots = 0
@@ -40,7 +47,7 @@ internal class UploadArchive(private val output: TarArchiveOutputStream, private
     suspend fun add(path: String, size: Long = 0, input: InputStream? = null) {
         currentCoroutineContext().ensureActive()
         checkArchivePath(path)
-        check(names.size < MAX_ARCHIVE_ENTRIES) { "Choose up to 10,000 files and folders." }
+        metadata.reserve(128L + 2L * path.length)
         check(names.add(path)) { "The selection contains duplicate names." }
         check(size in 0..remaining) { "Not enough temporary space for this upload." }
         if ('/' !in path) roots++
@@ -87,6 +94,7 @@ private class ArchiveHeaders(private val file: FileInputStream) : TarArchiveInpu
 // Inspect the whole archive before creating anything in the chosen document tree.
 // Only ordinary file byte ranges are copied. Never resolve archive links on Android.
 internal suspend fun inspectDownload(file: File, expected: Map<String, Boolean>): ArchiveIndex {
+    val metadata = ArchiveMetadata()
     val entries = mutableListOf<SavedEntry>()
     val directories = mutableSetOf<String>()
     val names = mutableSetOf<String>()
@@ -100,7 +108,8 @@ internal suspend fun inspectDownload(file: File, expected: Map<String, Boolean>)
             val entry = input.nextEntry ?: break
             val path = entry.name.removeSuffix("/")
             checkArchivePath(path)
-            check(names.size < MAX_ARCHIVE_ENTRIES && names.add(path)) { "Too many items or duplicate paths in download." }
+            metadata.reserve((if (entry.isDirectory) 512L else 256L) + 6L * path.length)
+            check(names.add(path)) { "Duplicate paths in download." }
             val offset = input.bytesRead
             check(entry.isCheckSumOK && !entry.isSparse && entry.size in 0..(length - offset - 1024))
             input.skipPayload(entry.size)

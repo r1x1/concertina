@@ -14,6 +14,18 @@ import org.junit.rules.TemporaryFolder
 class RemoteArchiveTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun roundTripsMoreThanTenThousandShortPaths() = runBlocking {
+        val file = temp.newFile()
+        TarArchiveOutputStream(file.outputStream().buffered()).use { tar ->
+            val archive = UploadArchive(tar, 16L shl 20)
+            archive.add("docs")
+            repeat(10_001) { archive.add("docs/$it", 0, "".byteInputStream()) }
+        }
+        assertEquals(10_002, inspectDownload(file, mapOf("docs" to true)).entries.size)
+        assertThrows(IllegalStateException::class.java) { ArchiveMetadata().reserve(Long.MAX_VALUE) }
+        Unit
+    }
+
     @Test fun preservesEmptyFoldersUnicodeFilesAndMultipleRoots() = runBlocking {
         val file = temp.newFile()
         val longPath = "docs/" + "Å".repeat(101) + ".txt"

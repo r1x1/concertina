@@ -17,18 +17,20 @@ private data class LocalItem(val uri: Uri, val name: String, val directory: Bool
 private fun treeRoot(tree: Uri): Uri =
     DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
 
-private fun ContentResolver.items(uri: Uri, children: Boolean): List<LocalItem> {
+private suspend fun ContentResolver.items(uri: Uri, children: Boolean, metadata: ArchiveMetadata): List<LocalItem> {
     val queryUri = if (children) DocumentsContract.buildChildDocumentsUriUsingTree(uri,
         DocumentsContract.getDocumentId(uri)) else uri
     val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE)
     val cursor = query(queryUri, columns, null, null, null) ?: error("Android couldn’t read the selection.")
+    val context = currentCoroutineContext()
     return cursor.use {
         buildList {
             while (it.moveToNext()) {
-                check(size < MAX_ARCHIVE_ENTRIES) { "Choose up to 10,000 files and folders." }
+                context.ensureActive()
                 val source = if (children) DocumentsContract.buildDocumentUriUsingTree(uri, it.getString(0)) else uri
                 val name = it.getString(1)
                 check(name != null && safeComponent(name)) { "This selection contains an unsupported name." }
+                metadata.reserve(256L + 2L * name.length + 4L * source.toString().length)
                 add(LocalItem(source, name, it.getString(2) == Document.MIME_TYPE_DIR,
                     if (it.isNull(3)) null else it.getLong(3).takeIf { bytes -> bytes >= 0 }))
             }
@@ -48,7 +50,7 @@ internal suspend fun Context.packDocuments(uris: List<Uri>, folder: Boolean, sta
             if (item.directory) {
                 check(seenDirectories.add(item.uri)) { "This folder contains a repeated directory." }
                 archive.add(path)
-                for (child in contentResolver.items(item.uri, true)) append(child, "$path/")
+                for (child in contentResolver.items(item.uri, true, archive.metadata)) append(child, "$path/")
             } else {
                 val asset = contentResolver.openAssetFileDescriptor(item.uri, "r") ?: error("Android couldn’t read ${item.name}.")
                 asset.use {
@@ -66,7 +68,7 @@ internal suspend fun Context.packDocuments(uris: List<Uri>, folder: Boolean, sta
             }
         }
         for (uri in uris) {
-            val item = contentResolver.items(if (folder) treeRoot(uri) else uri, false).single()
+            val item = contentResolver.items(if (folder) treeRoot(uri) else uri, false, archive.metadata).single()
             check(item.directory == folder) { "Choose files or a folder." }
             append(item, "")
         }
