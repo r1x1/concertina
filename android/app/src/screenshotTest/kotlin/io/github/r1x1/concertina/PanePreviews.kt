@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
@@ -178,5 +179,35 @@ fun BriefPaneRestore() {
                 }
             }
         }
+    }
+}
+
+@PreviewTest
+@Preview(name = "light", widthDp = 360, heightDp = 640)
+@Preview(name = "dark", widthDp = 360, heightDp = 640, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun ConnectingRecoveryScreen() {
+    val pane = RecoveryPane(RecoveryKind.COLD, "Studio", "Atlas", "Shell", "~/src/atlas", 0L, 0L, false, "")
+    PreviewTheme {
+        RecoveryScreen(pane, null, 14f, {}, {}, {})
+    }
+}
+
+@PreviewTest
+@Preview(name = "sakura", widthDp = 360, heightDp = 640, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun ThemedRecoverySheet() {
+    val context = LocalContext.current
+    val theme = remember(context) {
+        ThemeCatalog.resolve(ThemeCatalog.load(context), dark = true, id = "sakura")
+    }
+    val pane = RecoveryPane(
+        RecoveryKind.ERROR, "Studio", "Atlas", "Build", "~/repos/concertina",
+        lastUpdate = 1_700_000_000_000L, retryAt = 0L,
+        uncertain = false, error = "Couldn’t reach Studio.",
+    )
+    val frame = TerminalScreen(40, 12, null, null, -1, 0, emptyList())
+    ConcertinaTheme(theme.dark, theme) {
+        RecoveryScreen(pane, frame, 14f, {}, {}, {})
     }
 }

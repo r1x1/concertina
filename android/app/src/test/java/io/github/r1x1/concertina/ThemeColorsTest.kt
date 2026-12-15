@@ -122,4 +122,37 @@ class ThemeColorsTest {
             assertEquals(theme.id, theme.colors.getValue("blue"), theme.terminal.workingColor.toArgb())
         }
     }
+
+    @Test fun recoveryColorsFollowEveryThemeAndKeepReadableContrast() {
+        val schemes = themes.map { it.id to (rexColorScheme(it.terminal.dark, it.ui) to it.colors.values.toSet()) } +
+            ThemeCatalog.deviceThemes.map { theme ->
+                val base = if (theme.dark) darkColorScheme() else lightColorScheme()
+                theme.id to (systemThemeColors(theme, base).scheme to null)
+            }
+        for ((id, entry) in schemes) {
+            val (scheme, palette) = entry
+            val colors = recoveryColors(scheme)
+            if (palette != null) {
+                val used = listOf(colors.bar, colors.canvas, colors.surface, colors.key, colors.line,
+                    colors.text, colors.quiet, colors.action, colors.onAction, colors.tint, colors.onTint, colors.sky)
+                used.forEach { assertTrue("$id leaked ${it.toArgb().toUInt().toString(16)}", it.toArgb() in palette) }
+            }
+            val pairs = listOf(
+                "header text" to (colors.bar to colors.text),
+                "header quiet" to (colors.bar to colors.quiet),
+                "canvas text" to (colors.canvas to colors.text),
+                "canvas quiet" to (colors.canvas to colors.quiet),
+                "canvas sky" to (colors.canvas to colors.sky),
+                "surface text" to (colors.surface to colors.text),
+                "surface quiet" to (colors.surface to colors.quiet),
+                "surface sky" to (colors.surface to colors.sky),
+                "secondary button" to (colors.key to colors.text),
+                "primary button" to (colors.action to colors.onAction),
+                "input badge" to (colors.tint to colors.onTint),
+            )
+            pairs.forEach { (name, pair) ->
+                assertTrue("$id $name contrast ${contrast(pair.first, pair.second)}", contrast(pair.first, pair.second) >= 4.5f)
+            }
+        }
+    }
 }

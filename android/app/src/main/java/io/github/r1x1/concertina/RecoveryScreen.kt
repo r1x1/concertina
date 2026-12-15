@@ -37,22 +37,39 @@ import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.delay
 import java.util.Date
 
-private class RecoveryColors(val dark: Boolean) {
-    val bar = if (dark) Color(0xff222325) else Color(0xfff8f6f1)
-    val surface = if (dark) Color(0xff24272c) else Color(0xfff9f8f5)
-    val key = if (dark) Color(0xff32353b) else Color(0xffe9e8e4)
-    val line = if (dark) Color(0xff3e4249) else Color(0xffcbced1)
-    val text = if (dark) Color(0xffeff1f6) else Color(0xff202730)
-    val quiet = if (dark) Color(0xffb5bcc6) else Color(0xff4a535e)
-    val action = if (dark) Color(0xffb2d1ff) else Color(0xff285c9c)
-    val onAction = if (dark) Color(0xff0f335d) else Color.White
-    val tint = if (dark) Color(0xff2e3c51) else Color(0xffe3ecf7)
-    val sky = if (dark) Color(0xff99c2fa) else Color(0xff285a97)
-}
+internal data class RecoveryColors(
+    val bar: Color,
+    val canvas: Color,
+    val surface: Color,
+    val key: Color,
+    val line: Color,
+    val text: Color,
+    val quiet: Color,
+    val action: Color,
+    val onAction: Color,
+    val tint: Color,
+    val onTint: Color,
+    val sky: Color,
+)
+
+internal fun recoveryColors(scheme: ColorScheme) = RecoveryColors(
+    bar = scheme.surfaceContainer,
+    canvas = scheme.background,
+    surface = scheme.surfaceContainer,
+    key = scheme.surfaceContainerHigh,
+    line = scheme.outlineVariant,
+    text = scheme.onSurface,
+    quiet = scheme.onSurfaceVariant,
+    action = scheme.primary,
+    onAction = scheme.onPrimary,
+    tint = scheme.primaryContainer,
+    onTint = scheme.onPrimaryContainer,
+    sky = scheme.primary,
+)
 
 @Composable private fun recoveryColors(): RecoveryColors {
-    val dark = LocalTerminalPalette.current.dark
-    return remember(dark) { RecoveryColors(dark) }
+    val scheme = MaterialTheme.colorScheme
+    return remember(scheme) { recoveryColors(scheme) }
 }
 
 @Composable private fun RecoveryInputBadge(ended: Boolean) {
@@ -60,9 +77,9 @@ private class RecoveryColors(val dark: Boolean) {
     Row(Modifier.background(colors.tint, RoundedCornerShape(32.dp))
         .padding(horizontal=10.dp, vertical=5.dp),
         horizontalArrangement=Arrangement.spacedBy(5.dp), verticalAlignment=Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.lucide_lock_keyhole), null, Modifier.size(14.dp), colors.action)
+        Icon(painterResource(R.drawable.lucide_lock_keyhole), null, Modifier.size(14.dp), colors.onTint)
         Text(if (ended) "Input off" else "Input paused",
-            color=colors.action, fontFamily=PaneSans, fontWeight=FontWeight.SemiBold, fontSize=13.sp, lineHeight=16.sp)
+            color=colors.onTint, fontFamily=PaneSans, fontWeight=FontWeight.SemiBold, fontSize=13.sp, lineHeight=16.sp)
     }
 }
 
@@ -145,7 +162,7 @@ private class RecoveryColors(val dark: Boolean) {
     onWorkspace: () -> Unit, onRetry: () -> Unit, onNewSession: () -> Unit,
 ) {
     val colors = recoveryColors()
-    val background = if (empty) colors.bar else colors.surface
+    val background = if (empty) colors.canvas else colors.surface
     val offline = pane.kind == RecoveryKind.OFFLINE
     val ended = pane.kind == RecoveryKind.ENDED
     val failed = pane.kind == RecoveryKind.ERROR
@@ -255,8 +272,8 @@ private class RecoveryColors(val dark: Boolean) {
     pane: RecoveryPane, frame: TerminalScreen?, fontSize: Float,
     onWorkspace: () -> Unit, onRetry: () -> Unit, onNewSession: () -> Unit,
 ) {
-    val colors = recoveryColors()
-    val terminal = Color(LocalTerminalPalette.current.background)
+    val palette = LocalTerminalPalette.current
+    val terminal = Color(palette.background)
     val empty = pane.blank || frame == null
     ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(fontFamily=PaneSans,letterSpacing=0.sp)) {
         Column(Modifier.fillMaxSize().background(terminal)) {
@@ -267,7 +284,7 @@ private class RecoveryColors(val dark: Boolean) {
                 Column(Modifier.fillMaxSize()) {
                     if (frame != null && !empty) {
                         val frozen = remember(frame) { frame.copy(cursorX=null,cursorY=null,cursorBlinking=false) }
-                        Box(Modifier.fillMaxWidth().weight(1f).alpha(if (colors.dark) .73f else .79f)
+                        Box(Modifier.fillMaxWidth().weight(1f).alpha(if (palette.dark) .73f else .79f)
                             .drawWithCache {
                                 val fade = Brush.verticalGradient(listOf(terminal.copy(alpha=0f),terminal),
                                     startY=(size.height-52.dp.toPx()).coerceAtLeast(0f),endY=size.height.coerceAtLeast(1f))
@@ -275,7 +292,7 @@ private class RecoveryColors(val dark: Boolean) {
                             }.clearAndSetSemantics {}) {
                             FocusedPanePreview(frozen,fontSize,false)
                         }
-                        LastUpdate(pane.lastUpdate,Color(LocalTerminalPalette.current.foreground).copy(alpha=.77f))
+                        LastUpdate(pane.lastUpdate,Color(palette.foreground).copy(alpha=.77f))
                     }
                     RecoveryPanel(pane,empty,compact,short,
                         if (empty) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
