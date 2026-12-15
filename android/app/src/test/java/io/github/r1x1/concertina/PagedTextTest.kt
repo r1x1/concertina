@@ -32,6 +32,7 @@ class PagedTextTest {
             val boundary=document.load(1).row
             assertEquals("2026-12-12 00:01:07 · Record $boundary\r\n2026-12-12 00:01:07 · Record "+(boundary+1),
                 document.selected(boundary..boundary+1))
+            assertTrue(document.selected(1..10_000)!!.length>INLINE_CLIP_CHARS)
             assertNull(document.selected(1..lines))
             val many=document.find("record")
             assertTrue(many.more)

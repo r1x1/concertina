@@ -278,11 +278,16 @@ static int format_selection(RpTerminal *t,const GhosttySelection *selection,bool
   if(r==0)r=ghostty_formatter_format_alloc(formatter,NULL,out,len);
   ghostty_formatter_free(formatter);return r;
 }
-static int append_command(uint8_t **buffer,size_t *size,const uint8_t *text,size_t len) {
-  if(len>262144-*size)return GHOSTTY_LIMIT_EXCEEDED;
+static int append_command(uint8_t **buffer,size_t *size,size_t *capacity,const uint8_t *text,size_t len) {
+  if(len>1024*1024-*size)return GHOSTTY_LIMIT_EXCEEDED;
   if(!len)return 0;
-  uint8_t *next=realloc(*buffer,*size+len);if(!next)return GHOSTTY_OUT_OF_MEMORY;
-  memcpy(next+*size,text,len);*buffer=next;*size+=len;return 0;
+  if(*size+len>*capacity) {
+    size_t cap=*capacity ? *capacity : 4096;
+    while(cap<*size+len)cap*=2;
+    uint8_t *next=realloc(*buffer,cap);if(!next)return GHOSTTY_OUT_OF_MEMORY;
+    *buffer=next;*capacity=cap;
+  }
+  memcpy(*buffer+*size,text,len);*size+=len;return 0;
 }
 // Selection derives from libghostty semantic cells, never from prompt-looking text.
 int rp_command_text(RpTerminal *t,uint16_t col,uint16_t row,int output,uint8_t **out,size_t *len) {
@@ -309,7 +314,7 @@ int rp_command_text(RpTerminal *t,uint16_t col,uint16_t row,int output,uint8_t *
   if(!found)return GHOSTTY_NO_VALUE;
   GhosttyTerminalScrollbar scrollbar={0};r=ghostty_terminal_get(t->terminal,GHOSTTY_TERMINAL_DATA_SCROLLBAR,&scrollbar);if(r!=0)return r;
   if(scrollbar.total>UINT32_MAX)return GHOSTTY_LIMIT_EXCEEDED;
-  uint8_t *buffer=NULL;size_t size=0;bool input_seen=false;
+  uint8_t *buffer=NULL;size_t size=0,capacity=0;bool input_seen=false;
   for(uint32_t y=start;y<scrollbar.total;y++) {
     GhosttyGridRef current={0};GhosttyRow raw=0;GhosttyRowSemanticPrompt kind;bool continuation=false,wrap=false;
     r=screen_ref(t,0,y,&current);if(r!=0)goto done;
@@ -342,12 +347,12 @@ int rp_command_text(RpTerminal *t,uint16_t col,uint16_t row,int output,uint8_t *
       if(first.y<y) {r=screen_ref(t,0,y,&selection.start);if(r!=0)goto done;}
       if(last.y>y) {r=screen_ref(t,cols-1,y,&selection.end);if(r!=0)goto done;last.x=cols-1;}
       uint8_t *part=NULL;size_t part_len=0;r=format_selection(t,&selection,false,&part,&part_len);
-      if(r==0)r=append_command(&buffer,&size,part,part_len);
+      if(r==0)r=append_command(&buffer,&size,&capacity,part,part_len);
       ghostty_free(NULL,part,part_len);if(r!=0)goto done;
       input_seen=row_input=true;x=last.x;
     }
     if(!output && !wrap && (row_input || (input_seen && kind==GHOSTTY_ROW_SEMANTIC_PROMPT_CONTINUATION))) {
-      r=append_command(&buffer,&size,(const uint8_t *)"\n",1);if(r!=0)goto done;
+      r=append_command(&buffer,&size,&capacity,(const uint8_t *)"\n",1);if(r!=0)goto done;
     }
   }
   if(output || !input_seen) {r=GHOSTTY_NO_VALUE;goto done;}

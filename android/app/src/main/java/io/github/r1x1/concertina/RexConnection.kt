@@ -23,10 +23,9 @@ internal class RexConnection(application: Application, private val scope: Corout
         private set
     var paneFrames by mutableStateOf<Map<String,TerminalScreen>>(emptyMap())
         private set
-    private val clipboard=application.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
     var hasSemanticPrompts by mutableStateOf(false)
         private set
-    private val clipboardDelivery=TerminalClipboardDelivery {text->clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Terminal",text))}
+    private val clipboardDelivery=TerminalClipboardDelivery {text->application.copyPreviewText("Terminal",text)}
     private var tabMoveSerial=0L
     private var pendingTabOrder by mutableStateOf<PendingTabOrder?>(null)
     private var paneMoveSerial=0L
@@ -363,7 +362,10 @@ internal class RexConnection(application: Application, private val scope: Corout
                                 }
                                 pendingTabOrder=pendingTabOrder?.keepFor(next)
                                 pendingPaneOrder=pendingPaneOrder?.keepFor(next)
-                                clipboardDelivery.deliver(next,visible && foreground && !navigationRequest.pending,NetworkSettings.remoteClipboardAllowed(savedEndpoint))
+                                clipboardDelivery.deliver(next,visible && foreground && !navigationRequest.pending,
+                                    NetworkSettings.remoteClipboardAllowed(savedEndpoint))?.let {serial->
+                                    command("clipboard_consumed","serial" to serial)
+                                }
                                 val old=state.value
                                 if(old.selectedSession!=next.selectedSession) presentation.flush()
                                 if(old.connectionEpoch!=next.connectionEpoch) {

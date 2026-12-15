@@ -332,10 +332,13 @@ impl Terminal {
         // GHOSTTY_NO_VALUE means this location has no matching command/output.
         if code== -4 {return Ok(None);}
         check(code,"select semantic command")?;
+        if len>1024*1024 {
+            unsafe {rp_bytes_free(bytes,len)};
+            anyhow::bail!("Selection exceeds the 1 MiB terminal copy budget");
+        }
         let data=if len==0 {Vec::new()} else {unsafe {std::slice::from_raw_parts(bytes,len)}.to_vec()};
         unsafe {rp_bytes_free(bytes,len)};
         let text=String::from_utf8(data)?;
-        ensure!(text.len()<=262144,"Command is too large to copy (256 KiB limit)");
         Ok(Some(text))
     }
     pub fn scroll_prompts(&mut self,prompts: i32) {
@@ -752,6 +755,15 @@ mod tests {
         let (mut restored,_)=Terminal::decode(&t.encode().unwrap()).unwrap();
         assert_eq!(restored.frame().unwrap().input_flags & 32,32);
         assert_eq!(restored.command_text(0,1,false).unwrap().as_deref(),Some("long-task"));
+    }
+    #[test] fn semantic_copy_accepts_large_output() {
+        let mut t=Terminal::new(320,1000).unwrap();
+        t.write(b"\x1b]133;A\x07$ \x1b]133;B\x07print\x1b]133;C\x07\r\n").unwrap();
+        let text="x".repeat(300_000);
+        t.write(text.as_bytes()).unwrap();
+        t.write(b"\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        t.scroll_viewport(-5000);
+        assert_eq!(t.command_text(0,0,true).unwrap().unwrap().len(),text.len());
     }
     #[test] fn semantic_copy_uses_command_boundaries_and_unwraps_long_commands() {
         let mut t=Terminal::new(20,5).unwrap();

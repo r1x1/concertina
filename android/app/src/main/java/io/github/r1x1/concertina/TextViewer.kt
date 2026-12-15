@@ -179,7 +179,7 @@ internal sealed interface StructuredDocument
                 if(syntax.mode==TextMode.LOG) {
                     ChromeButton(ChromeIcon.CHEVRONS_DOWN,"End of log") {goTo(index.lineCount)}
                 }
-                if(text is FilePreview.Text && !text.truncated && text.source.length<=150_000) {
+                if(text is FilePreview.Text && !text.truncated && text.source.length<=MAX_CLIP_CHARS) {
                     ChromeButton(ChromeIcon.COPY,"Copy text") {context.copyPreviewText("Text",text.source)}
                 }
                 ChromeButton(ChromeIcon.WRAP,if(wrap) "Turn off line wrapping" else "Wrap long lines",
@@ -205,7 +205,7 @@ internal sealed interface StructuredDocument
             value=when(text) {
                 is FilePreview.Text -> {
                     val range=text.index.characters(text.source,lines)
-                    if(range.last-range.first+1>150_000) null else text.source.substring(range)
+                    if(range.last-range.first+1>MAX_CLIP_CHARS) null else text.source.substring(range)
                 }
                 is PagedText -> withContext(Dispatchers.IO) {text.selected(lines)}
             }

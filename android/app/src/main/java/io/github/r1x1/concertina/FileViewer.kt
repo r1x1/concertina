@@ -1,7 +1,5 @@
 package io.github.r1x1.concertina
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
@@ -215,8 +213,13 @@ internal class ViewerAction(val icon: ChromeIcon,val label: String,val enabled: 
 }
 
 internal fun Context.copyPreviewText(label: String,value: String) {
-    val copied=runCatching {getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label,value))}
-    if(copied.isFailure || Build.VERSION.SDK_INT<33) {
-        Toast.makeText(this,if(copied.isSuccess) "$label copied" else "Couldn’t copy to the clipboard.",Toast.LENGTH_SHORT).show()
+    val copied=runCatching {TextClipProvider.publish(this,label,value)}
+    if(copied.isFailure || Build.VERSION.SDK_INT<33 || value.length>INLINE_CLIP_CHARS) {
+        val message=when {
+            copied.isFailure -> "Couldn’t copy to the clipboard."
+            value.length>INLINE_CLIP_CHARS -> "Large text copied. Paste into an app that accepts text files."
+            else -> "$label copied"
+        }
+        Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
     }
 }

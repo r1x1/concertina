@@ -26,6 +26,20 @@ import org.junit.Rule
 import org.junit.Test
 
 class FileViewerTest {
+    @Test fun largeTextClipIsReadableOnlyUntilReplaced() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val manager=context.getSystemService(android.content.ClipboardManager::class.java)
+        val text="a".repeat(8191)+"🍄".repeat(150_000)
+        ui.runOnIdle {TextClipProvider.publish(context,"Large",text)}
+        val item=manager.primaryClip!!.getItemAt(0)
+        assertEquals(text,item.coerceToText(context).toString())
+        assertThrows(java.io.FileNotFoundException::class.java) {
+            context.contentResolver.openFileDescriptor(item.uri!!,"w")?.close()
+        }
+        ui.runOnIdle {TextClipProvider.publish(context,"Small","ok")}
+        assertNull(context.contentResolver.getType(item.uri!!))
+    }
+
     @get:Rule val ui=createComposeRule()
     private val server=ServerProfile.create("Desktop","http://127.0.0.1")
 
@@ -217,7 +231,8 @@ class FileViewerTest {
                 ui.onNodeWithText("Go").performClick()
                 ui.onNodeWithText("2 / 3").assertIsDisplayed()
                 if(android.os.Build.VERSION.SDK_INT>=35) {
-                    val first=(preview as FilePreview.Pdf).find(0,"Page",10).single()
+                    assertEquals(1,(preview as FilePreview.Pdf).matchCount(0,"Page"))
+                    val first=requireNotNull(preview.find(0,"Page",0))
                     assertEquals(0,first.page)
                     assertTrue(first.bounds.first().centerX() in .08f..0.5f)
                     assertTrue(first.bounds.first().centerY() in .18f..0.3f)

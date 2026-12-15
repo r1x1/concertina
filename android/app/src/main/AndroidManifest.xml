@@ -13,6 +13,8 @@
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules"
         android:supportsRtl="true" android:usesCleartextTraffic="false">
+        <provider android:name=".TextClipProvider" android:authorities="${applicationId}.clipboard"
+            android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".PortForwardService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="connectedDevice" />
         <service android:name=".BackgroundMonitorService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="connectedDevice" />
         <activity android:name=".MainActivity" android:exported="true"

@@ -23,6 +23,18 @@ class TerminalClipboardDeliveryTest {
         delivery.deliver(original.copy(phase="reconnecting",clipboardWrite=original.clipboardWrite!!.copy(local=true)),true)
         assertEquals(listOf("hello\n🦀"),copies)
     }
+    @Test fun largerCopiesRequireExplicitLocalRequestsAndAreAcknowledgedOnce() {
+        val copies=mutableListOf<String>()
+        val delivery=TerminalClipboardDelivery {copies+=it}
+        val text="x".repeat(300_000)
+        val local=state(2,text)
+        val request=local.copy(clipboardWrite=local.clipboardWrite!!.copy(local=true))
+        assertEquals(1L,delivery.deliver(state(1,text),true,true))
+        assertEquals(2L,delivery.deliver(request,true))
+        assertNull(delivery.deliver(request,true))
+        assertEquals(listOf(text),copies)
+    }
+
     @Test fun remoteLimitCountsUtf8Bytes() {
         val copies=mutableListOf<String>()
         val delivery=TerminalClipboardDelivery {copies+=it}

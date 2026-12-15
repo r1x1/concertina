@@ -2887,6 +2887,12 @@ impl Actor {
                 self.notice = "Viewing terminal".into();
                 self.publish();
             }
+            "clipboard_consumed" => {
+                if self.clipboard.is_object() && value["serial"].as_u64()==Some(self.clipboard_serial) {
+                    self.clipboard=Value::Null;
+                    self.publish();
+                }
+            }
             "copy_semantic" => {
                 if !self.visible || self.paused || !self.input_target().matches(&value) {return Ok(());}
                 let Some(replica)=self.replica.as_mut().filter(|r|r.ready()) else{return Ok(());};
@@ -5260,6 +5266,10 @@ while True:
         let mut stale=command.clone();stale["block"]=json!("other");runtime.block_on(actor.command(stale)).unwrap();assert_eq!(actor.clipboard,clipboard);
         command["viewport"]=json!("changed");assert!(runtime.block_on(actor.command(command)).unwrap_err().to_string().contains("Select the text again"));
         assert_eq!(actor.clipboard,clipboard);assert!(actor.control.is_none());assert!(!actor.controlled);
+        runtime.block_on(actor.command(json!({"type":"clipboard_consumed","serial":1}))).unwrap();
+        assert_eq!(actor.clipboard,clipboard);
+        runtime.block_on(actor.command(json!({"type":"clipboard_consumed","serial":2}))).unwrap();
+        assert!(actor.clipboard.is_null());
     }
 
     #[test] fn prompt_navigation_is_local_and_rejects_stale_targets_while_disconnected() {

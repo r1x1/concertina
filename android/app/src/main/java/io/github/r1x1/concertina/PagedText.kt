@@ -73,12 +73,12 @@ internal class PagedText private constructor(
     fun selected(lines: IntRange): String? {
         val first=blockAt(requireNotNull(rowForLine(lines.first)))
         val last=blockAt(requireNotNull(rowForLine(lines.last)))
-        if(blocks[last].start-blocks[first].start>150_000+blocks[first].length) return null
+        if(blocks[last].start-blocks[first].start>MAX_CLIP_CHARS+blocks[first].length) return null
         val from=load(first)
         val to=if(last==first) from else load(last)
         val start=from.text.index.characters(from.text.source,(lines.first-line(from.row)+1)..from.text.index.lineCount).first
         val end=to.text.index.characters(to.text.source,1..(lines.last-line(to.row)+1)).last+1
-        if(to.start+end-from.start-start>150_000) return null
+        if(to.start+end-from.start-start>MAX_CLIP_CHARS) return null
         if(first==last) return from.text.source.substring(start,end)
         return buildString {
             append(from.text.source,start,from.text.source.length)
