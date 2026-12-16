@@ -96,8 +96,8 @@ internal fun sessionCountLabel(detail: SessionDetail) = tabCountLabel(detail.tab
     var rename by remember { mutableStateOf(false) }
     var close by remember { mutableStateOf(false) }
     val label = target.session.label
-    val busy = target.key == model.closingSessionKey || target.key == model.renamingSessionKey
-    val actionsReady = model.closingSessionKey.isBlank() && model.renamingSessionKey.isBlank()
+    val busy = target.key == model.sessionActionKey
+    val actionsReady = model.sessionActionKey == null
     val canLongPress = !reordering && !preview && actionsReady
     val menuPress = remember(canLongPress) { WorkspaceMenuPress() }
     val colors = MaterialTheme.colorScheme

@@ -259,6 +259,7 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
     icon: ChromeIcon? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    active: Boolean = true,
     onDismiss: () -> Unit = {},
 ) {
     val resolvedIcon = icon ?: if (tone == NoticeTone.SUCCESS) ChromeIcon.CHECK else ChromeIcon.INFO
@@ -267,7 +268,7 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
             NoticeAction(actionLabel, primary = true) { onAction(); onDismiss() }
         }
     } else null
-    FloatingNotice(text?.takeIf { it.isNotBlank() }, onDismiss = onDismiss) {
+    FloatingNotice(text?.takeIf { it.isNotBlank() }, onDismiss = onDismiss, active = active) {
         NoticeLine(text.orEmpty(), icon = resolvedIcon, tone = tone, detail = detail, action = action)
     }
 }

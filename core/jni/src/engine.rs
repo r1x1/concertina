@@ -525,6 +525,7 @@ struct Actor {
     server_version: ServerVersion,
     server_version_reply: Option<ProgramTask>,
     error: String,
+    error_command: String,
     notice: String,
     supports_undo_close: bool,
     program_resume: Option<PaneWatch>,
@@ -632,6 +633,7 @@ impl Actor {
             server_version: ServerVersion::default(),
             server_version_reply: None,
             error: String::new(),
+            error_command: String::new(),
             notice: String::new(),
             supports_undo_close: false,
             program_resume: None,
@@ -745,6 +747,7 @@ impl Actor {
                 "recentClose":self.recent_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "undoClose":self.undoable_close().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled && !self.restoring_stream(),"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog_open.then_some(&self.pane_catalog),"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityInitialized":self.activity_initialized,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count});
+            if !self.error.is_empty() { metadata["errorCommand"] = json!(self.error_command); }
             if let Some(watch) = ports { metadata["ports"] = watch.status.clone(); }
             metadata["restoringStream"] = json!(self.restoring_stream());
             metadata["retryAtMs"] = json!(retry_at_ms);
@@ -818,7 +821,7 @@ impl Actor {
                             else if paste && !transport_failure(&error.to_string()) {
                                 self.commands.discard_input();
                                 self.reject_paste();
-                            } else {self.command_error(error,None,true);}
+                            } else {self.command_error(error,None,"input");}
                         }
                     } else {self.execute_command(value).await;}
                 }
@@ -897,9 +900,10 @@ impl Actor {
                         let target = self.input_target();
                         let paste = value["type"] == "paste";
                         if paste && value.get("connectionEpoch").is_some() && !target.matches(&value) {continue;}
+                        let command = if is_input(&value) { None } else { value["type"].as_str().map(str::to_owned) };
                         if let Err(error)=self.commands.push(value,&target) {
                             if paste { self.reject_paste(); }
-                            else {self.error=error.to_string();self.publish();}
+                            else {self.set_error(error.to_string(), command.as_deref().unwrap_or("input"));self.publish();}
                         }
                     }
 
@@ -911,7 +915,7 @@ impl Actor {
                             if ack.target==self.input_target() && missing_terminal(&error) {
                                 self.handle_stream_error(error).await;
                             } else if ack.target==self.input_target() && self.controlled {
-                                self.commands.discard_input();self.controlled=false;self.error=error.to_string();
+                                self.commands.discard_input();self.controlled=false;self.set_error(error.to_string(), "input");
                                 self.notice="Input rejected; queued input was not resent".into();
                                 let _=self.commands.push(json!({"type":"refresh"}),&self.input_target());self.publish();
                             }
@@ -959,7 +963,7 @@ impl Actor {
                         Ok(chunk)=>{
                             let result=self.replica.as_mut().context("terminal replica missing").and_then(|r|r.feed(&chunk));
                             if let Err(e)=result {
-                                self.error=format!("Terminal state could not be decoded: {e}");
+                                self.set_error(format!("Terminal state could not be decoded: {e}"), "");
                                 self.cancel_stream_recovery();self.data=None;self.replica=None;self.data_resume=None;self.phase="error".into();self.controlled=false;self.publish();
                             } else {
                                 self.repaired_stream=false;
@@ -1196,7 +1200,7 @@ impl Actor {
                                     else {self.publish_frame();}
                                 }
                                 Ok(None)=>{self.dirty=true;}
-                                Err(e)=>{self.error=e.to_string();self.publish();}
+                                Err(e)=>{self.set_error(e.to_string(), "");self.publish();}
                             }
                         }
                     }
@@ -1298,7 +1302,7 @@ impl Actor {
         let input_pending=!self.input_acks.is_empty();
         self.lose_connections();
         if input_pending {self.notice="Request outcome is uncertain; input was not resent".into();}
-        self.error = error.to_string();
+        self.set_error(error.to_string(), "");
         if self.endpoint.is_some() && !self.paused {
             self.phase = "reconnecting".into();
             self.retry = self.network_online.then(||tokio::time::Instant::now() + Duration::from_secs(self.backoff));
@@ -1717,7 +1721,7 @@ impl Actor {
                 if minimized {
                     self.open_block_stream(String::new(), false).await?;
                     self.awaiting_pane_selection = true;
-                    self.error = "Floating panes are changing on another client. Choose a pane to continue.".into();
+                    self.set_error("Floating panes are changing on another client. Choose a pane to continue.".into(), "");
                 }
                 break;
             }
@@ -2097,7 +2101,11 @@ impl Actor {
     fn input_target(&self)->Target {
         Target {session:self.selected_session.clone(),block:self.selected_block.clone(),navigation:self.navigation_id,connection:self.connection_epoch}
     }
-    fn command_error(&mut self,error:anyhow::Error,navigation:Option<u64>,input:bool) {
+    fn set_error(&mut self, message: String, command: &str) {
+        self.error = message;
+        command.clone_into(&mut self.error_command);
+    }
+    fn command_error(&mut self,error:anyhow::Error,navigation:Option<u64>,command:&str) {
         let superseded=navigation.is_some_and(|id|id<self.latest_navigation.load(Ordering::Acquire));
         if !superseded && let Some(id) = navigation {
             self.navigation_id = self.navigation_id.max(id);
@@ -2106,8 +2114,8 @@ impl Actor {
         let message=error.to_string();
         if transport_failure(&message) {
             self.recover(error);
-            if input {self.uncertain_input=Some(self.input_target());self.notice="Request outcome is uncertain; input was not resent".into();self.publish();}
-        } else if !superseded {self.error=message;self.publish();}
+            if command == "input" {self.uncertain_input=Some(self.input_target());self.notice="Request outcome is uncertain; input was not resent".into();self.publish();}
+        } else if !superseded {self.set_error(message, command);self.publish();}
     }
     async fn execute_command(&mut self,value:Value) {
         let navigation=value["navigationId"].as_u64();
@@ -2118,6 +2126,7 @@ impl Actor {
         let creation = if value["type"] == "new_session" { value["requestId"].as_u64() } else { None };
         let tab_move=if value["type"]=="move_tab" {value["requestId"].as_u64()} else {None};
         let pane_move=if value["type"]=="move_pane" {value["requestId"].as_u64()} else {None};
+        let command = value["type"].as_str().unwrap_or_default().to_owned();
         if let Err(error) = self.command(value).await {
             // The target can disappear while opening its first frame, taking
             // control, or sending a deferred resize. Never replay the command.
@@ -2128,7 +2137,7 @@ impl Actor {
                 self.creating = false;
                 self.handle_stream_error(error).await;
             } else {
-                self.command_error(error,navigation,false);
+                self.command_error(error,navigation,&command);
             }
         }
         // Acknowledge failures too, so an optimistic order can roll back without retrying a mutation.
@@ -3849,10 +3858,23 @@ mod tests {
     #[test] fn an_old_navigation_failure_cannot_acknowledge_or_erase_new_intent() {
         let mut actor=navigation_actor();actor.latest_navigation.store(3,Ordering::Release);
         actor.navigation_id=2;actor.error="current error".into();
-        actor.command_error(anyhow::anyhow!("old pane vanished"),Some(1),false);
+        actor.command_error(anyhow::anyhow!("old pane vanished"),Some(1),"block");
         assert_eq!(actor.navigation_id,2);assert_eq!(actor.error,"current error");
-        actor.command_error(anyhow::anyhow!("latest pane vanished"),Some(3),false);
+        actor.command_error(anyhow::anyhow!("latest pane vanished"),Some(3),"block");
         assert_eq!(actor.navigation_id,3);assert_eq!(actor.error,"latest pane vanished");
+    }
+
+    #[tokio::test]
+    async fn error_command_tracks_the_failure_and_clears_with_it() {
+        let mut actor = navigation_actor();
+        let state = |actor: &Actor| serde_json::from_str::<Value>(&actor.shared.lock().unwrap().json).unwrap();
+        actor.execute_command(json!({"type":"rename_session"})).await;
+        assert_eq!(state(&actor)["errorCommand"], "rename_session");
+        actor.command_error(anyhow::anyhow!("Take control before typing"), None, "input");
+        assert_eq!(state(&actor)["errorCommand"], "input");
+        actor.error.clear();
+        actor.publish();
+        assert!(state(&actor).get("errorCommand").is_none());
     }
 
     use super::*;

@@ -426,7 +426,7 @@ internal class RexConnection(application: Application, private val scope: Corout
                         } catch (error: Exception) {
                             withContext(Dispatchers.Main.immediate) {
                                 navigationRequest = NavigationRequest()
-                                setState(state.value.copy(error = "Could not read terminal state: ${error.message}"))
+                                setState(state.value.copy(error = "Could not read terminal state: ${error.message}", errorCommand = ""))
                             }
                         }
                     }
@@ -471,7 +471,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         if (error.isNotEmpty()) {
             navigationRequest = NavigationRequest()
             pendingTabOrder=null;pendingPaneOrder=null
-            setState(state.value.copy(error=error))
+            setState(state.value.copy(error=error, errorCommand=type))
             return false
         }
         return true

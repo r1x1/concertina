@@ -471,8 +471,14 @@ internal fun mergeWorkspaceCatalog(
             Modifier.alpha(dividerAlpha),
             color = colors.outline.copy(alpha = 0.65f),
         )
-        ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
+        // A partial swipe composes the drawer before the terminal loses focus.
+        if (visibleToUser) ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
         InlineNotices {
+            model.sessionActionError?.let { notice ->
+                MessageNotice(notice.title, detail = notice.detail, tone = notice.tone, active = visibleToUser) {
+                    if (model.sessionActionError == notice) model.sessionActionError = null
+                }
+            }
             MessageNotice("Results may be incomplete.".takeIf { search && partial }, tone = NoticeTone.WARNING)
             MessageNotice("That terminal is unavailable.".takeIf { missedPane }, error = true,
                 actionLabel = "Refresh".takeUnless { loading }, onAction = ::refresh) {

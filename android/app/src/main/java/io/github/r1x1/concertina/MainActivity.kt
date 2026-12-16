@@ -193,7 +193,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         }
     }
     MessageNotice(model.images.notice) { model.images.notice = "" }
-    MessageNotice(model.sessionActionError, error = true) { model.sessionActionError = "" }
 }
 
 @Composable internal fun RejectedPasteNotice(dismiss: () -> Unit) {
@@ -312,7 +311,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     fun openWorkspaceFromPane() = showBrowser(paneTarget.takeIf { recovery != null || block != null && (ready || preview) })
     if (recovery == null || browsing) {
-        if (state.connected) MessageNotice(state.error, error = true)
         CloseNotice(state, ready, client::undoClose, closedLabel = lastClosedLabel, browsing = browsing)
     }
     if (ready && !browsing && client.pasteRejected(state)) {
@@ -364,6 +362,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null
     val showingPane=!browsing && workspaceVisible
+    if (state.connected && (recovery == null || browsing)) {
+        key(state.errorCommand) {
+            MessageNotice(state.error, error = true, active = workspaceVisible && state.showCommandError(browsing))
+        }
+    }
     model.appNotice?.let { notice ->
         MessageNotice(
             text = notice.title,

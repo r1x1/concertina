@@ -300,17 +300,21 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     private var paneCatalogVisible=false
     internal var lastSessionKey by mutableStateOf(preferences.getString("last_global_session","").orEmpty())
         private set
-    var closingSessionKey by mutableStateOf("")
-        private set
-    var sessionActionError by mutableStateOf("")
-        internal set
-    internal var renamingSessionKey by mutableStateOf("")
-        private set
-    private var renameServerId=""
-    private var renameSessionId=""
-    private var renameLabel=""
-    private var closingServerId=""
-    private var closingSessionId=""
+    internal data class SessionAction(val target: SessionTarget, val renameTo: String? = null) {
+        private val command get() = if (renameTo == null) "close_session" else "rename_session"
+
+        fun failure(detail: String, interrupted: Boolean = false): AppNotice {
+            val action = if (renameTo == null) "close" else "rename"
+            val session = target.session.label.ifBlank { "session" }
+            val title = if (interrupted) "Check $session on ${target.server.label}" else "Couldn’t $action $session on ${target.server.label}"
+            return AppNotice(title, detail, NoticeTone.ERROR)
+        }
+
+        fun failed(state: AppState): Boolean = state.errorCommand == command && state.error.isNotBlank()
+    }
+    private var sessionAction by mutableStateOf<SessionAction?>(null)
+    internal val sessionActionKey get() = sessionAction?.target?.key
+    internal var sessionActionError by mutableStateOf<AppNotice?>(null)
     private val connections=mutableMapOf<String,RexConnection>()
     private val observers=mutableMapOf<String,Job>()
     private var desired by mutableStateOf(preferences.getStringSet("connected_servers",emptySet()).orEmpty().filter {id->servers.any {it.id==id}}.toSet())
@@ -380,18 +384,18 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
                     lastEpoch=state.connectionEpoch
                     if(profile.id==pendingAlert?.serverId) tryOpenAlert()
                     updateActivity()
-                    if(renamingSessionKey.isNotBlank() && profile.id==renameServerId) {
-                        if(!state.creating && state.sessions.any {it.id==renameSessionId && it.label==renameLabel}) renamingSessionKey=""
-                        else if(state.error.isNotBlank() || !state.connected || state.sessions.none {it.id==renameSessionId}) {
-                            renamingSessionKey="";sessionActionError=state.error.ifBlank {if(state.connected) "That session is no longer available" else "Connection interrupted. Check the session name before retrying."}
+                    sessionAction?.takeIf { it.target.server.id == profile.id }?.let { action ->
+                        val session = state.sessions.firstOrNull { it.id == action.target.session.id }
+                        val detail = when {
+                            !state.connected -> "Connection interrupted. Refresh the list before retrying."
+                            session == null && action.renameTo == null -> null
+                            session == null -> "That session is no longer available."
+                            !state.creating && session.label == action.renameTo -> null
+                            action.failed(state) -> state.error
+                            else -> return@let
                         }
-                    }
-                    if(closingSessionKey.isNotBlank() && profile.id==closingServerId) {
-                        if(state.sessions.none {it.id==closingSessionId}) closingSessionKey=""
-                        else if(state.error.isNotBlank() || !state.connected) {
-                            sessionActionError=state.error.ifBlank {"Connection interrupted. Refresh the session list before trying again."}
-                            closingSessionKey=""
-                        }
+                        sessionAction = null
+                        sessionActionError = detail?.let { action.failure(it, interrupted = !state.connected) }
                     }
                 }
             }
@@ -517,27 +521,26 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         activeClient.selectSession(target.session.id)
         return true
     }
-    internal fun renameSession(target: SessionTarget,label: String): Boolean {
-        if(closingSessionKey.isNotBlank() || renamingSessionKey.isNotBlank()) return false
-        sessionActionError=""
-        sessionNameError(label)?.let {sessionActionError=it;return false}
-        val current=sessionTargets.firstOrNull {it.key==target.key && it.server.endpoint==target.server.endpoint}
-        if(current==null) {sessionActionError="That session is no longer available";return false}
-        renameServerId=target.server.id;renameSessionId=target.session.id;renameLabel=label.trim();renamingSessionKey=target.key
-        if(connections[target.server.id]?.renameSession(target.session.id,renameLabel)!=true) {
-            renamingSessionKey="";sessionActionError="Wait for the server to finish its current operation, then try again.";return false
+    internal fun renameSession(target: SessionTarget, label: String) = startSessionAction(SessionAction(target, label.trim()))
+    internal fun closeSession(target: SessionTarget) = startSessionAction(SessionAction(target))
+
+    private fun startSessionAction(action: SessionAction): Boolean {
+        if (sessionAction != null) return false
+        val target = action.target
+        fun fail(message: String): Boolean {
+            sessionAction = null
+            sessionActionError = action.failure(message)
+            return false
         }
-        return true
-    }
-    internal fun closeSession(target: SessionTarget) {
-        if(closingSessionKey.isNotBlank() || renamingSessionKey.isNotBlank()) return
-        sessionActionError=""
-        val current=sessionTargets.firstOrNull {it.key==target.key && it.server.endpoint==target.server.endpoint}
-        if(current==null) {sessionActionError="That session is no longer available";return}
-        closingSessionKey=target.key;closingServerId=target.server.id;closingSessionId=target.session.id
-        if(connections[target.server.id]?.closeSession(target.session.id)!=true) {
-            closingSessionKey="";sessionActionError="Wait for the server to finish its current operation, then try again."
-        }
+        action.renameTo?.let { sessionNameError(it) }?.let { return fail(it) }
+        val client = connections[target.server.id]
+        if (client == null || sessionTargets.none { it.key == target.key && it.server.endpoint == target.server.endpoint })
+            return fail("That session is no longer available.")
+        sessionActionError = null
+        sessionAction = action
+        val sent = if (action.renameTo == null) client.closeSession(target.session.id)
+            else client.renameSession(target.session.id, action.renameTo)
+        return sent || fail("Wait for the server to finish its current operation, then try again.")
     }
     internal fun jumpLastSession() {
         if(sessionTargets.any {it.key==lastSessionKey}) selectSessionTarget(lastSessionKey)
@@ -578,8 +581,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     private fun removeConnection(id: String) {
         if (pendingAlert?.serverId == id) pendingAlert=null
-        if (closingSessionKey.isNotEmpty() && closingServerId == id) closingSessionKey=""
-        if (renamingSessionKey.isNotEmpty() && renameServerId == id) renamingSessionKey=""
+        if (sessionAction?.target?.server?.id == id) sessionAction = null
         observers.remove(id)?.cancel()
         dropPaneCatalog(id)
         connections.remove(id)?.let { it.releaseControl(); it.disconnect(); it.close() }

@@ -76,6 +76,7 @@ data class AppState(
     internal val creationId: Long = 0,
     internal val cachedPrograms: Set<String> = emptySet(),
     internal val awaitingPaneSelection: Boolean = false,
+    internal val errorCommand: String = "",
 ) {
     val connected: Boolean get() = phase == "connected"
     companion object {
@@ -112,6 +113,7 @@ data class AppState(
                 serverInfo=root.optJSONObject("serverInfo")?.let(RexServerInfo::parse)
                     ?: RexServerInfo(version = root.optString("serverVersion")),
                 error = root.optString("error"), notice = root.optString("notice"),
+                errorCommand = root.optString("errorCommand"),
                 ports=root.optJSONObject("ports")?.let(PortDiscovery::parse),
                 supportsTabTransfer=root.optBoolean("supportsTabTransfer"),
                 supportsProgramResume=root.optBoolean("supportsProgramResume"),

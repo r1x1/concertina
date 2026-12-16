@@ -5,6 +5,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelsTest {
+    @Test fun commandErrorsFollowTheOperationEvenWhenMessagesAreIdentical() {
+        fun failed(command: String) = AppState.parse(
+            """{"phase":"connected","error":"Request failed","errorCommand":"$command"}"""
+        )
+        for (command in listOf("input", "take", "resize", "scroll", "")) {
+            assertTrue(failed(command).showCommandError(browsing = false))
+            assertFalse(failed(command).showCommandError(browsing = true))
+        }
+        for (command in listOf("rename_tab", "move_pane", "transfer_tab", "refresh")) {
+            assertTrue(failed(command).showCommandError(browsing = true))
+            assertFalse(failed(command).showCommandError(browsing = false))
+        }
+        assertTrue(failed("session").showCommandError(browsing = true))
+        assertFalse(failed("session").copy(selectedBlock = "current").showCommandError(browsing = true))
+        assertTrue(failed("").copy(awaitingPaneSelection = true).showCommandError(browsing = true))
+        for (browsing in listOf(true, false)) {
+            assertTrue(failed("undo_close").showCommandError(browsing))
+            assertFalse(failed("refresh").copy(phase = "error").showCommandError(browsing))
+            assertFalse(failed("rename_session").showCommandError(browsing))
+            assertFalse(failed("close_session").showCommandError(browsing))
+        }
+    }
+
+    @Test fun sessionFeedbackIdentifiesTheTargetAndIgnoresUnrelatedErrors() {
+        val target = SessionTarget(ServerProfile("a", "Desktop", ""), SessionItem("s", "Work"))
+        val rename = RexModel.SessionAction(target, "Updated")
+        val close = RexModel.SessionAction(target)
+        val failure = AppState(phase = "connected", error = "Denied", errorCommand = "rename_session")
+        assertTrue(rename.failed(failure))
+        assertFalse(close.failed(failure))
+        assertFalse(rename.failed(failure.copy(errorCommand = "input")))
+        assertTrue(close.failed(failure.copy(errorCommand = "close_session")))
+        val notice = rename.failure(failure.error)
+        assertEquals("Couldn’t rename Work on Desktop", notice.title)
+        assertEquals("Denied", notice.detail)
+    }
+
     @Test fun pasteRejectionIsExplicitAndClearsOnTheNextNormalUpdate() {
         assertTrue(AppState.parse("""{"revision":1,"phase":"connected","pasteRejected":true}""").pasteRejected)
         assertFalse(AppState.parse("""{"revision":2,"phase":"connected"}""").pasteRejected)

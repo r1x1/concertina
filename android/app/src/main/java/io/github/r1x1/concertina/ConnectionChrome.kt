@@ -4,6 +4,21 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.delay
 
+/** Recovery and the server row own disconnected errors. Session actions have their own notice. */
+internal fun AppState.showCommandError(browsing: Boolean): Boolean {
+    if (!connected || error.isBlank()) return false
+    return when (errorCommand) {
+        "rename_session", "close_session" -> false
+        "refresh", "sessions_info", "pane_catalog", "move_tab", "move_pane", "transfer_tab",
+        "rename_tab", "rename_pane", "minimize_floating", "dock_pane", "new_pane" -> browsing
+        // Creation can take you into the terminal. Closing and Undo work in both views.
+        "new_session", "new_tab", "close_tab", "close_pane", "undo_close" -> true
+        "block", "session" -> !browsing || selectedBlock.isBlank()
+        "" -> !browsing || awaitingPaneSelection
+        else -> !browsing
+    }
+}
+
 @Composable internal fun CloseNotice(
     state: AppState,
     ready: Boolean,
