@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
     ready: Boolean,
     dimensions: Pair<Int, Int>?,
     onTake: () -> Unit,
+    showingPane: Boolean = true,
 ) {
     if (!ready || !otherOwner) return
     var visible by remember(block) { mutableStateOf(false) }
@@ -40,7 +41,7 @@ import kotlinx.coroutines.delay
         dimensions?.let { "${it.first}×${it.second}" },
         "Reflow to fit this phone",
     ).joinToString(" · ")
-    FloatingNotice(block.takeIf { visible }, timeout = null) {
+    FloatingNotice(block.takeIf { visible }, timeout = null, active = showingPane) {
         NoticeLine(
             text = "Sized for another screen",
             icon = ChromeIcon.RESIZE,

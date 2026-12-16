@@ -180,8 +180,8 @@ internal object PortForwards {
             if(notice==item.error) notice=null
         }
     }
-    fun openBrowser(context: Context,url: String): Boolean = runCatching {
+    fun openBrowser(context: Context,url: String, onError: (String) -> Unit = { notice = it }): Boolean = runCatching {
         require(TerminalLinks.webUrl(url)!=null)
         context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));true
-    }.getOrElse {notice="No browser is available to open this link.";false}
+    }.getOrElse {onError("No browser is available to open this link.");false}
 }

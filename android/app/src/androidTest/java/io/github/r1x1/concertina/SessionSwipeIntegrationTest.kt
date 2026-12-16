@@ -356,7 +356,7 @@ class SessionSwipeIntegrationTest {
                 }
                 val attempts = peer.labels.count { it == "concertina-android-pane-catalog" }
                 ui.onRoot().performTouchInput { swipeRight() }
-                ui.runOnIdle { assertTrue(model.notificationNotice.isNullOrEmpty()) }
+                ui.runOnIdle { assertTrue(model.terminalNotice.isEmpty()) }
                 peer.failSecondView = false
                 ui.onRoot().performTouchInput { swipeLeft() }
                 ui.waitUntil(5_000) { client.chromeState.value.paneCatalog?.swipeTabs(Second)?.size == 1 }

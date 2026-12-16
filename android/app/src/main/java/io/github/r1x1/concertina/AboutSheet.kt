@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,16 +28,19 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
     }
 }
 
-@Composable internal fun AboutSheet(onClose: ()->Unit, onNotice: (String)->Unit) {
+@Composable internal fun AboutSheet(onClose: ()->Unit) {
     val context=LocalContext.current
     val uri=LocalUriHandler.current
+    var notice by remember { mutableStateOf<RexModel.AppNotice?>(null) }
     SettingsDrawer("About","Close about",onClose) {
+        notice?.let { MessageNotice(it.title, tone = it.tone) { notice = null } }
         AboutContent(AppBuildInfo.current,onClose,onCopy={text->
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                 .setPrimaryClip(ClipData.newPlainText("Concertina build",text))
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) onNotice("Build info copied")
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
+                notice = RexModel.AppNotice("Build info copied", tone = NoticeTone.SUCCESS)
         },onOpen={url->
-            runCatching {uri.openUri(url)}.onFailure {onNotice("No browser available")}
+            runCatching {uri.openUri(url)}.onFailure { notice = RexModel.AppNotice("No browser available") }
         },showHeader=false)
     }
 }

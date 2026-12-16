@@ -23,6 +23,30 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ConnectionChromeTest {
     @get:Rule val ui=createComposeRule()
+    @Test fun takeoverStaysWithThePaneAndRespectsDismissalAcrossSidebarVisits() {
+        val browsing = mutableStateOf(true)
+        ui.setContent {
+            MaterialTheme {
+                FloatingNoticeLayer {
+                    WorkspaceDrawer(open = browsing.value, sidebar = true, gesturesEnabled = false, onOpen = {}, pane = {
+                        OtherOwnerNotice("b", true, true, null, {}, showingPane = !browsing.value)
+                        if (!browsing.value) ContentNoticeHost()
+                    }) { ContentNoticeHost(fullWidth = true) }
+                }
+            }
+        }
+        val takeover = ui.onNodeWithText("Take over")
+        ui.mainClock.advanceTimeBy(500)
+        takeover.assertDoesNotExist()
+        ui.runOnIdle { browsing.value = false }
+        takeover.assertIsDisplayed()
+        ui.onNodeWithText("Sized for another screen").performTouchInput { swipeRight() }
+        takeover.assertDoesNotExist()
+        ui.runOnIdle { browsing.value = true }
+        ui.runOnIdle { browsing.value = false }
+        ui.mainClock.advanceTimeBy(500)
+        takeover.assertDoesNotExist()
+    }
     @Test fun takeoverNoticeIsContextualAndDisappearsWhenTheOtherOwnerLeaves() {
         val other=mutableStateOf(true);var takes=0
         ui.setContent {MaterialTheme {OtherOwnerNotice("b",other.value,true,67 to 25,{takes++})}}

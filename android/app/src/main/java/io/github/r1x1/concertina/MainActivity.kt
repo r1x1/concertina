@@ -137,26 +137,26 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), ::attachSelection)
     fun chooseImage() {
         val target=model.imageTarget()
-        if(target==null) {model.images.notice="Take control of the terminal before attaching a file.";return}
+        if(target==null) {model.terminalNotice="Take control of the terminal before attaching a file.";return}
         model.pendingImageTarget=target
         try {
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } catch (_: android.content.ActivityNotFoundException) {
             model.pendingImageTarget=null
-            model.images.notice="Android couldn't open the image picker."
+            model.terminalNotice="Android couldn't open the image picker."
         }
     }
     // Rex accepts any file type, so the document picker allows everything.
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::attachSelection)
     fun chooseFile() {
         val target=model.imageTarget()
-        if(target==null) {model.images.notice="Take control of the terminal before attaching a file.";return}
+        if(target==null) {model.terminalNotice="Take control of the terminal before attaching a file.";return}
         model.pendingImageTarget=target
         try {
             filePicker.launch(arrayOf("*/*"))
         } catch (_: android.content.ActivityNotFoundException) {
             model.pendingImageTarget=null
-            model.images.notice="Android couldn't open the file picker."
+            model.terminalNotice="Android couldn't open the file picker."
         }
     }
 
@@ -202,7 +202,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             onDismiss = { if (model.appNotice == notice) model.appNotice = null },
         )
     }
-    MessageNotice(model.notificationNotice) { model.notificationNotice = "" }
     MessageNotice(model.images.notice) { model.images.notice = "" }
     MessageNotice(model.sessionActionError, error = true) { model.sessionActionError = "" }
 }
@@ -375,6 +374,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null
     val showingPane=!browsing && workspaceVisible
+    if (showingPane) {
+        DisposableEffect(client, paneTarget) { onDispose { model.terminalNotice = "" } }
+        MessageNotice(model.terminalNotice) { model.terminalNotice = "" }
+    }
     val visibleBlocks = remember(window) { window?.visiblePanes().orEmpty() }
     val frozen = if (recovery != null && !nav.pending && selected.isNotBlank()) {
         remember(client, session, selected) { client.screenForLayout(layout) }
@@ -417,7 +420,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     fun pasteClipboard(): Boolean = runCatching {
         pasteTerminalClipboard(context,{uri->imageCommit(uri,{})},client::paste)
-    }.getOrElse {model.images.notice="Could not read the clipboard file. Try Attach file instead.";false}
+    }.getOrElse {model.terminalNotice="Could not read the clipboard file. Try Attach file instead.";false}
     fun attachImageFromPane() {
         dismissInput()
         chooseImage()
@@ -446,10 +449,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                     if(model.servers.any {it.id==server.id && it.endpoint==server.endpoint}) model.downloads.open(target)
                 }
             }
-            file!=null -> model.downloads.notice="Reconnect to open this file."
-            local==null -> PortForwards.openBrowser(context,url)
+            file!=null -> model.terminalNotice="Reconnect to open this file."
+            local==null -> PortForwards.openBrowser(context,url) { model.terminalNotice = it }
             active -> withUploadNetwork({if(model.servers.any {it.id==server.id && it.endpoint==server.endpoint}) PortForwards.openLink(server,session,local)})
-            else -> model.images.notice="Reconnect to forward this link."
+            else -> model.terminalNotice="Reconnect to forward this link."
         }
     }
     fun keyboard() {
@@ -620,7 +623,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                             ?.let { focusPaneTarget(it.pane.id) }
                                     }
                                 },
-                                onNotice = { model.notificationNotice = it },
+                                onNotice = { if (showingPane) model.terminalNotice = it },
                                 motion = motion, transition = transition,
                                 pendingTab = pendingTab,
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
@@ -642,7 +645,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 FocusedPanePreview(restoreFrame, model.fontSize, program.supportsHiddenCursorInput)
                                 return@terminal
                             }
-                            OtherOwnerNotice(selected,state.otherOwner && !controlled,ready,client.screenDimensions,{client.takeControl(false)})
+                            OtherOwnerNotice(selected, state.otherOwner && !controlled, ready, client.screenDimensions,
+                                onTake = { client.takeControl(false) }, showingPane = showingPane)
                             Column(Modifier.align(Alignment.TopCenter).onSizeChanged { noticeHeight = it.height }) {
                                 if (!browsing && state.uncertainInput != null) {
                                     UnconfirmedInputNotice { client.dismissUnconfirmedInput(state) }
@@ -739,10 +743,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             Page.KEYBOARD -> KeyboardToolbarSheet(model.toolbarRows, model.toolbarButtons, model::changeToolbar, onClose = ::back)
             Page.NETWORK -> NetworkSheet(model.activeServer,state.connected,onClose=::back)
             Page.SSH -> SshKeysSheet(onClose=::back)
-            Page.ABOUT -> AboutSheet(onClose=::back, onNotice={ text ->
-                if (text == "Build info copied") model.appNotice = RexModel.AppNotice(text, tone = NoticeTone.SUCCESS)
-                else model.notificationNotice = text
-            })
+            Page.ABOUT -> AboutSheet(onClose=::back)
             Page.ALERTS -> BackgroundAlertsSheet(model,onClose=::back)
             Page.SERVERS -> ServersSheet(model,serverListState,onEditor=::openServerEditor,onDismiss=::back)
             Page.SERVER_EDITOR -> {

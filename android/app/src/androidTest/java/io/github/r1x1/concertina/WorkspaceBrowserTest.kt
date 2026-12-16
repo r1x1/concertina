@@ -486,6 +486,21 @@ class WorkspaceBrowserTest {
         dismiss.assertIsDisplayed().assertWidthIsAtLeast(48.dp)
     }
 
+    @Test fun openingTheSidebarClearsTransientTerminalFeedback() {
+        ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+        ui.onNodeWithText("Try preview").performClick()
+        val terminal = hasText("Tab 1") and isSelected()
+        ui.waitUntil(10_000) { ui.onAllNodes(terminal).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(terminal).performClick()
+        val text = "Loading session tabs. Swipe again in a moment."
+        ui.runOnIdle { model.terminalNotice = text }
+        ui.onNodeWithText(text).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Workspace browser").performClick()
+        ui.onNodeWithText(text).assertDoesNotExist()
+        ui.onNodeWithContentDescription("Dismiss sidebar").performClick()
+        ui.onNodeWithText(text).assertDoesNotExist()
+    }
+
     @Test fun noticesDismissWithoutLeavingSettings() {
         ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
         ui.onNodeWithText("Try preview").performClick()
@@ -493,10 +508,10 @@ class WorkspaceBrowserTest {
         ui.waitUntil(5_000) { ui.onAllNodes(menu).fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(menu).performClick()
         ui.onNodeWithText("Settings").performClick()
-        ui.runOnIdle { model.notificationNotice = "Tab closed" }
-        ui.onNodeWithText("Tab closed").assertIsDisplayed()
-        ui.onNodeWithText("Tab closed").performTouchInput { swipeRight() }
-        ui.waitUntil { ui.onAllNodesWithText("Tab closed").fetchSemanticsNodes().isEmpty() }
+        ui.runOnIdle { model.appNotice = RexModel.AppNotice("Server unavailable") }
+        ui.onNodeWithText("Server unavailable").assertIsDisplayed()
+        ui.onNodeWithText("Server unavailable").performTouchInput { swipeRight() }
+        ui.waitUntil { ui.onAllNodesWithText("Server unavailable").fetchSemanticsNodes().isEmpty() }
         ui.onNodeWithText("Settings").assertIsDisplayed()
     }
 

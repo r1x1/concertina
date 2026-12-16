@@ -140,7 +140,7 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
 /** Identity denotes an occurrence. Progress and other content updates keep the original lifetime. */
 @Composable internal fun FloatingNotice(
     identity: Any?, timeout: Long? = 6_000L, onDismiss: () -> Unit = {},
-    showCountdown: Boolean = false,
+    showCountdown: Boolean = false, active: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     if (identity == null) return
@@ -151,7 +151,8 @@ internal val LocalNoticeFillsWidth = staticCompositionLocalOf { false }
         val latestContent by rememberUpdatedState(content)
         val latestTimeout by rememberUpdatedState(timeout)
         val latestCountdown by rememberUpdatedState(showCountdown)
-        if (!dismissed) {
+        // Hiding a pane must not undo a previous swipe to dismiss.
+        if (active && !dismissed) {
             val entry = remember { Notice {
                 NoticeGesture(latestTimeout, latestCountdown, { dismissed = true; latestDismiss() }) { latestContent() }
             } }

@@ -94,7 +94,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         attachFiles(listOf(uri), target, onCopied)
 
     internal fun attachFiles(uris: List<android.net.Uri>,target: ImageTarget?,onCopied: ()->Unit={}): Boolean {
-        if(target==null) {onCopied();images.notice="Take control of the terminal before attaching a file.";return false}
+        if(target==null) {onCopied();terminalNotice="Take control of the terminal before attaching a file.";return false}
         val profile=servers.firstOrNull {it.id==target.server && it.endpoint==target.endpoint}
         if(profile==null) {onCopied();images.notice="The original Rex server is no longer available.";return false}
         return images.start(uris,target,onCopied)
@@ -116,7 +116,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val onAction: (() -> Unit)? = null,
     )
     internal var pendingNotificationRoute by mutableStateOf<NotificationRoute?>(null)
-    internal var notificationNotice by mutableStateOf("")
+    internal var terminalNotice by mutableStateOf("")
     internal var appNotice by mutableStateOf<AppNotice?>(null)
     private var pendingAlert: AlertDestination?=null
     private val alertsListener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->
