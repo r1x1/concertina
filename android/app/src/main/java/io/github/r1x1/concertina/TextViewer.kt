@@ -216,8 +216,11 @@ internal sealed interface StructuredDocument
         ChromeButton(ChromeIcon.CLOSE,"Clear selection",onClick=close)
         Text(if(value==null) "Too large to copy" else label,Modifier.weight(1f),
             style=SettingsType.section,maxLines=2,overflow=TextOverflow.Ellipsis)
-        if("!/" !in file.target.path) {
-            TextButton(onClick={context.copyPreviewText("Link",selection.link(file.target.path));close()}) {Text("Copy link")}
+        val link = remember(file.target.path, selection) {
+            if ("!/" in file.target.path) null else selection.link(file.target.path)
+        }
+        if (link != null) {
+            TextButton(onClick={context.copyPreviewText("Link",link);close()}) {Text("Copy link")}
         }
         TextButton(onClick={value?.let {context.copyPreviewText("Text",it);close()}},
             enabled=!value.isNullOrEmpty()) {Text("Copy text")}

@@ -108,7 +108,9 @@ internal class TextIndex(source: String): LineIndex {
 internal data class LineSelection(val anchor: Int,val extent: Int=anchor) {
     val lines=minOf(anchor,extent)..maxOf(anchor,extent)
     fun select(line: Int)=if(line==anchor && line==extent) null else LineSelection(anchor,line)
-    fun link(path: String)=TerminalLinks.FileReference(path,lines.first,lines.last.takeIf {it>lines.first}).url()
+    fun link(path: String): String? = runCatching {
+        TerminalLinks.FileReference(path,lines.first,lines.last.takeIf {it>lines.first}).url()
+    }.getOrNull()
 }
 
 internal fun indexedText(source: String,encoding: String="UTF-8",truncated: Boolean=false): FilePreview.Text {

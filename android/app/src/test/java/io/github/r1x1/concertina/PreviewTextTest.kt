@@ -5,6 +5,21 @@ import org.junit.Test
 import kotlinx.coroutines.runBlocking
 
 class PreviewTextTest {
+    @Test fun windowsAndWslLineLinksRoundTripWithEscapedNames() {
+        val selection = LineSelection(5, 3)
+        val drive = """C:\Build Files\a#1.kt"""
+        val wsl = """\\wsl.localhost\Debian\home\dev\a #1.kt"""
+        val driveUrl = "file:///C:/Build%20Files/a%231.kt#L3-L5"
+        val wslUrl = "file://wsl.localhost/Debian/home/dev/a%20%231.kt#L3-L5"
+        assertEquals(driveUrl, selection.link(drive))
+        assertEquals(driveUrl, selection.link(drive.replace('\\','/')))
+        assertEquals(wslUrl, selection.link(wsl))
+        assertEquals(TerminalLinks.FileReference(drive,3,5), TerminalLinks.fileReference(driveUrl))
+        assertEquals(TerminalLinks.FileReference(wsl,3,5), TerminalLinks.fileReference(wslUrl))
+        assertNull(TerminalLinks.fileReference("file://wsl.localhost/Debian/../file.kt"))
+        assertNull(selection.link("relative/path.kt"))
+    }
+
     @Test fun selectedLinesCopyExactlyAcrossDisplayChunksAndBackwardsSelections() {
         val long="  val x = " + "a".repeat(9000)
         val text=indexedText("start\r\n$long\r\n\r\n    return x\nend")

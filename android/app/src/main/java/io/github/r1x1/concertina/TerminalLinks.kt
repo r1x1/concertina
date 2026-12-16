@@ -22,6 +22,7 @@ internal object TerminalLinks {
     private val fileEnding=Regex("""\.[\p{L}\p{N}]+$SOURCE_LOCATION?(?![\p{L}\p{N}_@+~/%-]|\.[\p{L}\p{N}_.])""")
     private val location=Regex("""(?::([0-9]+)(?::[0-9]+)?|#L([0-9]+)(?:-L?([0-9]+))?)$""")
     private val temporaryName=Regex("""^/(?:var/)?tmp/[^/]+\.[a-zA-Z0-9]{6,16}$""")
+    private val drivePath=Regex("""[A-Za-z]:[/\\]""")
 
     // Codex prints bare file names, including spaces. Stop at the first complete
     // file suffix, before a caption, the next absolute path or a shell argument.
@@ -58,18 +59,29 @@ internal object TerminalLinks {
     data class FileReference(val path: String,val line: Int?,val endLine: Int?=null) {
         fun url(): String {
             val anchor=line?.let {"L$it"+if(endLine==null) "" else "-L$endLine"}
-            return URI("file","",path,anchor).toASCIIString()
+            val uri = when {
+                drivePath.matchesAt(path, 0) -> URI("file", "", "/" + path.replace('\\','/'), anchor)
+                path.startsWith("\\\\") -> {
+                    val share = path.drop(2).replace('\\','/')
+                    val host = share.substringBefore('/').let { if (it.equals("wsl$", true)) "wsl.localhost" else it }
+                    URI("file", host, "/" + share.substringAfter('/'), anchor)
+                }
+                else -> URI("file","",path,anchor)
+            }
+            return uri.toASCIIString()
         }
     }
     fun fileReference(value: String): FileReference? {
         val suffix=location.find(value)
         val address=if(suffix==null) value else value.substring(0,suffix.range.first)
+        var wsl = false
         val path=when {
             address.startsWith("/") -> address
             address.startsWith("file:/",true) -> {
                 val uri=runCatching {URI(address)}.getOrNull() ?: return null
                 if(uri.rawQuery!=null || uri.rawUserInfo!=null || uri.port!=-1 ||
                     (uri.rawAuthority!=null && uri.host==null)) return null
+                wsl = uri.host.equals("wsl.localhost", true)
                 uri.path ?: return null
             }
             else -> return null
@@ -78,7 +90,17 @@ internal object TerminalLinks {
             path.any {it.isISOControl() || it=='\\'}) return null
         val line=suffix?.let {(it.groups[1] ?: it.groups[2])?.value?.toIntOrNull()}?.takeIf {it>0}
         val end=suffix?.groups?.get(3)?.value?.toIntOrNull()?.takeIf {line!=null && it>line}
-        return FileReference(path,line,end)
+        val remote = when {
+            wsl -> {
+                val parts = path.drop(1).split('/')
+                if (parts.size < 2 || !parts.all(::safeComponent)) return null
+                val root = runCatching { wslFilePath("/", parts.first()) }.getOrNull() ?: return null
+                root + parts.drop(1).joinToString("\\")
+            }
+            !address.startsWith('/') && drivePath.matchesAt(path, 1) -> path.drop(1).replace('/','\\')
+            else -> path
+        }
+        return FileReference(remote,line,end)
     }
 
     fun filePath(value: String): String?=fileReference(value)?.path
