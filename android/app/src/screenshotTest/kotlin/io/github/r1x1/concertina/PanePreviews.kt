@@ -37,15 +37,22 @@ fun NarrowPaneProgress() {
 
 @PreviewTest
 @Preview(name = "phone", widthDp = 392)
+@Preview(name = "phone-dark", widthDp = 392, uiMode = UI_MODE_NIGHT_YES)
 @Preview(name = "wide", widthDp = 640)
 @Composable
 fun ConnectedPaneHeader() {
     PreviewTheme {
-        PaneStatusBar(
-            title = "Review tab gestures", program = ProgramIdentity.Terminal, status = null,
-            phase = "connected", networkAvailable = true, ready = true, controlled = true,
-            directory = "~/repos/concertina", onBrowser = {}, onNewTab = {}, onMenu = {}, onOverview = {},
-        )
+        Column {
+            for (expanded in listOf(false, true)) {
+                PaneStatusBar(
+                    title = "Review tab gestures", program = ProgramIdentity.resolve(listOf("codex")),
+                    status = PaneTileStatus(ActivityState.WORKING, "Working", null, true, 0, null),
+                    phase = "connected", networkAvailable = true, ready = true, controlled = true,
+                    directory = "~/repos/concertina", onBrowser = {}, onNewTab = {}, onMenu = {},
+                    overviewExpanded = expanded, onOverview = {},
+                )
+            }
+        }
     }
 }
 

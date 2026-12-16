@@ -174,6 +174,9 @@ internal fun resolvePaneStatusModel(
 }
 
 private val PaneHeaderActionWidth = 40.dp
+private val PaneHeaderInlinePadding = 8.dp
+private val PaneHeaderIconSize = 26.dp
+private val PaneHeaderIconSpacing = 8.dp
 private val PaneHeaderTitleStyle = SettingsType.paneTitle.copy(
     fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
 )
@@ -261,8 +264,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     BoxWithConstraints(modifier.fillMaxWidth().restoreShade(restoring).background(colors.surfaceContainer)) {
         val rowSpacing = 4.dp
         val rowGaps = rowSpacing * if (showSwitcher) 4 else 3
-        // Reserve the icon, gutter and padding inside the inline identity before estimating its text width.
-        val availableTextWidth = maxWidth - PaneHeaderActionWidth * 3 - switcherWidth - rowGaps - rowSpacing * 2 - 38.dp
+        val identityWidth = maxWidth - PaneHeaderActionWidth * 3 - switcherWidth - rowGaps - rowSpacing * 2
+        val availableTextWidth = identityWidth - PaneHeaderInlinePadding * 2 - PaneHeaderIconSize - PaneHeaderIconSpacing
         val showOverview = onOverview != null || restoring
         val availableTitleWidth = availableTextWidth - if (showOverview) 18.dp else 0.dp
         val legibleTitleWidth = with(density) { PaneHeaderTitleStyle.fontSize.toDp() * 7 }
@@ -294,7 +297,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                         displayTitle, program,
                         if (narrow && statusModel.statusLabel.isNotBlank()) statusModel.copy(contextLabel = "") else statusModel,
                         toneColor, statusTextColor,
-                        modifier = Modifier.weight(1f).then(identity).heightIn(min = 40.dp).padding(horizontal = 2.dp),
+                        modifier = Modifier.weight(1f).then(identity).heightIn(min = 40.dp)
+                            .padding(horizontal = PaneHeaderInlinePadding),
                         expanded = overviewExpanded.takeIf { showOverview },
                     )
                 }
@@ -353,11 +357,11 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     Row(
         modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(PaneHeaderIconSpacing),
     ) {
         Box(
             Modifier
-                .size(26.dp)
+                .size(PaneHeaderIconSize)
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.surfaceVariant.copy(alpha = 0.72f))
                 .border(0.5.dp, colors.outline.copy(alpha = 0.48f), RoundedCornerShape(8.dp)),
