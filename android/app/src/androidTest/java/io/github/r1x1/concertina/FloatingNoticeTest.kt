@@ -186,6 +186,27 @@ class FloatingNoticeTest {
         ui.runOnIdle { assertEquals(3, actions) }
     }
 
+    @Test fun browserOnlyAnnouncesClosesWithUndoAndDoesNotReplayPlainCloses() {
+        var browsing by mutableStateOf(true)
+        var close by mutableStateOf(UndoTerminalClose(1L, tab = false))
+        ui.setContent {
+            MaterialTheme {
+                FloatingNoticeLayer {
+                    CloseNotice(AppState(phase = "connected", recentClose = close,
+                        undoClose = close.takeIf { it.serial == 2L }), true, {}, browsing = browsing)
+                }
+            }
+        }
+        ui.onNodeWithText("Pane closed").assertDoesNotExist()
+        ui.runOnIdle { close = UndoTerminalClose(2L, tab = false) }
+        ui.onNodeWithText("Undo").assertIsDisplayed()
+        ui.runOnIdle { close = UndoTerminalClose(3L, tab = true) }
+        ui.onNodeWithText("Undo").assertDoesNotExist()
+        ui.onNodeWithText("Tab closed").assertDoesNotExist()
+        ui.runOnIdle { browsing = false }
+        ui.onNodeWithText("Tab closed").assertDoesNotExist()
+    }
+
     @Test fun closingATabReplacesThePaneUndoActionWithAPlainNotice() {
         val pane = UndoTerminalClose(1L, tab = false)
         var recentClose by mutableStateOf(pane)

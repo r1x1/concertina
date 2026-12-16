@@ -495,7 +495,11 @@ class WorkspaceBrowserTest {
         val text = "Loading session tabs. Swipe again in a moment."
         ui.runOnIdle { model.terminalNotice = text }
         ui.onNodeWithText(text).assertIsDisplayed()
+        ui.runOnIdle { model.appNotice = RexModel.AppNotice("Terminal unavailable") {} }
+        ui.onNodeWithText("Browse").assertIsDisplayed()
         ui.onNodeWithContentDescription("Workspace browser").performClick()
+        ui.onNodeWithText("Terminal unavailable").assertIsDisplayed()
+        ui.onNodeWithText("Browse").assertDoesNotExist()
         ui.onNodeWithText(text).assertDoesNotExist()
         ui.onNodeWithContentDescription("Dismiss sidebar").performClick()
         ui.onNodeWithText(text).assertDoesNotExist()
@@ -533,14 +537,29 @@ class WorkspaceBrowserTest {
         assertNull(switched)
     }
 
+    @Test fun incompleteCatalogWarnsOnOneServerOrAboveFilteredResults() {
+        show(catalog = listOf(sources.first(), sources.last().copy(incomplete = true, loading = true)))
+        val warning = ui.onNodeWithText("Details incomplete")
+        warning.assertIsDisplayed()
+        ui.onNode(hasText("Ubuntu") and hasText("Details incomplete")).assertExists()
+        ui.onNodeWithText("Results may be incomplete.").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Search workspace").performTextReplacement("Test Mac")
+        ui.mainClock.advanceTimeBy(500)
+        warning.assertDoesNotExist()
+        ui.onNodeWithText("Results may be incomplete.").assertIsDisplayed()
+        ui.onNodeWithText("Updating results…").assertDoesNotExist()
+    }
+
     @Test fun failedOpenAndEmptySearchKeepTheBrowserUsable() {
         show(canOpenCatalog=false)
         val search=ui.onNodeWithContentDescription("Search workspace")
         search.performTextReplacement("Ubuntu infra/builds")
         ui.onNodeWithText("Deployment task").performClick()
-        val notice = ui.onNodeWithText("That terminal is unavailable. Refresh to update the list.").assertIsDisplayed()
+        val notice = ui.onNodeWithText("That terminal is unavailable.").assertIsDisplayed()
         assertTrue(notice.getUnclippedBoundsInRoot().top >= search.getUnclippedBoundsInRoot().bottom)
         ui.onNodeWithContentDescription("Refresh workspace").assertIsEnabled()
+        ui.onNodeWithText("Refresh").performClick()
+        notice.assertDoesNotExist()
         search.performTextReplacement("no-such-workspace-entry")
         ui.onNodeWithText("No matches").assertIsDisplayed()
         ui.onNodeWithText("Clear filter").assertDoesNotExist()

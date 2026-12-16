@@ -112,8 +112,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val title: String,
         val detail: String = "",
         val tone: NoticeTone = NoticeTone.INFO,
-        val actionLabel: String? = null,
-        val onAction: (() -> Unit)? = null,
+        val onBrowse: (() -> Unit)? = null,
     )
     internal var pendingNotificationRoute by mutableStateOf<NotificationRoute?>(null)
     internal var terminalNotice by mutableStateOf("")
@@ -133,7 +132,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal fun openAlert(target: AlertDestination) {
         val profile=servers.firstOrNull {it.id==target.serverId && it.endpoint==target.endpoint}
         if(profile==null) {
-            appNotice=AppNotice("Server unavailable","That server is no longer saved.",NoticeTone.WARNING,"Browse") {
+            appNotice=AppNotice("Server unavailable","That server is no longer saved.",NoticeTone.WARNING) {
                 pendingNotificationRoute=NotificationRoute.WORKSPACE
             }
             return
@@ -149,7 +148,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val serverName=servers.firstOrNull {it.id==target.serverId}?.label?.takeIf {it.isNotBlank()}
         if(state.sessions.none {it.id==target.session}) {
             val detail=if(serverName!=null) "That session on $serverName was closed." else "That session is no longer available."
-            appNotice=AppNotice("Session ended",detail,NoticeTone.WARNING,"Browse") {
+            appNotice=AppNotice("Session ended",detail,NoticeTone.WARNING) {
                 pendingNotificationRoute=NotificationRoute.WORKSPACE
             }
             return
@@ -159,7 +158,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             openFocusedPane=true
         } else {
             val detail=if(serverName!=null) "Could not open that terminal on $serverName." else "Could not open that terminal."
-            appNotice=AppNotice("Terminal unavailable",detail,NoticeTone.WARNING,"Browse") {
+            appNotice=AppNotice("Terminal unavailable",detail,NoticeTone.WARNING) {
                 pendingNotificationRoute=NotificationRoute.WORKSPACE
             }
         }

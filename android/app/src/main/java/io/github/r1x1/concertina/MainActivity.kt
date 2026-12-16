@@ -192,16 +192,6 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             model.downloads.notice="Allow local network access to download this file."
         }
     }
-    model.appNotice?.let { notice ->
-        MessageNotice(
-            text = notice.title,
-            tone = notice.tone,
-            detail = notice.detail,
-            actionLabel = notice.actionLabel,
-            onAction = notice.onAction,
-            onDismiss = { if (model.appNotice == notice) model.appNotice = null },
-        )
-    }
     MessageNotice(model.images.notice) { model.images.notice = "" }
     MessageNotice(model.sessionActionError, error = true) { model.sessionActionError = "" }
 }
@@ -323,7 +313,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     fun openWorkspaceFromPane() = showBrowser(paneTarget.takeIf { recovery != null || block != null && (ready || preview) })
     if (recovery == null || browsing) {
         if (state.connected) MessageNotice(state.error, error = true)
-        CloseNotice(state, ready, client::undoClose, closedLabel = lastClosedLabel)
+        CloseNotice(state, ready, client::undoClose, closedLabel = lastClosedLabel, browsing = browsing)
     }
     if (ready && !browsing && client.pasteRejected(state)) {
         val dismiss = { client.dismissRejectedPaste(state) }
@@ -374,6 +364,16 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null
     val showingPane=!browsing && workspaceVisible
+    model.appNotice?.let { notice ->
+        MessageNotice(
+            text = notice.title,
+            tone = notice.tone,
+            detail = notice.detail,
+            actionLabel = "Browse".takeUnless { browsing && workspaceVisible },
+            onAction = notice.onBrowse,
+            onDismiss = { if (model.appNotice == notice) model.appNotice = null },
+        )
+    }
     if (showingPane) {
         DisposableEffect(client, paneTarget) { onDispose { model.terminalNotice = "" } }
         MessageNotice(model.terminalNotice) { model.terminalNotice = "" }

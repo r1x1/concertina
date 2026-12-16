@@ -8,6 +8,28 @@ import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 
 @PreviewTest
+@Preview(name = "incomplete", widthDp = 272)
+@Preview(name = "large-text", widthDp = 272, fontScale = 1.5f)
+@Composable
+fun WorkspaceFeedback() {
+    PreviewTheme {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ServerSectionHeader(
+                server = ServerProfile("preview", "Desktop", ""), connection = ServerStatus("connected"),
+                waitingForNetwork = false, incomplete = true, expanded = true, sessionCount = 2,
+                activity = "", activityState = ActivityState.IDLE, activityProgress = null, activityPulsing = false,
+                onToggle = {}, onNewSession = {}, onConnect = null, onEdit = null,
+            )
+            NoticeSurface(Modifier.fillMaxWidth()) {
+                NoticeLine("That terminal is unavailable.", error = true) {
+                    NoticeAction("Refresh", primary = true) {}
+                }
+            }
+        }
+    }
+}
+
+@PreviewTest
 @Preview(name = "sidebar", widthDp = 272)
 @Composable
 fun WorkspaceBranches() {

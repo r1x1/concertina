@@ -44,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 
 internal val DisconnectedSessionAppearance = Modifier.graphicsLayer(
     alpha = 0.66f,
@@ -297,15 +296,6 @@ internal fun mergeWorkspaceCatalog(
         sessionCount = totalSessions,
         tabCount = totalTabs,
     )
-    var showSearchUpdating by remember { mutableStateOf(false) }
-    LaunchedEffect(loading, search) {
-        if (loading && search) {
-            delay(250)
-            showSearchUpdating = true
-        } else {
-            showSearchUpdating = false
-        }
-    }
     var menu by remember { mutableStateOf(false) }
     val scrolled by remember(list) { derivedStateOf { list.canScrollBackward } }
     val dividerAlpha by animateFloatAsState(
@@ -343,6 +333,7 @@ internal fun mergeWorkspaceCatalog(
             ServerSectionHeader(
                 server = group.server, connection = displayStatus,
                 waitingForNetwork = requested && model.networkAvailable == false && !connected,
+                incomplete = !search && partial && sources.any { it.server == group.server && it.incomplete },
                 expanded = open, sessionCount = fullGroup.sessions.size,
                 activity = if (connected) status?.label.orEmpty().ifBlank { if (working) "Working" else "" } else "",
                 activityState = status?.state ?: ActivityState.WORKING,
@@ -482,11 +473,9 @@ internal fun mergeWorkspaceCatalog(
         )
         ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
         InlineNotices {
-            FloatingNotice(Unit.takeIf { showSearchUpdating }) {
-                NoticeLine("Updating results…", ChromeIcon.SEARCH, busy = true)
-            }
-            MessageNotice("Some terminal details are unavailable.".takeIf { partial }, error = true)
-            MessageNotice("That terminal is unavailable. Refresh to update the list.".takeIf { missedPane }, error = true) {
+            MessageNotice("Results may be incomplete.".takeIf { search && partial }, tone = NoticeTone.WARNING)
+            MessageNotice("That terminal is unavailable.".takeIf { missedPane }, error = true,
+                actionLabel = "Refresh".takeUnless { loading }, onAction = ::refresh) {
                 missedPane = false
             }
             MessageNotice("The list changed. Try moving the item again.".takeIf { order?.failed == true }, error = true)
@@ -784,10 +773,11 @@ private val WorkspaceOutlineEndPadding = 8.dp
     }
 }
 
-@Composable private fun ServerSectionHeader(
+@Composable internal fun ServerSectionHeader(
     server: ServerProfile,
     connection: ServerStatus,
     waitingForNetwork: Boolean,
+    incomplete: Boolean,
     expanded: Boolean,
     sessionCount: Int,
     activity: String,
@@ -888,6 +878,12 @@ private val WorkspaceOutlineEndPadding = 8.dp
                             CalmStatusDot(activityColor, pulsing = activityPulsing, size = 6.dp)
                             Text(activity, style = detail, color = activityColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                    }
+                }
+                if (incomplete) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ChromeSymbol(ChromeIcon.INFO, Modifier.size(14.dp), noticeToneColor(NoticeTone.WARNING))
+                        Text("Details incomplete", style = detail, color = colors.onSurfaceVariant)
                     }
                 }
                 if (!connection.connected && sessionCount == 0 && server.endpoint.isNotBlank()) {

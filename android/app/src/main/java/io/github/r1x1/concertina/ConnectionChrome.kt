@@ -1,6 +1,7 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.delay
 
 @Composable internal fun CloseNotice(
@@ -8,10 +9,14 @@ import kotlinx.coroutines.delay
     ready: Boolean,
     onUndo: (Long) -> Unit,
     closedLabel: String = "",
+    browsing: Boolean = false,
 ) {
     val close = state.recentClose ?: return
     val undo = state.undoClose?.takeIf { !close.tab && it.serial == close.serial }
-    FloatingNotice(close.serial, timeout = 9_000, showCountdown = undo != null) {
+    // The disappearing row confirms a close. Don't replay it on return to the pane.
+    val closedInBrowser = rememberSaveable(close.serial) { browsing }
+    FloatingNotice(close.serial, timeout = 9_000, showCountdown = undo != null,
+        active = undo != null || (!browsing && !closedInBrowser)) {
         val action: (@Composable () -> Unit)? = undo?.let {
             {
                 NoticeAction("Undo", primary = true, enabled = ready) { onUndo(it.serial) }
