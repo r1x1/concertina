@@ -1,5 +1,6 @@
 package io.github.r1x1.concertina
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -68,7 +69,6 @@ import androidx.compose.ui.unit.dp
         }
     }
     SettingsDrawer("Files", "Close files", onClose, subtitle = pane.server.label,
-        onBack = if (browser.canGoBack) ({ browser.back(onClose) }) else null, backDescription = "Back",
         headerActions = {
             Box {
                 ChromeButton(ChromeIcon.UPLOAD, "Upload", enabled = available && canTransfer) { uploadMenu = true }
@@ -106,6 +106,7 @@ import androidx.compose.ui.unit.dp
                 }
             }
         }) {
+        BackHandler(enabled = browser.canGoBack) { browser.back(onClose) }
         RemoteFilesContent(browser, canDownload, onOpen = { item ->
             focus.clearFocus()
             if (item.directory) browser.navigate(browser.target(item).path)

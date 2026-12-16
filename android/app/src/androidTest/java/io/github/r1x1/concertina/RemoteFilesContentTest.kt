@@ -2,8 +2,12 @@ package io.github.r1x1.concertina
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.espresso.Espresso.pressBack
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -13,6 +17,33 @@ class RemoteFilesContentTest {
     private val pane = RemotePane(ServerProfile.Empty, "session", "pane", false)
     private val folder = RemoteItem("src", true)
     private val file = RemoteItem("README.md", false)
+
+    @Test fun systemBackReturnsOneFolderAndHeaderClosesFilesFromThere() {
+        val browser = RemoteBrowser(pane, RemoteListing("/repo", listOf(folder)))
+        browser.navigate("/repo/src")
+        browser.navigate("/repo/src/main")
+        var closes = 0
+        ui.setContent {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            val downloads = remember { FileDownloads(context, scope) }
+            val transfers = remember { RemoteTransfers(context, scope) }
+            MaterialTheme {
+                RemoteFilesSheet(browser, downloads, transfers, { it() }) { closes++ }
+            }
+        }
+        ui.onNodeWithText("main").assertIsDisplayed()
+        pressBack()
+        ui.runOnIdle {
+            assertEquals(0, closes)
+            assertEquals("/repo/src", browser.visit.path)
+        }
+        ui.onNodeWithContentDescription("Close files").assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            assertEquals(1, closes)
+            assertEquals("/repo/src", browser.visit.path)
+        }
+    }
 
     @Test fun emptyStatesOfferTheRelevantRecovery() {
         val browser = RemoteBrowser(pane, RemoteListing("/repo", listOf(RemoteItem(".git", true))))
