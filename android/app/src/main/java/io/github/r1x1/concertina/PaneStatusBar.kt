@@ -31,6 +31,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
@@ -173,6 +174,7 @@ internal fun resolvePaneStatusModel(
     }
 }
 
+private val PaneHeaderSpacing = 4.dp
 private val PaneHeaderActionWidth = 40.dp
 private val PaneHeaderInlinePadding = 8.dp
 private val PaneHeaderIconSize = 26.dp
@@ -225,11 +227,6 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     val statusModel = remember(phase, networkAvailable, ready, controlled, status, directory, sessionLabel, displayTitle) {
         resolvePaneStatusModel(phase, networkAvailable, ready, controlled, status, directory, sessionLabel, displayTitle)
     }
-    val toneColor = paneToneColor(statusModel.statusTone)
-    val statusTextColor = when (statusModel.statusTone) {
-        PaneStatusTone.DANGER, PaneStatusTone.WARNING, PaneStatusTone.POSITIVE -> toneColor
-        PaneStatusTone.ACTIVE, PaneStatusTone.NEUTRAL -> colors.onSurfaceVariant
-    }
     val selectedIndex = remember(siblings, selectedId) { siblings.indexOfFirst { it.id == selectedId } }
     val showSwitcher = siblings.size > 1 && selectedIndex >= 0
     val target = motion?.target
@@ -252,28 +249,76 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
             onClick = onOverview)
         .semantics { stateDescription = if (overviewExpanded) "Expanded" else "Collapsed" }
         .then(arrival)
-    val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
-    fun textWidth(text: String, style: TextStyle) = with(density) {
-        textMeasurer.measure(text, style, maxLines = 1).size.width.toDp()
-    }
     val switcherWidth = if (showSwitcher) {
-        textWidth("${selectedIndex + 1}/${siblings.size}", PaneSwitcherTextStyle) + PaneSwitcherChromeWidth
+        paneHeaderTextWidth("${selectedIndex + 1}/${siblings.size}", PaneSwitcherTextStyle) +
+            PaneSwitcherChromeWidth + PaneHeaderSpacing
     } else 0.dp
+    PaneHeader(
+        displayTitle, program, statusModel, onBrowser,
+        actionsWidth = PaneHeaderActionWidth * 2 + PaneHeaderSpacing + switcherWidth,
+        modifier = modifier.restoreShade(restoring).background(colors.surfaceContainer),
+        identity = identity,
+        expanded = overviewExpanded.takeIf { onOverview != null || restoring },
+    ) {
+        StatusBarIconButton(
+            icon = ChromeIcon.ADD,
+            description = "New tab",
+            enabled = ready,
+            onClick = onNewTab,
+        )
+        if (showSwitcher) {
+            PaneSiblingPill(
+                siblings = siblings,
+                selectedIndex = selectedIndex,
+                enabled = ready,
+                onSelect = onSelectPane,
+            )
+        }
+        var menuAnchor by remember { mutableStateOf(Rect.Zero) }
+        Box(Modifier.onGloballyPositioned { menuAnchor = Rect(it.localToScreen(Offset.Zero), it.size.toSize()) }) {
+            StatusBarIconButton(
+                icon = ChromeIcon.MORE,
+                description = "Terminal actions",
+                enabled = onMenu != null,
+                onClick = { onMenu?.invoke() },
+            )
+            menu(menuAnchor)
+        }
+    }
+}
 
-    BoxWithConstraints(modifier.fillMaxWidth().restoreShade(restoring).background(colors.surfaceContainer)) {
-        val rowSpacing = 4.dp
-        val rowGaps = rowSpacing * if (showSwitcher) 4 else 3
-        val identityWidth = maxWidth - PaneHeaderActionWidth * 3 - switcherWidth - rowGaps - rowSpacing * 2
+@Composable internal fun paneHeaderTextWidth(text: String, style: TextStyle): Dp {
+    val measurer = rememberTextMeasurer()
+    return with(LocalDensity.current) { measurer.measure(text, style, maxLines = 1).size.width.toDp() }
+}
+
+@Composable internal fun PaneHeader(
+    displayTitle: String,
+    program: ProgramIdentity,
+    statusModel: PaneStatusModel,
+    onBrowser: () -> Unit,
+    actionsWidth: Dp,
+    modifier: Modifier = Modifier,
+    identity: Modifier = Modifier,
+    expanded: Boolean? = null,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val toneColor = paneToneColor(statusModel.statusTone)
+    val statusTextColor = when (statusModel.statusTone) {
+        PaneStatusTone.DANGER, PaneStatusTone.WARNING, PaneStatusTone.POSITIVE -> toneColor
+        PaneStatusTone.ACTIVE, PaneStatusTone.NEUTRAL -> colors.onSurfaceVariant
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val identityWidth = maxWidth - PaneHeaderActionWidth - actionsWidth - PaneHeaderSpacing * 4
         val availableTextWidth = identityWidth - PaneHeaderInlinePadding * 2 - PaneHeaderIconSize - PaneHeaderIconSpacing
-        val showOverview = onOverview != null || restoring
-        val availableTitleWidth = availableTextWidth - if (showOverview) 18.dp else 0.dp
-        val legibleTitleWidth = with(density) { PaneHeaderTitleStyle.fontSize.toDp() * 7 }
+        val availableTitleWidth = availableTextWidth - if (expanded != null) 18.dp else 0.dp
+        val legibleTitleWidth = with(LocalDensity.current) { PaneHeaderTitleStyle.fontSize.toDp() * 7 }
         // Only the identity determines the layout. A transient status must never resize the PTY.
         val narrow = availableTitleWidth < legibleTitleWidth
         val stackedIdentity = narrow && run {
-            val titleWidth = textWidth(displayTitle, PaneHeaderTitleStyle)
-            val contextWidth = textWidth(statusModel.contextLabel, paneHeaderContextStyle(statusModel.contextMono))
+            val titleWidth = paneHeaderTextWidth(displayTitle, PaneHeaderTitleStyle)
+            val contextWidth = paneHeaderTextWidth(statusModel.contextLabel, paneHeaderContextStyle(statusModel.contextMono))
             titleWidth > availableTitleWidth || contextWidth > availableTextWidth
         }
         Column {
@@ -281,9 +326,9 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = PaneStatusBarMinHeight)
-                    .padding(horizontal = rowSpacing),
+                    .padding(horizontal = PaneHeaderSpacing),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(rowSpacing),
+                horizontalArrangement = Arrangement.spacedBy(PaneHeaderSpacing),
             ) {
                 StatusBarIconButton(
                     icon = ChromeIcon.GRID,
@@ -299,39 +344,16 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                         toneColor, statusTextColor,
                         modifier = Modifier.weight(1f).then(identity).heightIn(min = 40.dp)
                             .padding(horizontal = PaneHeaderInlinePadding),
-                        expanded = overviewExpanded.takeIf { showOverview },
+                        expanded = expanded,
                     )
                 }
-                StatusBarIconButton(
-                    icon = ChromeIcon.ADD,
-                    description = "New tab",
-                    enabled = ready,
-                    onClick = onNewTab,
-                )
-                if (showSwitcher) {
-                    PaneSiblingPill(
-                        siblings = siblings,
-                        selectedIndex = selectedIndex,
-                        enabled = ready,
-                        onSelect = onSelectPane,
-                    )
-                }
-                var menuAnchor by remember { mutableStateOf(Rect.Zero) }
-                Box(Modifier.onGloballyPositioned { menuAnchor = Rect(it.localToScreen(Offset.Zero), it.size.toSize()) }) {
-                    StatusBarIconButton(
-                        icon = ChromeIcon.MORE,
-                        description = "Terminal actions",
-                        enabled = onMenu != null,
-                        onClick = { onMenu?.invoke() },
-                    )
-                    menu(menuAnchor)
-                }
+                actions()
             }
             if (stackedIdentity) {
                 PaneHeaderIdentity(
                     displayTitle, program, statusModel, toneColor, statusTextColor,
                     modifier = Modifier.fillMaxWidth().then(identity).padding(start = 11.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
-                    expanded = overviewExpanded.takeIf { showOverview },
+                    expanded = expanded,
                     titleLines = 2,
                 )
             }

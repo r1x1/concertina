@@ -190,6 +190,22 @@ fun BriefPaneRestore() {
 }
 
 @PreviewTest
+@Preview(name = "phone", widthDp = 392, uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "large-text", widthDp = 320, fontScale = 2f)
+@Composable
+fun RecoveryHeaderTransition() {
+    val pane = RecoveryPane(RecoveryKind.COLD, "Studio", "Atlas", "Shell", "~/src/atlas", 0L, 0L, false, "")
+    PreviewTheme {
+        Column {
+            RecoveryHeader(pane, onWorkspace = {})
+            RecoveryHeader(pane.copy(kind = RecoveryKind.RECONNECTING), onWorkspace = {})
+            PaneStatusBar(pane.title, ProgramIdentity.Terminal, null, "connected", true, true, true,
+                directory = pane.directory, onBrowser = {}, onNewTab = {}, onMenu = {}, onOverview = {})
+        }
+    }
+}
+
+@PreviewTest
 @Preview(name = "light", widthDp = 360, heightDp = 640)
 @Preview(name = "dark", widthDp = 360, heightDp = 640, uiMode = UI_MODE_NIGHT_YES)
 @Composable

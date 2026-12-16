@@ -5,7 +5,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,11 +23,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -72,48 +71,41 @@ internal fun recoveryColors(scheme: ColorScheme) = RecoveryColors(
     return remember(scheme) { recoveryColors(scheme) }
 }
 
-@Composable private fun RecoveryInputBadge(ended: Boolean) {
-    val colors = recoveryColors()
-    Row(Modifier.background(colors.tint, RoundedCornerShape(32.dp))
-        .padding(horizontal=10.dp, vertical=5.dp),
-        horizontalArrangement=Arrangement.spacedBy(5.dp), verticalAlignment=Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.lucide_lock_keyhole), null, Modifier.size(14.dp), colors.onTint)
-        Text(if (ended) "Input off" else "Input paused",
-            color=colors.onTint, fontFamily=PaneSans, fontWeight=FontWeight.SemiBold, fontSize=13.sp, lineHeight=16.sp)
-    }
-}
+private val RecoveryBadgeStyle = TextStyle(
+    fontFamily = PaneSans, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp,
+)
+private val BadgeInset = 8.dp
+private val BadgePadding = 8.dp
+private val BadgeIconSize = 14.dp
+private val BadgeSpacing = 4.dp
 
-@Composable private fun RecoveryHeader(pane: RecoveryPane, onWorkspace: () -> Unit) {
+@Composable internal fun RecoveryHeader(pane: RecoveryPane, onWorkspace: () -> Unit) {
     val colors = recoveryColors()
-    BoxWithConstraints(Modifier.fillMaxWidth().background(colors.bar)) {
-        val compact = maxWidth <= 360.dp || LocalDensity.current.fontScale > 1.3f
-        Row(Modifier.fillMaxWidth().heightIn(min=60.dp).padding(start=6.dp,end=14.dp,top=5.dp,bottom=5.dp),
-            verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            IconButton(onClick=onWorkspace) {
-                Icon(painterResource(R.drawable.lucide_layout_grid), "Workspace browser", Modifier.size(21.dp), colors.text)
-            }
-            if (!compact) {
-                val shape = RoundedCornerShape(9.dp)
-                Box(Modifier.size(30.dp).background(colors.key,shape).border(1.dp,colors.line,shape),
-                    contentAlignment=Alignment.Center) {
-                    Icon(painterResource(R.drawable.lucide_terminal), null, Modifier.size(17.dp), colors.text)
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(if (pane.blank) "Shell" else pane.title.ifBlank { "Shell" }, color=colors.text,
-                    fontSize=16.sp, lineHeight=20.sp, fontWeight=FontWeight.SemiBold, maxLines=1, overflow=TextOverflow.Ellipsis)
-                val context = when {
-                    pane.kind == RecoveryKind.NEW_SESSION -> pane.server
-                    !pane.blank && pane.directory.isNotBlank() -> formatCompactPath(pane.directory)
-                    else -> listOf(pane.server, pane.session).filter(String::isNotBlank).joinToString(" · ")
-                }
-                Text(context, fontFamily=PaneMono, color=colors.quiet, fontSize=12.sp,
-                    lineHeight=17.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
-            }
-            RecoveryInputBadge(ended = pane.kind == RecoveryKind.ENDED)
+    val context = when {
+        pane.kind == RecoveryKind.NEW_SESSION -> pane.server
+        !pane.blank && pane.directory.isNotBlank() -> formatCompactPath(pane.directory)
+        else -> listOf(pane.server, pane.session).filter(String::isNotBlank).joinToString(" · ")
+    }
+    val badge = if (pane.kind == RecoveryKind.ENDED) "Input off" else "Input paused"
+    PaneHeader(
+        displayTitle = if (pane.blank) "Shell" else pane.title.ifBlank { "Shell" },
+        program = ProgramIdentity.Terminal,
+        statusModel = PaneStatusModel(contextLabel = context, contextMono = true),
+        onBrowser = onWorkspace,
+        actionsWidth = paneHeaderTextWidth(badge, RecoveryBadgeStyle) + BadgeInset +
+            BadgePadding * 2 + BadgeIconSize + BadgeSpacing,
+        modifier = Modifier.background(colors.bar),
+    ) {
+        Row(
+            Modifier.padding(end = BadgeInset).background(colors.tint, RoundedCornerShape(32.dp))
+                .padding(horizontal = BadgePadding, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(BadgeSpacing),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.lucide_lock_keyhole), null, Modifier.size(BadgeIconSize), colors.onTint)
+            Text(badge, color = colors.onTint, style = RecoveryBadgeStyle)
         }
     }
-    HorizontalDivider(thickness=.5.dp, color=colors.line)
 }
 
 @Composable private fun LastUpdate(time: Long, color: Color) {

@@ -42,6 +42,32 @@ class ConnectionChromeTest {
         kind, "Studio", "Atlas", "Shell", "~/src/atlas", 1000L, 0L, false, "",
     )
 
+    @Test fun recoveryKeepsTheConnectedHeaderHeightAndTitlePosition() {
+        var recovery by mutableStateOf<RecoveryKind?>(RecoveryKind.COLD)
+        ui.setContent { MaterialTheme {
+            Column(Modifier.widthIn(max = 360.dp)) {
+                val kind = recovery
+                if (kind != null) {
+                    RecoveryHeader(pane(kind), onWorkspace = {})
+                } else {
+                    PaneStatusBar("Shell", ProgramIdentity.Terminal, null, "connected", true, true, true,
+                        directory = "~/src/atlas", onBrowser = {}, onNewTab = {}, onMenu = {}, onOverview = {})
+                }
+                Box(Modifier.fillMaxSize().testTag("viewport"))
+            }
+        } }
+        fun bounds() = listOf(
+            ui.onNodeWithTag("viewport").getUnclippedBoundsInRoot(),
+            ui.onNodeWithContentDescription("Workspace browser").getUnclippedBoundsInRoot(),
+            ui.onNodeWithText("Shell", useUnmergedTree = true).getUnclippedBoundsInRoot(),
+        )
+        val cold = bounds()
+        ui.runOnIdle { recovery = RecoveryKind.RECONNECTING }
+        assertEquals(cold, bounds())
+        ui.runOnIdle { recovery = null }
+        assertEquals(cold, bounds())
+    }
+
     @Test fun pausedPaneOffersRetryOnlyWhileAnAttemptIsScheduled() {
         var state by mutableStateOf(pane(RecoveryKind.OFFLINE))
         var retries = 0
