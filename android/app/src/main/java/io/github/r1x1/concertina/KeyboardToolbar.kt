@@ -43,12 +43,14 @@ internal sealed interface ToolbarButton {
 
 internal enum class ToolbarPalette(val label: String) {
     KEYS("Keys"),
+    SYMBOLS("Symbols"),
     FUNCTIONS("Functions"),
     SHORTCUTS("Ctrl shortcuts"),
     MACROS("Macros");
 
     fun includes(button: ToolbarButton): Boolean = when (button) {
         is ToolbarKey -> when {
+            button.symbol != null -> this == SYMBOLS
             button.isFunction -> this == FUNCTIONS
             button.controlLetter.isNotEmpty() -> this == SHORTCUTS
             else -> this == KEYS
@@ -65,7 +67,8 @@ internal enum class ToolbarKey(
     override val icon: ChromeIcon? = null,
     val terminal: String = "",
     val controlLetter: String = "",
-    override val keyCap: String = label,
+    val symbol: String? = null,
+    override val keyCap: String = symbol ?: label,
     val preferTextCap: Boolean = false,
     val isFunction: Boolean = false,
 ) : ToolbarButton {
@@ -107,7 +110,38 @@ internal enum class ToolbarKey(
     F9("f9", "F9", terminal = "f9"),
     F10("f10", "F10", terminal = "f10"),
     F11("f11", "F11", terminal = "f11"),
-    F12("f12", "F12", terminal = "f12");
+    F12("f12", "F12", terminal = "f12"),
+
+    FORWARD_SLASH("forward-slash", "Forward slash", symbol = "/"),
+    HYPHEN("hyphen", "Hyphen", symbol = "-"),
+    UNDERSCORE("underscore", "Underscore", symbol = "_"),
+    TILDE("tilde", "Tilde", symbol = "~"),
+    PIPE("pipe", "Pipe", symbol = "|"),
+    BACKSLASH("backslash", "Backslash", symbol = "\\"),
+    COLON("colon", "Colon", symbol = ":"),
+    DOLLAR("dollar", "Dollar sign", symbol = "$"),
+    GREATER_THAN("greater-than", "Greater than", symbol = ">"),
+    AMPERSAND("ampersand", "Ampersand", symbol = "&"),
+    ASTERISK("asterisk", "Asterisk", symbol = "*"),
+    BACKTICK("backtick", "Backtick", symbol = "`"),
+    SINGLE_QUOTE("single-quote", "Single quote", symbol = "'"),
+    DOUBLE_QUOTE("double-quote", "Double quote", symbol = "\""),
+    SEMICOLON("semicolon", "Semicolon", symbol = ";"),
+    LESS_THAN("less-than", "Less than", symbol = "<"),
+    EQUALS("equals", "Equals", symbol = "="),
+    PLUS("plus", "Plus", symbol = "+"),
+    LEFT_PAREN("left-paren", "Left parenthesis", symbol = "("),
+    RIGHT_PAREN("right-paren", "Right parenthesis", symbol = ")"),
+    LEFT_BRACKET("left-bracket", "Left bracket", symbol = "["),
+    RIGHT_BRACKET("right-bracket", "Right bracket", symbol = "]"),
+    LEFT_BRACE("left-brace", "Left brace", symbol = "{"),
+    RIGHT_BRACE("right-brace", "Right brace", symbol = "}"),
+    AT("at", "At sign", symbol = "@"),
+    HASH("hash", "Hash", symbol = "#"),
+    PERCENT("percent", "Percent", symbol = "%"),
+    CARET("caret", "Caret", symbol = "^"),
+    EXCLAMATION("exclamation", "Exclamation mark", symbol = "!"),
+    QUESTION("question", "Question mark", symbol = "?");
 
     override val showsIcon: Boolean get() = icon != null && !preferTextCap
 }

@@ -333,7 +333,7 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                 )
                 ToolbarButtonPalette(
                     available = available,
-                    paletteLabel = palette.label,
+                    palette = palette,
                     state = paletteList,
                     dragged = dragged?.id?.takeIf { dragged?.sourceRow == null },
                     replacing = selectedButton.takeIf { full },
@@ -420,7 +420,7 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
     }
 }
 
-@Composable private fun ToolbarPaletteHeader(
+@Composable internal fun ToolbarPaletteHeader(
     heading: String,
     color: Color,
     palette: ToolbarPalette,
@@ -565,9 +565,9 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
     }
 }
 
-@Composable private fun ToolbarButtonPalette(
+@Composable internal fun ToolbarButtonPalette(
     available: List<ToolbarButton>,
-    paletteLabel: String,
+    palette: ToolbarPalette,
     state: LazyGridState,
     dragged: String?,
     replacing: ToolbarButton?,
@@ -578,7 +578,8 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
     modifier: Modifier,
 ) {
     val density = LocalDensity.current
-    val minimumCellWidth = 86.dp * density.fontScale.coerceAtLeast(1f)
+    val symbols = palette == ToolbarPalette.SYMBOLS
+    val minimumCellWidth = (if (symbols) 52.dp else 86.dp) * density.fontScale.coerceAtLeast(1f)
     val gridPadding = 8.dp
     val gridSpacing = 6.dp
     val tileHorizontalPadding = 4.dp
@@ -602,7 +603,7 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
             val cellWidthPx = (availableWidthPx - spacingPx * (columns - 1)) / columns
             (cellWidthPx - (tileHorizontalPadding * 2).roundToPx()).coerceAtLeast(1)
         }
-        val cellHeight = remember(available, labelWidthPx, textMeasurer, density, keyStyle) {
+        val cellHeight = if (symbols) minimumCellWidth else remember(available, labelWidthPx, textMeasurer, density, keyStyle) {
             with(density) {
                 val keyLine = textMeasurer.measure("Ag", style = keyStyle, maxLines = 1).size.height
                 val detailLine = textMeasurer.measure("Ag", style = SettingsType.detail, maxLines = 1).size.height
@@ -635,7 +636,7 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "No more ${paletteLabel.lowercase()} to add",
+                    "No more ${palette.label.lowercase()} to add",
                     style = SettingsType.detail,
                     color = colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -665,6 +666,10 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
+                        if (symbols) {
+                            Text(item.keyCap, style = SettingsType.title, fontFamily = MonoUi, color = colors.onSurface)
+                            return@Column
+                        }
                         val needsLabel = item.showsIcon || item.keyCap != item.label
                         if (item is ToolbarKey) ToolbarButtonFace(item, if (item.showsIcon) colors.onSurfaceVariant else colors.onSurface)
                         if (needsLabel || item !is ToolbarKey) {

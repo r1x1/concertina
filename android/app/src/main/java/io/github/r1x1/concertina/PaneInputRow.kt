@@ -69,6 +69,7 @@ internal val RepeatToolbarKeys = setOf(
             is ToolbarButton.Macro -> client.macroForTarget(item.macro, target)
             is ToolbarKey -> {
                 if (item.controlLetter.isNotBlank()) client.controlShortcut(item.controlLetter, target)
+                else if (item.symbol != null) client.type(item.symbol)
                 else client.keyForTarget(item.terminal, target)
             }
         }

@@ -1,6 +1,8 @@
 package io.github.r1x1.concertina
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -9,6 +11,28 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.*
 import com.android.tools.screenshot.PreviewTest
+
+@PreviewTest
+@Preview(name = "symbols", widthDp = 390, heightDp = 400)
+@Preview(name = "large-text", widthDp = 320, heightDp = 560, fontScale = 1.5f)
+@Composable
+fun ToolbarSymbols() {
+    PreviewTheme {
+        val palette = ToolbarPalette.SYMBOLS
+        Column {
+            ToolbarPaletteHeader(
+                heading = "Add a button", color = MaterialTheme.colorScheme.onSurface, palette = palette,
+                removeEnabled = false, removeDescription = "Remove button", onRemoveButton = {}, onPalette = {},
+            )
+            ToolbarButtonPalette(
+                available = ToolbarKey.entries.filter(palette::includes), palette = palette,
+                state = rememberLazyGridState(), dragged = null, replacing = null,
+                onPositioned = {}, onButtonPositioned = { _, _ -> }, onButtonDisposed = {}, onChoose = {},
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
 
 @PreviewTest
 @Preview(name = "direction-pad", widthDp = 240)

@@ -101,6 +101,33 @@ class ToolbarLayoutTest {
         assertTrue(ToolbarRailLayout.plan(buttons, availableWidthDp = 220f).scrollable)
     }
 
+    @Test fun symbolsHaveLiteralKeyCapsAndRoundTripSeparatelyFromNamedKeys() {
+        val catalog = ToolbarLayout.catalog(emptyList(), emptyList())
+        val symbols = catalog.values.filter(ToolbarPalette.SYMBOLS::includes)
+        val expected = ('!'..'~').filterNot { it.isLetterOrDigit() || it == ',' || it == '.' }
+        assertEquals(expected, symbols.map { it.keyCap.single() }.sorted())
+        assertEquals(ToolbarKey.FORWARD_SLASH, symbols.first())
+        for (button in symbols) {
+            assertEquals(listOf(ToolbarPalette.SYMBOLS), ToolbarPalette.entries.filter { it.includes(button) })
+            assertTrue(button.label.length > 1)
+            assertEquals(button.keyCap, (button as ToolbarKey).symbol)
+            assertFalse(button in ToolbarLayout.defaults)
+        }
+        val rows = symbols.chunked(ToolbarLayout.MAX_KEYS).mapIndexed { index, buttons ->
+            ToolbarRow("symbols-$index", buttons.map { it.id })
+        }
+        val restored = ToolbarLayout.decode(ToolbarLayout.encode(rows))
+        assertEquals(symbols, restored.flatMap { it.buttons }.map(catalog::getValue))
+    }
+
+    @Test fun slashUsesNormalTerminalModifiers() {
+        val slash = requireNotNull(ToolbarKey.FORWARD_SLASH.symbol)
+        assertEquals("/", TerminalInput.modified(slash, control = false, alt = false))
+        assertEquals("?", TerminalInput.modified(slash, control = false, alt = false, shift = true))
+        assertEquals(TerminalInput.CTRL_SLASH, TerminalInput.modified(slash, control = true, alt = false))
+        assertEquals("\u001b/", TerminalInput.modified(slash, control = false, alt = true))
+    }
+
     @Test fun functionsCategorySeparatesPaneFunctionsFromKeysAndArrowsHasConciseLabel() {
         val shortcut = ToolbarButton.Shortcut(ControlShortcut("Switch pane", "w + w"))
         val macro = ToolbarButton.Macro(FnMacro("status", "Status", "git status<Enter>"))
