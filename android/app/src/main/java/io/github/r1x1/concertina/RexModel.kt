@@ -336,7 +336,10 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal val hasRequestedConnections: Boolean get()=desired.isNotEmpty()
     internal fun connectionRequested(id: String): Boolean = id in desired
     internal fun retryServer(id: String) {
-        if (networkAvailable != false && connectionRequested(id)) connections[id]?.retryNow(scheduled = true)
+        if (networkAvailable != false && connectionRequested(id)) connections[id]?.let {
+            NetworkSettings.reviewHost(it.savedEndpoint)
+            it.retryNow(scheduled = true)
+        }
     }
     internal val activeConnectionRequested: Boolean get() = connectionRequested(activeServerId)
     val connectedCount: Int get()=serverStatuses.values.count {it.connected}
@@ -547,6 +550,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     };if(foreground && BackgroundAlerts.foreground.value) BackgroundAlerts.reconcile(getApplication())}
     fun connectServer(id: String,select: Boolean=true) {
         val profile=servers.firstOrNull {it.id==id} ?: return
+        if (select || id !in desired) NetworkSettings.reviewHost(profile.endpoint)
         val client=connection(profile)
         if(select && activeServerId!=id) {
             if (pendingAlert?.serverId != id) pendingAlert=null

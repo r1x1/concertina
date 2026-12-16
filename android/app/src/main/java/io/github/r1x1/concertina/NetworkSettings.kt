@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -34,7 +36,9 @@ internal object NetworkSettings {
     val tailState=MutableStateFlow(JSONObject())
     private val stateChanges=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     fun tailStateChanged() {stateChanges.trySend(Unit)}
-    val prompts=MutableStateFlow(JSONObject())
+    private val promptStatus=MutableStateFlow(JSONObject())
+    private val deferredHosts=MutableStateFlow<Map<String,DeferredHostKey>>(emptyMap())
+    val prompts=combine(promptStatus, deferredHosts, ::sshPrompts)
     private val promptChanges=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val applied=MutableStateFlow<JSONObject?>(null)
     fun promptsChanged() { promptChanges.trySend(Unit) }
@@ -143,7 +147,7 @@ internal object NetworkSettings {
             }
         }
         scope.launch {
-            for(signal in promptChanges) mutex.withLock { prompts.value=command("prompts") }
+            for(signal in promptChanges) mutex.withLock { promptStatus.value=command("prompts") }
         }
         scope.launch {
             status.subscriptionCount.map {it>0}.distinctUntilChanged().collectLatest {observed->
@@ -272,17 +276,23 @@ internal object NetworkSettings {
         tailStateChanged()
         error
     }}
-    suspend fun dismissHost(host: String,fingerprint: String,promptId: Long): String? = withContext(Dispatchers.IO) {mutex.withLock {
+    fun reviewHost(endpoint: String) {
+        val host = sshHostIdentity(endpoint) ?: return
+        deferredHosts.update { it - host }
+    }
+    suspend fun dismissHost(host: String,fingerprint: String,previous: String,promptId: Long): String? = withContext(Dispatchers.IO) {mutex.withLock {
         val response=command("dismiss_host",JSONObject().put("host",host).put("fingerprint",fingerprint).put("prompt_id",promptId))
         val error=response.optString("error").takeIf {it.isNotBlank()}
+        if (error == null) {
+            deferredHosts.update { it + (host to DeferredHostKey(fingerprint, previous)) }
+        }
         tailStateChanged()
         error
     }}
     fun forget(endpoint: String,remaining: List<String>) {scope.launch {mutex.withLock {
         val library=keyLibrary();if(endpoint !in remaining) library.assign(endpoint,null)
         val trusted=JSONObject(preferences.getString("trusted","{}")!!)
-        fun authority(value: String): String? = runCatching {val uri=java.net.URI(value);val host=uri.host.removePrefix("[").removeSuffix("]");if(uri.scheme!="ssh") null else "${if(host.contains(':')) "[$host]" else host}:${if(uri.port<0) 22 else uri.port}"}.getOrNull()
-        authority(endpoint)?.let {host->if(remaining.none {authority(it)==host}) trusted.remove(host)}
+        sshHostIdentity(endpoint)?.let {host->if(remaining.none {sshHostIdentity(it)==host}) trusted.remove(host)}
         val routes=JSONObject(preferences.getString("routes","{}")!!)
         if(endpoint !in remaining) routes.remove(endpoint)
         saveLibrary(library)
@@ -294,6 +304,12 @@ internal object NetworkSettings {
         error
     }}
 }
+
+internal fun sshHostIdentity(endpoint: String): String? = runCatching {
+    val uri = java.net.URI(endpoint)
+    val host = uri.host?.lowercase()?.removeSurrounding("[", "]") ?: return null
+    if (uri.scheme != "ssh") null else "${if (':' in host) "[$host]" else host}:${if (uri.port < 0) 22 else uri.port}"
+}.getOrNull()
 
 internal fun endpointSettings(config: JSONObject,endpoint: String): List<Any> {
     val uri=runCatching { java.net.URI(endpoint) }.getOrNull()

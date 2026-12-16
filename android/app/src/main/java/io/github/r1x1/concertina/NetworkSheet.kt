@@ -23,7 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -210,10 +209,17 @@ internal fun tailscalePeers(status: org.json.JSONObject?): List<TailscalePeerSta
 
 internal data class SshPrompts(val host: String?,val banners: Map<String,String>)
 
-internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
+internal data class DeferredHostKey(val fingerprint: String, val previous: String)
+
+internal fun sshPrompts(status: org.json.JSONObject, deferred: Map<String,DeferredHostKey> = emptyMap()): SshPrompts {
     val hosts=status.optJSONArray("hosts")
     // Native enumerates a map each time it publishes status. Keep the oldest review on screen.
-    val host=hosts?.let { (0 until it.length()).mapNotNull(it::optJSONObject).minByOrNull {prompt->prompt.optLong("id")} }
+    val host=hosts?.let { list ->
+        (0 until list.length()).mapNotNull(list::optJSONObject).filterNot { prompt ->
+            // Automatic reconnects create fresh IDs. Only defer this exact key and trust history.
+            deferred[prompt.optString("host")] == DeferredHostKey(prompt.optString("fingerprint"), prompt.optString("previous"))
+        }.minByOrNull { it.optLong("id") }
+    }
     val banners=status.optJSONObject("banners")
     val messages=banners?.keys()?.asSequence()?.sorted()?.associateWith {banners.optString(it)}.orEmpty()
     return SshPrompts(host?.toString(),messages)
@@ -221,7 +227,7 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun NetworkPrompts() {
-    val prompts by remember {NetworkSettings.prompts.map {sshPrompts(it)}}
+    val prompts by NetworkSettings.prompts
         .collectAsStateWithLifecycle(SshPrompts(null,emptyMap()))
     val scope=rememberCoroutineScope();val context=LocalContext.current
     val signature=prompts.host
@@ -235,7 +241,7 @@ internal fun sshPrompts(status: org.json.JSONObject): SshPrompts {
         if(host==null || trusting) return
         trusting=true;trustError=null
         scope.launch {
-            trustError=runCatching {NetworkSettings.dismissHost(host.getString("host"),host.getString("fingerprint"),host.getLong("id"))}
+            trustError=runCatching {NetworkSettings.dismissHost(host.getString("host"),host.getString("fingerprint"),host.optString("previous"),host.getLong("id"))}
                 .getOrElse {it.message ?: "Could not dismiss the SSH host prompt"}
             if(trustError==null) hostHidden=true
             trusting=false

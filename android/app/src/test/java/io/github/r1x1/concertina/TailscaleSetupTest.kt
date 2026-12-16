@@ -6,6 +6,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TailscaleSetupTest {
+    @Test fun notNowSurvivesAutomaticRetriesButDoesNotHideOtherKeysOrExplicitRetries() {
+        val host = requireNotNull(sshHostIdentity("ssh://me@HOST"))
+        assertEquals("host:22", host)
+        assertEquals("[::1]:2222", sshHostIdentity("ssh://user@[::1]:2222"))
+        val deferred = mapOf(host to DeferredHostKey("key", "old"))
+        fun prompt(id: Int, name: String = host, key: String = "key", previous: String = "old") =
+            """{"id":$id,"host":"$name","fingerprint":"$key","previous":"$previous"}"""
+        fun status(vararg hosts: String) = JSONObject("""{"hosts":[${hosts.joinToString()}]}""")
+        assertNull(sshPrompts(status(prompt(1)), deferred).host)
+        assertNull(sshPrompts(status(prompt(2)), deferred).host)
+        val next = sshPrompts(status(prompt(3), prompt(4, "other:22")), deferred)
+        assertEquals("other:22", JSONObject(next.host!!).getString("host"))
+        assertNotNull(sshPrompts(status(prompt(5, key = "changed")), deferred).host)
+        assertNotNull(sshPrompts(status(prompt(6, previous = "different")), deferred).host)
+        assertNotNull(sshPrompts(status(prompt(7)), deferred - host).host)
+    }
+
     @Test fun concurrentHostReviewsStayOnTheSameFingerprintWhenPollOrderChanges() {
         val first="""{"id":2,"host":"a","fingerprint":"first"}"""
         val later="""{"id":3,"host":"b","fingerprint":"later"}"""
