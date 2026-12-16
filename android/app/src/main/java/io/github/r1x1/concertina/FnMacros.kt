@@ -13,6 +13,7 @@ internal object FnMacroConfig {
         FnMacro("codex", "Codex", "codex<Enter>"),
         FnMacro("opencode", "Opencode", "opencode<Enter>"),
         FnMacro("pi", "Pi", "pi<Enter>"),
+        FnMacro("agy", "Agy", "agy<Enter>"),
     )
     private val keyToken = Regex("(<?)<([A-Za-z][A-Za-z0-9 ]*)>")
 

@@ -6,8 +6,8 @@ import org.junit.Test
 class FnMacroConfigTest {
     @Test fun presetsSendTheirCommandFollowedByEnter() {
         val defaults = FnMacroConfig.restore(null)
-        assertEquals(listOf("Claude", "Codex", "Opencode", "Pi"), defaults.map { it.label })
-        assertEquals(listOf("claude\r", "codex\r", "opencode\r", "pi\r"),
+        assertEquals(listOf("Claude", "Codex", "Opencode", "Pi", "Agy"), defaults.map { it.label })
+        assertEquals(listOf("claude\r", "codex\r", "opencode\r", "pi\r", "agy\r"),
             defaults.map { FnMacroConfig.terminalInput(it.sequence) })
     }
 
