@@ -773,6 +773,7 @@ impl Actor {
         let mut render_at=tokio::time::Instant::now();
 
         let mut park_data_at: Option<tokio::time::Instant> = None;
+        let mut hide_pending = false;
         let mut animation_at:Option<tokio::time::Instant>=None;
         let mut reconcile = tokio::time::Instant::now() + Duration::from_secs(600);
         let mut heartbeat = tokio::time::interval(Duration::from_secs(120));
@@ -783,6 +784,19 @@ impl Actor {
             // RPC replies can carry earlier events; consume those before reading the socket again.
             if let Some(event)=self.control.as_mut().and_then(|c|c.events.pop_front()) {
                 if let Err(error)=self.event(event).await {self.recover(error);}
+                continue;
+            }
+            // A server switch must not let disown overtake accepted keys behind a paste.
+            // Keep polling replies and lifecycle events while draining the original target.
+            if hide_pending && !self.commands.has_text() && self.input_acks.is_empty() {
+                hide_pending=false;
+                self.visible=false;
+                self.program_reader=ReaderCache::default();
+                if self.program_task.take().is_some() {self.program_refresh=tokio::time::Instant::now();}
+                park_data_at=Some(tokio::time::Instant::now()+Duration::from_secs(5));
+                self.commands.clear();
+                if let Err(error)=self.release_session_panes().await {self.recover(error);}
+                self.publish();
                 continue;
             }
             if !self.input_acks.iter().any(|ack|ack.paste)
@@ -828,8 +842,9 @@ impl Actor {
                     let Some(value)=value else{break;};
                     if value["type"]=="shutdown"{break;}
                     if value["type"]=="visibility" {
-                        self.visible=!self.monitoring && value["visible"].as_bool().unwrap_or(true);
-                        if self.visible {
+                        hide_pending=self.monitoring || !value["visible"].as_bool().unwrap_or(true);
+                        if !hide_pending {
+                            self.visible=true;
                             park_data_at=None;
                             if self.phase=="connected" && self.data.is_none() && !self.selected_block.is_empty()
                                 && self.stream_recovery.is_none() {
@@ -839,20 +854,13 @@ impl Actor {
                             }
                             self.dirty=true;render_at=tokio::time::Instant::now();
                         }
-                        else {
-                            self.program_reader=ReaderCache::default();
-                            if self.program_task.take().is_some() {self.program_refresh=tokio::time::Instant::now();}
-                            park_data_at=Some(tokio::time::Instant::now()+Duration::from_secs(5));
-                            self.commands.clear();
-                            if let Err(error)=self.release_session_panes().await {self.recover(error);}self.publish();
-                        }
                         continue;
                     }
                     // Local scrollback does not issue RPCs or mutate input ownership.
                     // Render a scroll on the next loop pass instead of the next 16 ms slot: the view is
                     // sliding locally and runs out of overscan rows while it waits for this frame.
                     if value["type"]=="scroll" {self.execute_command(value).await;if self.dirty {render_at=tokio::time::Instant::now();}continue;}
-                    if is_input(&value) && self.restoring_stream() { continue; }
+                    if is_input(&value) && (hide_pending || self.restoring_stream()) { continue; }
                     if value["type"]=="detach_input" {
                         self.commands.discard_input();
                         continue;

@@ -708,6 +708,31 @@ async fn bounded_pipeline_removes_the_per_keystroke_round_trip_backlog() {
 }
 
 #[tokio::test]
+async fn hiding_a_server_drains_keys_behind_paste_before_disowning() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let (actor, _) = peer.actor(8, true).await;
+    let (tx, rx) = mpsc::channel(16);
+    tokio::join!(actor.run(rx), async {
+        tx.send(json!({"type":"paste","text":"echo ready"})).await.unwrap();
+        until(|| peer.writes.lock().unwrap().len() == 1).await;
+        input(&tx, "\r").await;
+        tx.send(json!({"type":"release"})).await.unwrap();
+        tx.send(json!({"type":"visibility","visible":false})).await.unwrap();
+        input(&tx, "late").await;
+        until(|| tx.capacity() == 16).await;
+        let released = || peer.methods.lock().unwrap().iter().any(|m| m == "session.disown_block");
+        assert!(!released());
+        peer.gate.add_permits(1);
+        until(|| peer.writes.lock().unwrap().len() == 2).await;
+        assert_eq!(*peer.writes.lock().unwrap(), ["echo ready", "\r"]);
+        assert!(!released());
+        peer.gate.add_permits(1);
+        until(released).await;
+        shutdown(&tx).await;
+    });
+}
+
+#[tokio::test]
 async fn paste_remains_a_barrier_even_with_eight_input_requests_allowed() {
     let peer = Peer::new(Duration::ZERO, false, false).await;
     let (actor, _) = peer.actor(8, true).await;

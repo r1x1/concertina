@@ -111,6 +111,9 @@ impl Commands {
         }
         Some(value)
     }
+    pub fn has_text(&self) -> bool {
+        self.bytes != 0
+    }
     pub fn clear(&mut self) {
         self.items.clear();
         self.bytes = 0;
