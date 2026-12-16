@@ -708,6 +708,38 @@ async fn bounded_pipeline_removes_the_per_keystroke_round_trip_backlog() {
 }
 
 #[tokio::test]
+async fn rejected_paste_stops_queued_and_late_enter_until_the_same_pane_acknowledges() {
+    // Exercise both queue admission and the larger serialized JSON request.
+    for text in ["x".repeat(1_048_577), "\n".repeat(550_000)] {
+        let peer = Peer::new(Duration::ZERO, false, false).await;
+        let (actor, shared) = peer.actor(8, true).await;
+        let mut dismiss = json!({"type":"dismiss_paste"});
+        actor.input_target().bind(&mut dismiss);
+        let (tx, rx) = mpsc::channel(16);
+        tokio::join!(actor.run(rx), async {
+            input(&tx, "echo ").await;
+            until(|| peer.writes.lock().unwrap().len() == 1).await;
+            tx.send(json!({"type":"paste","text":text})).await.unwrap();
+            input(&tx, "\r").await;
+            until(|| tx.capacity() == 16).await;
+            peer.gate.add_permits(8);
+            let blocked = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap()["pasteRejected"] == true;
+            until(blocked).await;
+            let mut stale = dismiss.clone();
+            stale["connectionEpoch"] = json!(0);
+            tx.send(stale).await.unwrap();
+            input(&tx, "\r").await;
+            tx.send(dismiss).await.unwrap();
+            until(|| !blocked()).await;
+            input(&tx, "edited").await;
+            until(|| peer.writes.lock().unwrap().len() >= 2).await;
+            assert_eq!(*peer.writes.lock().unwrap(), ["echo ", "edited"]);
+            shutdown(&tx).await;
+        });
+    }
+}
+
+#[tokio::test]
 async fn hiding_a_server_drains_keys_behind_paste_before_disowning() {
     let peer = Peer::new(Duration::ZERO, false, false).await;
     let (actor, _) = peer.actor(8, true).await;

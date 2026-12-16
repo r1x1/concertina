@@ -207,6 +207,15 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     MessageNotice(model.sessionActionError, error = true) { model.sessionActionError = "" }
 }
 
+@Composable internal fun RejectedPasteNotice(dismiss: () -> Unit) {
+    NoticeSurface(Modifier.widthIn(max = 360.dp)) {
+        NoticeLine("Paste failed", ChromeIcon.PASTE, error = true,
+            detail = "Check the command before pressing Enter. Try pasting less text or attach a file.") {
+            NoticeAction("Resume typing", primary = true, onClick = dismiss)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun ConcertinaWorkspace(
     model: RexModel, client: RexConnection, pages: MutableState<List<Page>>,
@@ -316,6 +325,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     if (recovery == null || browsing) {
         if (state.connected) MessageNotice(state.error, error = true)
         CloseNotice(state, ready, client::undoClose, closedLabel = lastClosedLabel)
+    }
+    if (ready && !browsing && client.pasteRejected(state)) {
+        val dismiss = { client.dismissRejectedPaste(state) }
+        androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) { RejectedPasteNotice(dismiss) }
     }
     fun showPane() {
         browserReturnTarget=null

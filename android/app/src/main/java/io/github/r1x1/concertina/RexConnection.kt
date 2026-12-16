@@ -214,6 +214,17 @@ internal class RexConnection(application: Application, private val scope: Corout
             "session" to current.selectedSession, "block" to current.selectedBlock)
     }
 
+    // JNI can refuse admission before the native actor sees the paste.
+    private var refusedPasteTarget by mutableStateOf<String?>(null)
+    internal fun pasteRejected(current: AppState) =
+        current.pasteRejected || (refusedPasteTarget != null && refusedPasteTarget == imageInputTarget())
+
+    internal fun dismissRejectedPaste(current: AppState) {
+        if (current.pasteRejected) command("dismiss_paste", "connectionEpoch" to current.connectionEpoch,
+            "session" to current.selectedSession, "block" to current.selectedBlock, "navigationId" to current.navigationId)
+        refusedPasteTarget = null
+    }
+
     private fun updateRecovery(old: AppState, next: AppState) {
         if (!next.connected || (pendingCreation == next.creationId &&
             (next.screen != null || next.error.isNotBlank() || next.selectedBlock.isBlank()))) {
@@ -769,6 +780,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun type(text: String) = sendInput(text)
 
     private fun sendInput(text: String, submit: Boolean = false, applyModifiers: Boolean = true) {
+        if (pasteRejected(state.value)) return
         if (!visible || !foreground || openingSession || !state.value.connected || !state.value.controlled || state.value.creating || navigationRequest.pending || text.isEmpty()) return
         flushImeComposition()
         val hideKeyboard = submit && !controlModifier && !altModifier && !shiftModifier &&
@@ -789,7 +801,16 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     fun scroll(lines: Int) {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"lines" to lines)}
     fun scrollToBottom() {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"bottom" to true)}
-    fun paste(text: String) { if (visible && foreground && !openingSession && state.value.connected && !state.value.creating && state.value.controlled && !navigationRequest.pending) {flushImeComposition();command("paste", "text" to text,"session" to state.value.selectedSession,"block" to state.value.selectedBlock,"navigationId" to state.value.navigationId,"connectionEpoch" to state.value.connectionEpoch)} }
+    fun paste(text: String) {
+        val current = state.value
+        if (!visible || !foreground || openingSession || !current.connected || current.creating ||
+            !current.controlled || navigationRequest.pending || pasteRejected(current)) return
+        flushImeComposition()
+        if (!command("paste", "text" to text, "session" to current.selectedSession, "block" to current.selectedBlock,
+                "navigationId" to current.navigationId, "connectionEpoch" to current.connectionEpoch)) {
+            refusedPasteTarget = imageInputTarget()
+        }
+    }
     fun resize(columns: Int, rows: Int) {
         resize(columns, rows, settleMillis = 150)
     }

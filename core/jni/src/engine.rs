@@ -100,6 +100,9 @@ impl Drop for Session {
 
 type InputReply = Pin<Box<dyn Future<Output = Result<Value>>>>;
 struct InputAck {target:Target,paste:bool,reply:InputReply}
+fn transport_failure(message: &str) -> bool {
+    message.contains("timed out") || message.contains("WebSocket")
+}
 // Kotlin's marker for Shift+Enter (TerminalInput.SHIFT_ENTER).
 const SHIFT_ENTER:&str="\x1b[13;2u";
 fn input_event(paste:bool,text:&str)->Value {
@@ -555,6 +558,7 @@ struct Actor {
     paused: bool,
     retry: Option<tokio::time::Instant>,
     uncertain_input: Option<Target>,
+    rejected_paste: Option<Target>,
     creation_id: u64,
     backoff: u64,
     dirty: bool,
@@ -660,6 +664,7 @@ impl Actor {
             paused: false,
             retry: None,
             uncertain_input: None,
+            rejected_paste: None,
             creation_id: 0,
             backoff: 1,
             dirty: false,
@@ -700,6 +705,9 @@ impl Actor {
     }
 
     fn publish(&mut self) {
+        if self.rejected_paste.as_ref().is_some_and(|target| *target != self.input_target() || self.phase != "connected") {
+            self.rejected_paste = None;
+        }
         self.mirror_waiting = self.mirror.waiting().map(str::to_owned).collect();
         if self.activity_dirty {
             let mut items=crate::progress::activity(&self.activity,&self.activity_panes,&self.progress_reports);
@@ -741,6 +749,7 @@ impl Actor {
             metadata["restoringStream"] = json!(self.restoring_stream());
             metadata["retryAtMs"] = json!(retry_at_ms);
             metadata["uncertainInput"] = json!(uncertain);
+            metadata["pasteRejected"] = json!(self.rejected_paste.is_some());
             metadata["creationId"] = json!(self.creation_id);
             shared.json = metadata.to_string();
             shared
@@ -803,9 +812,13 @@ impl Actor {
                 && self.commands.ready(self.input_acks.len(),self.input_limit,self.server_version_reply.is_none()) {
                 if let Some(value)=self.commands.pop(self.batch_text) {
                     if is_input(&value) {
+                        let paste = value["type"] == "paste";
                         if let Err(error) = self.send_input(value).await {
                             if selected_terminal_gone(&error) {self.handle_stream_error(error).await;}
-                            else {self.command_error(error,None,true);}
+                            else if paste && !transport_failure(&error.to_string()) {
+                                self.commands.discard_input();
+                                self.reject_paste();
+                            } else {self.command_error(error,None,true);}
                         }
                     } else {self.execute_command(value).await;}
                 }
@@ -861,6 +874,17 @@ impl Actor {
                     // sliding locally and runs out of overscan rows while it waits for this frame.
                     if value["type"]=="scroll" {self.execute_command(value).await;if self.dirty {render_at=tokio::time::Instant::now();}continue;}
                     if is_input(&value) && (hide_pending || self.restoring_stream()) { continue; }
+                    if value["type"] == "dismiss_paste" {
+                        if self.rejected_paste.as_ref().is_some_and(|target| target.matches(&value)) {
+                            self.rejected_paste = None;
+                            self.publish();
+                        }
+                        continue;
+                    }
+                    // The following Enter may still be in the Android channel, outside Commands.
+                    if self.rejected_paste.is_some() && matches!(value["type"].as_str(), Some("input" | "paste")) {
+                        continue;
+                    }
                     if value["type"]=="detach_input" {
                         self.commands.discard_input();
                         continue;
@@ -869,7 +893,15 @@ impl Actor {
                         self.execute_command(value).await;
                     } else if matches!(value["type"].as_str(),Some("monitor"|"connect"|"disconnect"|"pause"|"retry")) {
                         self.commands.clear();self.execute_command(value).await;
-                    } else if let Err(error)=self.commands.push(value,&self.input_target()) {self.error=error.to_string();self.publish();}
+                    } else {
+                        let target = self.input_target();
+                        let paste = value["type"] == "paste";
+                        if paste && value.get("connectionEpoch").is_some() && !target.matches(&value) {continue;}
+                        if let Err(error)=self.commands.push(value,&target) {
+                            if paste { self.reject_paste(); }
+                            else {self.error=error.to_string();self.publish();}
+                        }
+                    }
 
                 },
                 result=async {match self.input_acks.front_mut() {Some(ack)=>(&mut ack.reply).await,None=>pending().await}}=>{
@@ -2058,6 +2090,10 @@ impl Actor {
         if changed {self.publish();}
     }
 
+    fn reject_paste(&mut self) {
+        self.rejected_paste = Some(self.input_target());
+        self.publish();
+    }
     fn input_target(&self)->Target {
         Target {session:self.selected_session.clone(),block:self.selected_block.clone(),navigation:self.navigation_id,connection:self.connection_epoch}
     }
@@ -2068,7 +2104,7 @@ impl Actor {
         }
         self.creating=false;
         let message=error.to_string();
-        if message.contains("timed out") || message.contains("WebSocket") {
+        if transport_failure(&message) {
             self.recover(error);
             if input {self.uncertain_input=Some(self.input_target());self.notice="Request outcome is uncertain; input was not resent".into();self.publish();}
         } else if !superseded {self.error=message;self.publish();}

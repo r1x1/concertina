@@ -5,6 +5,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelsTest {
+    @Test fun pasteRejectionIsExplicitAndClearsOnTheNextNormalUpdate() {
+        assertTrue(AppState.parse("""{"revision":1,"phase":"connected","pasteRejected":true}""").pasteRejected)
+        assertFalse(AppState.parse("""{"revision":2,"phase":"connected"}""").pasteRejected)
+    }
+
     @Test fun semanticInputRequiresLiveInputMetadataAndTheBottomViewport() {
         val cells=listOf(TerminalCell(0,1,"",-1,0,1 shl 30,1))
         val screen=TerminalScreen(20,4,0,1,-1,0,cells,TerminalScroll(4,0,4),inputFlags=48)

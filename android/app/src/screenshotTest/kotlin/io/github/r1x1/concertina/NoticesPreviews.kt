@@ -24,6 +24,7 @@ fun NoticeCards() {
     val card = Modifier.widthIn(max = 360.dp)
     PreviewTheme {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            RejectedPasteNotice {}
             NoticeSurface(card) {
                 SavedFileNoticeContent(file, bytes, onShare = {}, onOpen = {})
             }
