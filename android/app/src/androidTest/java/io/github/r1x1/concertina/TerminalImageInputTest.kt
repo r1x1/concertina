@@ -4,6 +4,7 @@ import android.content.*
 import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputContentInfo
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,30 @@ class TerminalImageInputTest {
                 assertTrue(view.onKeyDown(code,android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,code)))
             }
             assertEquals(listOf("\u001b[2~","\u001bOP","\u001b[24~"),sent)
+        }
+    }
+    @Test fun imeKeyEventsAndEditorActionsFollowEnterPreferenceWithoutChangingHardwareEnter() {
+        instrumentation.runOnMainSync {
+            val sent = mutableListOf<String>()
+            val view = TerminalView(instrumentation.targetContext).apply {
+                controlled = true
+                onInput = { sent += it }
+                onImeSubmit = { sent += "submit" }
+            }
+            val input = view.onCreateInputConnection(EditorInfo())!!
+            val enter = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)
+            input.setComposingText("draft", 1)
+            input.sendKeyEvent(enter)
+            input.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            input.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_NUMPAD_ENTER))
+            input.performEditorAction(EditorInfo.IME_ACTION_SEND)
+            view.onKeyDown(enter.keyCode, enter)
+            assertEquals(listOf("draft", "\n", "\n", "\n", "\r"), sent)
+
+            view.imeEnterSubmits = true
+            input.sendKeyEvent(enter)
+            input.performEditorAction(EditorInfo.IME_ACTION_SEND)
+            assertEquals(listOf("submit", "submit"), sent.takeLast(2))
         }
     }
     @Test fun imeEnterSubmitsPendingTextAndLeavesNewlineAndPasteAsText() {

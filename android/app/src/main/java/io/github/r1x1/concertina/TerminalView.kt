@@ -1094,10 +1094,10 @@ class TerminalView(context: Context) : View(context) {
             private fun sendEnter() {
                 dismissImeSnapshot()
                 pendingCommit = false
-                val onSubmit = onImeSubmit
+                val onSubmit = onImeSubmit.takeIf { imeEnterSubmits }
                 if (onSubmit != null) onSubmit() else {
                     flush()
-                    onInput("\r")
+                    onInput(TerminalInput.imeKeys("\n", imeEnterSubmits))
                 }
             }
             fun flush() {
@@ -1204,7 +1204,7 @@ class TerminalView(context: Context) : View(context) {
                     }
                     edited();return true
                 }
-                if (imeEnterSubmits && event.hasNoModifiers() &&
+                if (event.hasNoModifiers() &&
                     (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
                     awake.activity();refreshCursorBlink()
                     sendEnter()
@@ -1215,9 +1215,7 @@ class TerminalView(context: Context) : View(context) {
             }
             override fun performEditorAction(actionCode: Int): Boolean {
                 if(!active()) return false
-                if (imeEnterSubmits) sendEnter() else {
-                    batchDepth=0;finishComposingText();flush();onInput("\r")
-                }
+                sendEnter()
                 return true
             }
         }
