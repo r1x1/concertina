@@ -145,13 +145,6 @@ See [BUILDING.md](BUILDING.md) for full build instructions, local release signin
 | Terminal file upload reservation & streaming protocol | [Terminal upload protocol](docs/REX_UPLOADS.md) |
 | Command-line session inspector & Ghostty viewer | [Rust probe & viewer](core/probe/README.md) |
 
-## Contributing & Bug Reports
-
-Bug reports and pull requests are welcome.
-
-- **Reporting a bug:** Open **Settings → About → Copy build info** in the app and attach it when opening a [GitHub issue](https://github.com/r1x1/concertina/issues/new).
-- **Submitting changes:** Follow [BUILDING.md](BUILDING.md) and run `task test` and `task lint` (plus `task preview` for UI changes) to verify your work before opening a pull request.
-
 ## Support, Acknowledgments & License
 
 Concertina is independent of Superlogical Rex. Maintenance is best effort, and compatibility with future Rex releases is not guaranteed.
