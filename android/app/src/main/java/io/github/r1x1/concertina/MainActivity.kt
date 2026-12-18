@@ -559,7 +559,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 if (!overviewOpen) dismissInput()
                                 overviewOpen = !overviewOpen
                             }) else null,
-                            onNewTab = { overviewOpen = false; client.createTab() },
+                            onNewTab = { overviewOpen = false; client.createTab(afterTab = window?.id) },
                             onBrowser = ::openWorkspaceFromPane,
                             onSelectPane = { id ->
                                 overviewOpen = false

@@ -159,6 +159,14 @@ fn pane_window<'a>(windows: &'a Value, block: &str) -> Option<&'a Value> {
     })
 }
 
+// Rex moves a tab before a neighbor. The new tab may already be in place.
+fn new_tab_move(windows: &Value, block: &str, after: &str) -> Option<(String, String)> {
+    let pair = windows.as_array()?.windows(2).find(|pair| pair[0]["id"] == after)?;
+    let before = pair[1]["id"].as_str()?;
+    let new_tab = pane_window(windows, block)?["id"].as_str()?;
+    (new_tab != before).then(|| (new_tab.to_owned(), before.to_owned()))
+}
+
 fn minimized_pane<'a>(windows: &'a Value, block: &str) -> Option<(&'a Value, &'a Value)> {
     let window = pane_window(windows, block)?;
     let pane = pane_layout(window).find(|pane| pane["id"] == block && pane["minimized"] == true)?;
@@ -2265,6 +2273,15 @@ impl Actor {
         }
         Ok(())
     }
+    async fn move_tab(&mut self, id: &str, before: Option<&str>) -> Result<()> {
+        let mut params = json!({"session_id":self.selected_session,"window_id":id});
+        if let Some(before) = before {
+            params["before_window_id"] = json!(before);
+        }
+        self.control.as_mut().context("not connected")?.call("session.move_window", params).await?;
+        self.refresh_view().await
+    }
+
     // Only an active tab needs a new attachment. Inactive tabs stay detached
     // until opened so moving one doesn't change the current terminal or claim it.
     async fn transfer_tab(&mut self, value: &Value) -> Result<Option<Value>> {
@@ -2685,12 +2702,9 @@ impl Actor {
                 let exists=|id:&str|self.windows.as_array().into_iter().flatten().any(|w|w["id"]==id);
                 ensure!(exists(id) && before.is_none_or(exists),"That tab is no longer available");
                 ensure!(before!=Some(id),"A tab cannot be moved before itself");
-                let mut params=json!({"session_id":self.selected_session,"window_id":id});
-                if let Some(before)=before {params["before_window_id"]=json!(before);}
                 self.error.clear();
-                self.control.as_mut().context("not connected")?.call("session.move_window",params).await?;
                 // Moving a window never opens/resizes a terminal or changes focus/ownership.
-                self.refresh_view().await?;
+                self.move_tab(id, before).await?;
             }
             "move_pane" => {
                 ensure!(self.visible && !self.paused && self.phase=="connected" && !self.creating,"Connect before moving panes");
@@ -2901,11 +2915,17 @@ impl Actor {
                     .await?;
                 let block = result["block_ids"][0]
                     .as_str()
-                    .context("Server created no terminal block")?
-                    .to_owned();
+                    .context("Server created no terminal block")?;
                 let keep_tiled=value["type"]=="new_pane" && value["keepTiled"]==true;
                 if keep_tiled {self.refresh_view().await?;}
-                self.open_block_with_layout(block,keep_tiled).await?;
+                self.open_block_with_layout(block.to_owned(),keep_tiled).await?;
+                // Opening the shell refreshes the order, including edits from other clients.
+                if kind == "new_tab"
+                    && let Some(after) = value["afterTab"].as_str().filter(|id| !id.is_empty())
+                    && let Some((id, before)) = new_tab_move(&self.windows, block, after)
+                {
+                    self.move_tab(&id, Some(&before)).await?;
+                }
                 self.creating = false;
                 self.publish();
             }

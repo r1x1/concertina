@@ -250,6 +250,14 @@ impl Peer {
                                         _ => json!({}),
                                     };
                                 }
+                                else if method == "session.move_window" {
+                                    assert_eq!(request["payload"], json!({"session_id":"session:test",
+                                        "window_id":"new","before_window_id":"next"}));
+                                }
+                                else if method == "session.new_window" && !views.lock().unwrap().is_empty() {
+                                    creations.lock().unwrap().push(request);
+                                    response["payload"] = json!({"window_id":"new","block_ids":["block:new"]});
+                                }
                                 else if matches!(method.as_str(), "session.create" | "session.new_window" | "session.new_split") {
                                     creations.lock().unwrap().push(request);
                                     response["error"]=json!({"code":"conflict","message":"fixture captured creation","status":409});
@@ -419,6 +427,37 @@ async fn wsl_home_survives_a_codex_title_and_metadata_refresh_but_shells_use_the
     let request = peer.creations.lock().unwrap().pop().unwrap();
     assert_eq!(request["payload"]["layout"]["block"]["options"]["args"],
         json!(["--cd", "/home/anon/repos/concertina"]));
+}
+
+#[tokio::test]
+async fn new_tab_inserts_after_the_header_tab_and_otherwise_appends() {
+    let view = |ids: &[&str]| {
+        let windows: Vec<_> = ids.iter().map(|id| {
+            let mut window = terminal_view(&[&format!("block:{id}")])["windows"][0].take();
+            window["window_id"] = json!(id);
+            window
+        }).collect();
+        json!({"windows": windows})
+    };
+    let appended = ["first", "test", "next", "new"];
+    let inserted = ["first", "test", "new", "next"];
+    for (after, reject_move) in [("test", false), ("", false), ("next", false), ("gone", false), ("test", true)] {
+        let peer = Peer::with_views(Duration::ZERO, false, false, false, false, false,
+            vec![view(&appended), view(&inserted)]).await;
+        let (mut actor, _) = peer.actor(1, false).await;
+        if after == "next" { actor.selected_block = "block:next".into(); }
+        actor.set_view(&view(&["first", "test", "next"]));
+        if reject_move { *peer.missing_method.lock().unwrap() = Some("session.move_window"); }
+        actor.execute_command(json!({"type":"new_tab","session":"session:test","afterTab":after})).await;
+        assert_eq!(peer.creations.lock().unwrap().len(), 1);
+        assert_eq!(peer.methods.lock().unwrap().iter().filter(|m| *m == "session.move_window").count(),
+            usize::from(after == "test"), "after {after}");
+        let ids: Vec<_> = actor.windows.as_array().unwrap().iter().map(|w| w["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, if after == "test" && !reject_move { inserted } else { appended });
+        assert_eq!(!actor.error.is_empty(), reject_move);
+        assert_eq!(actor.selected_block, "block:new");
+        assert!(!actor.creating);
+    }
 }
 
 #[tokio::test]
