@@ -493,6 +493,8 @@ struct RecentClose {
 #[path = "stream_recovery.rs"]
 mod stream_recovery;
 
+const RETRY_DELAYS_SECS: [u64; 5] = [1, 2, 4, 8, 15];
+
 struct Actor {
     latest_navigation: Arc<AtomicU64>,
     shared: Arc<Mutex<Shared>>,
@@ -561,7 +563,7 @@ struct Actor {
     uncertain_input: Option<Target>,
     rejected_paste: Option<Target>,
     creation_id: u64,
-    backoff: u64,
+    retries: usize,
     dirty: bool,
     preview_task: Option<PreviewTask>,
     catalog_previews: Option<CatalogPreviews>,
@@ -668,7 +670,7 @@ impl Actor {
             uncertain_input: None,
             rejected_paste: None,
             creation_id: 0,
-            backoff: 1,
+            retries: 0,
             dirty: false,
             preview_task: None,
             catalog_previews: None,
@@ -1304,9 +1306,16 @@ impl Actor {
         if input_pending {self.notice="Request outcome is uncertain; input was not resent".into();}
         self.set_error(error.to_string(), "");
         if self.endpoint.is_some() && !self.paused {
-            self.phase = "reconnecting".into();
-            self.retry = self.network_online.then(||tokio::time::Instant::now() + Duration::from_secs(self.backoff));
-            self.backoff = (self.backoff * 2).min(15);
+            self.retry = None;
+            if let Some(&seconds) = RETRY_DELAYS_SECS.get(self.retries) {
+                self.phase = "reconnecting".into();
+                if self.network_online {
+                    self.retry = Some(tokio::time::Instant::now() + Duration::from_secs(seconds));
+                    self.retries += 1;
+                }
+            } else {
+                self.phase = "offline".into();
+            }
         }
         self.publish();
     }
@@ -1462,7 +1471,6 @@ impl Actor {
         self.program_refresh=tokio::time::Instant::now();
         self.activity_initialized=false;self.activity_full=true;self.activity_refresh=tokio::time::Instant::now();
         self.error.clear();
-        self.backoff = 1;
         if !self.selected_session.is_empty() {
             let session = self.selected_session.clone();
             let attached = match &bootstrap {
@@ -1475,6 +1483,7 @@ impl Actor {
                 Err(error) if !missing_terminal(&error) => return Err(error),
                 _ => {
                     self.clear_ended_session(session);
+                    self.retries = 0;
                     self.publish();
                     return Ok(());
                 }
@@ -1530,6 +1539,8 @@ impl Actor {
             }
 
         }
+        // A failed session attach or stream open is still a failed attempt.
+        self.retries = 0;
         self.publish();
         Ok(())
     }
@@ -2375,6 +2386,7 @@ impl Actor {
                 self.startup_target = value["restoreSession"].as_str().filter(|s| !s.is_empty() && !self.monitoring)
                     .map(|s| (s.to_owned(), value["restoreBlock"].as_str().unwrap_or_default().to_owned()));
                 self.endpoint = Some(endpoint);
+                self.retries = 0;
                 self.network_online = value["online"].as_bool().unwrap_or(self.network_online);
                 self.server = server;
                 self.selected_session.clear();
@@ -2415,11 +2427,13 @@ impl Actor {
                 let network=value["type"]=="network";
                 // A tap may arrive after the timer fired or the connection already succeeded.
                 if !network && value["scheduled"] == true && (!self.network_online || self.connect_task.is_some()
-                    || (self.phase != "error" && (self.control.is_some() || self.retry.is_none()))) {
+                    || (!matches!(self.phase.as_str(), "error" | "offline") && (self.control.is_some() || self.retry.is_none()))) {
                     return Ok(());
                 }
                 if network {self.network_online=value["online"].as_bool().unwrap_or(true);}
                 if self.paused || self.endpoint.is_none() {return Ok(());}
+                // A route callback can advance a pending retry, but never restart a stopped server.
+                if network && self.phase == "offline" {return Ok(());}
                 // Android's default route may briefly disappear or change underneath
                 // an established VPN/TCP socket. A route callback is not a socket
                 // failure: keep the existing channels, ownership and in-flight input.
@@ -2439,7 +2453,8 @@ impl Actor {
                     // Validation of the same route is not a reason to restart a handshake.
                     return Ok(());
                 }
-                self.lose_connections();self.backoff=1;self.phase="reconnecting".into();
+                if !network { self.retries = 0; }
+                self.lose_connections();self.phase="reconnecting".into();
                 self.retry=self.network_online.then(tokio::time::Instant::now);self.error.clear();
                 self.notice=if self.network_online {"Reconnecting; input is paused"} else {"Waiting for network; input is paused"}.into();
                 self.publish();
@@ -3045,6 +3060,7 @@ impl Actor {
                 self.network_online = value["online"].as_bool().unwrap_or(self.network_online);
                 self.paused = false;
                 if self.endpoint.is_some() && self.control.is_none() {
+                    self.retries = 0;
                     self.retry = self.network_online.then(tokio::time::Instant::now);
                     self.phase = "reconnecting".into();
                     self.publish();
@@ -5396,6 +5412,40 @@ while True:
         clear_ownership_error(&mut uncertain);assert!(!uncertain.is_empty());
     }
 
+    #[tokio::test]
+    async fn offline_servers_wait_for_a_manual_retry_or_a_real_resume() {
+        let mut actor = navigation_actor();
+        actor.command(json!({"type":"connect","server":"https://example.invalid"})).await.unwrap();
+        for seconds in [1, 2, 4, 8, 15] {
+            let delay = Duration::from_secs(seconds);
+            let before = tokio::time::Instant::now();
+            actor.recover(anyhow::anyhow!("unreachable"));
+            let due = actor.retry.take().unwrap();
+            assert!(due >= before + delay && due <= tokio::time::Instant::now() + delay);
+            assert_eq!(actor.phase, "reconnecting");
+        }
+        actor.recover(anyhow::anyhow!("unreachable"));
+        let state: Value = serde_json::from_str(&actor.shared.lock().unwrap().json).unwrap();
+        assert_eq!(state["phase"], "offline");
+        assert!(state["retryAtMs"].is_null());
+        for online in [false, true] {
+            actor.command(json!({"type":"network","online":online,"force":true})).await.unwrap();
+        }
+        actor.command(json!({"type":"resume"})).await.unwrap();
+        assert_eq!(actor.phase, "offline");
+        assert!(actor.retry.is_none());
+
+        actor.command(json!({"type":"retry","scheduled":true})).await.unwrap();
+        assert!(actor.retry.unwrap() <= tokio::time::Instant::now());
+        assert_eq!(actor.retries, 0);
+        actor.recover(anyhow::anyhow!("unreachable"));
+        assert_eq!(actor.retries, 1);
+        actor.command(json!({"type":"pause"})).await.unwrap();
+        actor.command(json!({"type":"resume"})).await.unwrap();
+        assert_eq!(actor.retries, 0);
+        assert!(actor.retry.unwrap() <= tokio::time::Instant::now());
+    }
+
     #[test] fn route_handoffs_preserve_live_connections_until_io_fails() {
         let shared=Arc::new(Mutex::new(Shared {revision:0,json:String::new(),activity:Arc::default(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default()}));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
@@ -5409,6 +5459,7 @@ while True:
         runtime.block_on(actor.command(json!({"type":"network","online":false}))).unwrap();
         actor.recover(anyhow::anyhow!("actual socket failure"));
         assert_eq!(actor.phase,"reconnecting");assert!(!actor.controlled);assert!(actor.retry.is_none());
+        assert_eq!(actor.retries, 0);
         runtime.block_on(actor.command(json!({"type":"network","online":true}))).unwrap();
         assert!(actor.retry.is_some());assert_eq!(actor.selected_block,"b");
     }

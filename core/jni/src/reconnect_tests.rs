@@ -98,6 +98,7 @@ async fn reconnect(
     }));
     let mut actor = Actor::new(shared.clone(), Arc::new(crate::updates::Updates::default()));
     actor.endpoint = Some(endpoint);
+    actor.retries = 2;
     actor.phase = "reconnecting".into();
     actor.selected_session = DEAD.into();
     actor.selected_block = "block:b".into();
@@ -133,6 +134,7 @@ fn a_session_that_ended_while_away_reconnects_without_the_viewed_session() {
     let (actor, shared) = runtime.block_on(reconnect(Some(("session_not_found", 404)), None));
     // The handshake succeeded, so the client must not fall back into a reconnect loop.
     assert_eq!(actor.phase, "connected");
+    assert_eq!(actor.retries, 0);
     assert!(actor.selected_session.is_empty() && actor.selected_block.is_empty());
     assert!(actor.windows.as_array().unwrap().is_empty());
     assert!(!actor.controlled);
@@ -153,6 +155,7 @@ fn an_attach_failure_that_is_not_a_missing_session_still_asks_for_a_retry() {
         .unwrap();
     let (actor, _shared) = runtime.block_on(reconnect(Some(("internal", 500)), None));
     assert_eq!(actor.phase, "reconnecting");
+    assert_eq!(actor.retries, 3);
     assert!(actor.retry.is_some());
     // Preserve the target for the next handshake.
     assert_eq!(actor.selected_session, DEAD);
