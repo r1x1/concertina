@@ -28,7 +28,7 @@ android {
         applicationId = "io.github.r1x1.concertina"
         minSdk = 28
         targetSdk = 37
-        versionCode = 11
+        versionCode = 12
         versionName = dateVersion
         buildConfigField("String","GIT_REVISION","\"$revision\"")
         buildConfigField("boolean","LOCAL_CHANGES",modified.toString())
@@ -51,6 +51,11 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        create("stable") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".stable"
+            matchingFallbacks += "release"
+        }
         create("optimized") {
             initWith(getByName("release"))
             applicationIdSuffix = ".benchmark"
@@ -67,8 +72,10 @@ android {
         sourceSets.getByName(variant).setRoot("src/benchmarkTarget")
     }
 }
-androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
-    variant.packaging.jniLibs.useLegacyPackaging.set(true)
+androidComponents.onVariants { variant ->
+    if (variant.buildType == "release" || variant.buildType == "stable") {
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {

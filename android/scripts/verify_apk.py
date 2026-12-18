@@ -24,7 +24,10 @@ def main():
     tools = ndk / "toolchains/llvm/prebuilt" / host / "bin"
     parser=argparse.ArgumentParser();parser.add_argument("--apk",default="app/build/outputs/apk/debug/app-debug.apk");parser.add_argument("--require-release",action="store_true")
     parser.add_argument("--signer-sha256")
+    parser.add_argument("--variant", choices=("release", "stable"), default="release")
     args=parser.parse_args()
+    stable = args.variant == "stable"
+    package = "io.github.r1x1.concertina" + (".stable" if stable else "")
     apk=ROOT / args.apk
     env = os.environ.copy()
     studio = Path("/Applications/Android Studio.app/Contents/jbr/Contents/Home")
@@ -43,7 +46,7 @@ def main():
     version_name = re.search(r"(?m)^package: .*versionName='([^']*)'", badging).group(1)
     version_code = int(re.search(r"(?m)^package: .*versionCode='([0-9]+)'", badging).group(1))
     label = re.search(r"(?m)^application-label:'([^']*)'$", badging).group(1)
-    assert label == "Concertina", label
+    assert label == ("Concertina Stable" if stable else "Concertina"), label
     expected = {f"Java_io_github_r1x1_concertina_NativeBridge_{name}" for name in ["create", "command", "poll", "awaitUpdate", "readUpdate", "destroy", "uploadCreate", "uploadPoll", "uploadDestroy", "downloadCreate", "downloadPoll", "downloadDestroy", "probeServer", "forwardCreate", "forwardPoll", "forwardDestroy", "networkCommand"]}
     expected_compression = zipfile.ZIP_DEFLATED if args.require_release else zipfile.ZIP_STORED
     libraries = []
@@ -77,18 +80,21 @@ def main():
     analyzers = sorted((sdk / "cmdline-tools").glob("*/bin/apkanalyzer"))
     manifest = run([analyzers[-1], "manifest", "print", apk])
     if args.require_release:
-        assert 'package="io.github.r1x1.concertina"' in manifest
         assert 'android:usesCleartextTraffic="false"' in manifest
         assert 'android:allowBackup="false"' in manifest
         android = "{http://schemas.android.com/apk/res/android}"
         root = ET.fromstring(manifest)
+        assert root.attrib["package"] == package, root.attrib["package"]
         application = root.find("application")
+        for provider in application.findall("provider"):
+            for authority in provider.attrib[android + "authorities"].split(";"):
+                assert authority.startswith(package + "."), authority
         assert application.get(android + "extractNativeLibs", "true") == "true", "Release installer must extract the compressed native libraries"
         expected_permissions = {
             "android.permission." + name for name in (
                 "INTERNET", "ACCESS_LOCAL_NETWORK", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS",
                 "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_CONNECTED_DEVICE", "CHANGE_NETWORK_STATE")
-        } | {"io.github.r1x1.concertina.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+        } | {f"{package}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
         requested = {n.get(android + "name") for n in root if n.tag.startswith("uses-permission")}
         assert requested == expected_permissions, requested ^ expected_permissions
         def component_class(name):

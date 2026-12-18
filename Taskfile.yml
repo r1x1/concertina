@@ -64,6 +64,9 @@ tasks:
   build:
     desc: Build the unsigned ARM64 release APK from source
     cmds: ['{{.GRADLE}} :app:assembleRelease']
+  build:stable:
+    desc: Build the unsigned ARM64 stable APK
+    cmds: ['{{.GRADLE}} :app:assembleStable']
   release:
     desc: Build the signed APK, push commits and upload to the GitHub development release
     vars: &release_vars
