@@ -217,6 +217,16 @@ fun ConnectingRecoveryScreen() {
 }
 
 @PreviewTest
+@Preview(name = "offline", widthDp = 320, heightDp = 568, fontScale = 1.3f)
+@Composable
+fun OfflineRecoveryScreen() {
+    val pane = RecoveryPane(RecoveryKind.SERVER_OFFLINE, "Studio", "Atlas", "Shell", "", 0L, 0L, false, "")
+    PreviewTheme {
+        RecoveryScreen(pane, null, 14f, {}, {}, {})
+    }
+}
+
+@PreviewTest
 @Preview(name = "sakura", widthDp = 360, heightDp = 640, uiMode = UI_MODE_NIGHT_YES)
 @Composable
 fun ThemedRecoverySheet() {

@@ -13,7 +13,7 @@ class ConnectionRecoveryTest {
         val connected = AppState(phase = "connected")
         assertEquals(RecoveryKind.RESTORING, kind(lost))
         assertEquals(RecoveryKind.RESTORING, kind(connected.copy(restoringStream = true)))
-        assertEquals(RecoveryKind.RECONNECTING, kind(lost.copy(retryAtMs = 123)))
+        assertEquals(RecoveryKind.WAITING, kind(lost.copy(retryAtMs = 123)))
         assertEquals(RecoveryKind.OFFLINE, kind(lost.copy(retryAtMs = 123), network = false))
         assertEquals(RecoveryKind.COLD, kind(lost, frame = false))
         assertEquals(RecoveryKind.COLD, kind(connected, frame = false, restoring = true))
@@ -47,7 +47,8 @@ class ConnectionRecoveryTest {
     }
 
     @Test fun retryCopyTracksTheRealDeadlineAndNeverSuggestsAnInputReplay() {
-        val panel = RecoveryPane(RecoveryKind.RECONNECTING, "Studio", "Atlas", "Shell", "", 0, 9000, false, "")
+        val panel = RecoveryPane(RecoveryKind.WAITING, "Studio", "Atlas", "Shell", "", 0, 9000, false, "")
+        assertEquals("Can’t reach Studio", panel.heading)
         assertEquals("Trying again in 8 seconds.", panel.description(8))
         assertEquals("Trying again in 1 second.", panel.description(1))
         assertEquals("Trying to reach the server now…", panel.description(0))
@@ -56,6 +57,24 @@ class ConnectionRecoveryTest {
         assertEquals(RecoveryKind.OFFLINE, kind(failed, network = false))
         assertEquals(RecoveryKind.ERROR, kind(failed))
         assertNull(kind(AppState(phase = "preview")))
+    }
+
+    @Test fun stoppedServerStaysRequestedAndOffersRetryWithoutACountdown() {
+        val stopped = AppState.parse("""{"phase":"offline","retryAtMs":null,"uncertainInput":42}""")
+        assertEquals(RecoveryKind.SERVER_OFFLINE, kind(stopped))
+        assertEquals(RecoveryKind.OFFLINE, kind(stopped, network = false))
+        val panel = RecoveryPane(kind(stopped)!!, "Studio", "", "", "", 0, 0, true, "")
+        assertEquals("Server offline", panel.heading)
+        assertTrue(panel.description(0).contains("5 retries"))
+        assertTrue(ServerStatus(stopped.phase).maintained)
+        assertEquals("Server offline", ServerStatus(stopped.phase).label)
+        assertTrue(canRetryServer(stopped.phase, stopped.retryAtMs))
+        assertFalse(canRetryServer("disconnected", 0))
+        assertFalse(canRetryServer("reconnecting", 0))
+        assertEquals("Waiting to retry", ServerStatus("reconnecting", retryAtMs = 9000).label)
+        assertEquals("Reconnecting…", ServerStatus("reconnecting").label)
+        assertTrue(canRetryServer("reconnecting", 9000, 8999))
+        assertFalse(canRetryServer("reconnecting", 9000, 9000))
     }
 
     @Test fun unconfirmedInputIsSeparateFromRetryAndSurvivesAHandshake() {

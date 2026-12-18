@@ -195,13 +195,14 @@ data class ServerStatus(
     val label: String get() = when (phase) {
         "connected" -> "Connected"
         "connecting" -> "Connecting…"
-        "reconnecting" -> "Reconnecting…"
+        "reconnecting" -> if (retryAtMs > 0) "Waiting to retry" else "Reconnecting…"
+        "offline" -> "Server offline"
         "error" -> "Connection failed"
         "paused" -> "Paused"
         "preview" -> "Preview"
         else -> "Offline"
     }
-    val maintained: Boolean get()=phase in listOf("connected","connecting","reconnecting","paused")
+    val maintained: Boolean get()=phase in listOf("connected","connecting","reconnecting","paused","offline")
 }
 
 /** Materialize legacy app-wide routing once; all subsequent choices belong to endpoints. */

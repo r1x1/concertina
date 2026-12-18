@@ -92,7 +92,7 @@ class ConnectionChromeTest {
         assertEquals(cold, bounds())
     }
 
-    @Test fun pausedPaneOffersRetryOnlyWhileAnAttemptIsScheduled() {
+    @Test fun pausedPaneOffersRetryWhileWaitingAndWhenRetriesStop() {
         var state by mutableStateOf(pane(RecoveryKind.OFFLINE))
         var retries = 0
         var workspace = 0
@@ -106,16 +106,22 @@ class ConnectionChromeTest {
         ui.onNodeWithText("Workspace").performClick()
         ui.runOnIdle {
             assertEquals(1, workspace)
-            state = pane(RecoveryKind.RECONNECTING).copy(retryAt = System.currentTimeMillis() + 15000)
+            state = pane(RecoveryKind.WAITING).copy(retryAt = System.currentTimeMillis() + 15000)
         }
-        ui.onNodeWithText("Reconnecting to Studio").assertIsDisplayed()
+        ui.onNodeWithText("Can’t reach Studio").assertIsDisplayed()
+        ui.onNodeWithText("Reconnecting to Studio").assertDoesNotExist()
         ui.onNodeWithText("Retry now").performClick()
         ui.runOnIdle { assertEquals(1, retries); state = state.copy(uncertain = true) }
         ui.onNodeWithText("Your last input may have reached Studio. It won’t be resent.").assertIsDisplayed()
         ui.onNodeWithText("Reconnect").performClick()
-        ui.runOnIdle { assertEquals(2, retries); state = state.copy(retryAt = 0) }
+        ui.runOnIdle { assertEquals(2, retries); state = state.copy(kind = RecoveryKind.RECONNECTING, retryAt = 0) }
+        ui.onNodeWithText("Reconnecting to Studio").assertIsDisplayed()
         ui.onNodeWithText("Trying to reach the server now…").assertIsDisplayed()
         ui.onNodeWithText("Reconnect").assertDoesNotExist()
+        ui.runOnIdle { state = pane(RecoveryKind.SERVER_OFFLINE) }
+        ui.onNodeWithText("Server offline").assertIsDisplayed()
+        ui.onNodeWithText("Retry now").performClick()
+        ui.runOnIdle { assertEquals(3, retries) }
     }
 
     @Test fun quickRestoreKeepsPaneBoundsAndBlocksShortcutsUntilThePhoneGridReturns() {

@@ -157,7 +157,7 @@ private val BadgeSpacing = 4.dp
     val background = if (empty) colors.canvas else colors.surface
     val offline = pane.kind == RecoveryKind.OFFLINE
     val ended = pane.kind == RecoveryKind.ENDED
-    val failed = pane.kind == RecoveryKind.ERROR
+    val failed = pane.kind == RecoveryKind.ERROR || pane.kind == RecoveryKind.SERVER_OFFLINE
     val remaining by produceState(retrySeconds(pane.retryAt, System.currentTimeMillis()), pane.retryAt) {
         do {
             val now = System.currentTimeMillis()

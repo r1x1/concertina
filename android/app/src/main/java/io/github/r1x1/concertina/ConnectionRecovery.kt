@@ -1,7 +1,10 @@
 package io.github.r1x1.concertina
 
 /** Null means the existing interactive or read-only terminal owns the screen. */
-internal enum class RecoveryKind { RESTORING, RECONNECTING, OFFLINE, COLD, NEW_SESSION, ENDED, ERROR }
+internal enum class RecoveryKind { RESTORING, RECONNECTING, WAITING, SERVER_OFFLINE, OFFLINE, COLD, NEW_SESSION, ENDED, ERROR }
+
+internal fun canRetryServer(phase: String, retryAtMs: Long, now: Long = System.currentTimeMillis()) =
+    phase == "error" || phase == "offline" || retryAtMs > now
 
 internal fun recoveryKind(
     state: AppState,
@@ -16,7 +19,9 @@ internal fun recoveryKind(
     !state.connected && !requested -> null
     (!state.connected || state.restoringStream) && network == false -> RecoveryKind.OFFLINE
     state.phase == "error" -> RecoveryKind.ERROR
-    !state.connected && (state.retryAtMs > 0 || state.uncertainInput != null) -> RecoveryKind.RECONNECTING
+    state.phase == "offline" -> RecoveryKind.SERVER_OFFLINE
+    !state.connected && state.retryAtMs > 0 -> RecoveryKind.WAITING
+    !state.connected && state.uncertainInput != null -> RecoveryKind.RECONNECTING
     !state.connected -> if (hasFrame) RecoveryKind.RESTORING else RecoveryKind.COLD
     openingSession -> RecoveryKind.NEW_SESSION
     ended && state.selectedSession.isBlank() -> RecoveryKind.ENDED
@@ -54,6 +59,8 @@ internal data class RecoveryPane(
     val blank get() = kind == RecoveryKind.NEW_SESSION || kind == RecoveryKind.COLD || kind == RecoveryKind.ENDED
     val heading get() = when (kind) {
         RecoveryKind.OFFLINE -> "Waiting for network"
+        RecoveryKind.WAITING -> "Can’t reach $server"
+        RecoveryKind.SERVER_OFFLINE -> "Server offline"
         RecoveryKind.COLD -> "Connecting to $server"
         RecoveryKind.NEW_SESSION -> "Starting a session"
         RecoveryKind.ENDED -> "Session ended"
@@ -61,7 +68,8 @@ internal data class RecoveryPane(
         else -> "Reconnecting to $server"
     }
     fun description(seconds: Int): String = when (kind) {
-        RecoveryKind.OFFLINE -> "Concertina will reconnect to $server when your phone is back online."
+        RecoveryKind.OFFLINE -> "Your phone needs a network connection to reach $server."
+        RecoveryKind.SERVER_OFFLINE -> "Couldn’t reach $server after 5 retries. You can try again now or reopen the app later."
         RecoveryKind.COLD -> if (session.isBlank()) "Opening your last session." else "Opening your last session, $session."
         RecoveryKind.NEW_SESSION -> "Opening a new shell on $server."
         RecoveryKind.ENDED -> "${session.ifBlank { "Your session" }} closed on $server. Choose another session or start a new one."

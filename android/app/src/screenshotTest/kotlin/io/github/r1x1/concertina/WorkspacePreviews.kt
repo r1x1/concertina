@@ -30,6 +30,24 @@ fun WorkspaceFeedback() {
 }
 
 @PreviewTest
+@Preview(name = "retry", widthDp = 272, fontScale = 1.25f)
+@Composable
+fun WorkspaceRetry() {
+    PreviewTheme {
+        Column {
+            for (status in listOf(ServerStatus("reconnecting", retryAtMs = 9000), ServerStatus("offline"))) {
+                ServerSectionHeader(
+                    server = ServerProfile("preview", "Studio", "https://studio"), connection = status,
+                    waitingForNetwork = false, incomplete = false, expanded = true, sessionCount = 0,
+                    activity = "", activityState = ActivityState.IDLE, activityProgress = null, activityPulsing = false,
+                    onToggle = {}, onNewSession = null, onConnect = {}, onEdit = null,
+                )
+            }
+        }
+    }
+}
+
+@PreviewTest
 @Preview(name = "sidebar", widthDp = 272)
 @Composable
 fun WorkspaceBranches() {

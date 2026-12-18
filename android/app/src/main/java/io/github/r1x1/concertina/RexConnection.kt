@@ -316,7 +316,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun retryNow(scheduled: Boolean = false) {
         if (!foreground || savedEndpoint.isBlank()) return
         val current = state.value
-        if (scheduled && current.phase != "error" && current.retryAtMs <= System.currentTimeMillis()) return
+        if (scheduled && !canRetryServer(current.phase, current.retryAtMs)) return
         cancelKeyRepeats()
         resizeJob?.cancel()
         activation.resume()

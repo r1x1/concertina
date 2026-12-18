@@ -325,7 +325,7 @@ internal fun mergeWorkspaceCatalog(
             } else connection
             val connected = connection.connected
             val retry = requested && model.networkAvailable != false &&
-                (displayStatus.phase == "error" || displayStatus.retryAtMs > System.currentTimeMillis())
+                canRetryServer(displayStatus.phase, displayStatus.retryAtMs)
             val canCreate = if (local) ready && !preview else connected
             val status = serverStatus[group.server.id to group.server.endpoint]
             val working = (local && state.workingBlocks.isNotEmpty()) ||
