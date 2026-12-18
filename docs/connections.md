@@ -29,4 +29,6 @@ The built-in client connects to the control server and network services needed t
 
 In **Workspace → ⋮ → Servers**, tap the pencil beside a server. Changing its URL removes its saved port forwards and cancels active file transfers. When you tap **Save**, connected servers reconnect at the new address. Disconnected servers stay offline.
 
+To disable a server, turn off **Server enabled** and tap **Save**. The server stays in Workspace with a **Disabled** label. Concertina stops connections, background alerts, file transfers and port forwards for that server. Tap its pencil to turn it back on and save. If Concertina was maintaining a connection, it reconnects automatically. Saved port forwards can be restarted manually.
+
 **Remote clipboard** is off by default. To let the active server replace the phone’s clipboard, enable it in **Settings → Network**. Removing a server clears that URL’s clipboard permission and SSH key assignment. Removing the last SSH entry for a host and port also clears its trusted fingerprint.

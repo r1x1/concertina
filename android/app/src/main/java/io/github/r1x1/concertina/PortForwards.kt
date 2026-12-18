@@ -45,7 +45,7 @@ internal data class ForwardLinkNotice(
 
 internal fun connectedForwardServer(servers: List<ForwardServer>,serverId: String,endpoint: String): ForwardServer? =
     servers.firstOrNull {
-        it.profile.id==serverId && it.profile.endpoint==endpoint && it.connected && it.session.isNotBlank()
+        it.profile.enabled && it.profile.id==serverId && it.profile.endpoint==endpoint && it.connected && it.session.isNotBlank()
     }
 
 internal object PortForwards {

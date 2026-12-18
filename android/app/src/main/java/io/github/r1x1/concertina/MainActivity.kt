@@ -255,7 +255,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     var swipeSidebar by rememberSaveable { mutableStateOf(false) }
     val paneTarget = session to selected
     val noPane = ready && selected.isBlank() && recovery == null
-    val disconnected = !preview && !state.connected && !client.hasScreen && !model.hasRequestedConnections
+    val disconnected = !model.activeServer.enabled ||
+        (!preview && !state.connected && !client.hasScreen && !model.hasRequestedConnections)
     val browsing = (browserOpen && !model.openFocusedPane) || noPane || disconnected
     val canReturnToPane = browserReturnTarget == paneTarget && when {
         recovery != null -> true
@@ -755,13 +756,15 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                     LaunchedEffect(editingServerId) { back() }
                 } else {
                     ServerEditor(server, onClose = ::back, status = model.serverStatuses[server?.id] ?: ServerStatus(),
+                        disabledEndpoints = model.servers.filterNot { it.enabled }.map { it.endpoint }.toSet(),
                         backDescription = if (parents.lastOrNull() == Page.SERVERS) "Back to servers" else "Back to workspace",
                         onDisconnect = server?.takeIf { model.connectionRequested(it.id) || model.serverStatuses[it.id]?.maintained == true }
                             ?.let { profile -> { model.disconnectServer(profile.id) } },
                         onRemove = server?.let { profile -> { model.forgetServer(profile.id) } },
                         urlChangeImpact = model::serverUrlChangeImpact,
                         onSave = { profile ->
-                            model.saveServer(server?.id, profile.label, profile.endpoint, profile.icon, profile.windowsShell, profile.wslDistribution)
+                            model.saveServer(server?.id, profile.label, profile.endpoint, profile.icon, profile.windowsShell,
+                                profile.wslDistribution, profile.enabled)
                         })
                 }
             }

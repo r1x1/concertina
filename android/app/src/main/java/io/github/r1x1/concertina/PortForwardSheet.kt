@@ -61,8 +61,8 @@ import androidx.compose.ui.unit.dp
                         onSelect = { editor = it.host to it.port.toString() })
                 }
                 PortForwards.items.groupBy {it.serverId.ifBlank {it.endpoint}}.forEach {(serverId,entries)->
+                    val profile=servers.firstOrNull {it.profile.id==serverId}?.profile
                     item(key="server:$serverId") {
-                        val profile=servers.firstOrNull {it.profile.id==serverId}?.profile
                         Row(Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,top=14.dp,bottom=6.dp),
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             ServerGlyph(profile?.icon ?: ServerIcon.GLOBE,Modifier.size(16.dp))
@@ -99,7 +99,8 @@ import androidx.compose.ui.unit.dp
                                 }
                             }
                             if(item.error.isNotBlank()) Text(item.error,Modifier.padding(start=68.dp,bottom=4.dp),style=SettingsType.detail,color=MaterialTheme.colorScheme.error)
-                            else if(!item.running && !canStart) Text("Connect ${item.server} to start this forward.",
+                            else if(!item.running && !canStart) Text(
+                                if (profile?.enabled == false) "${profile.label} is disabled." else "Connect ${item.server} to start this forward.",
                                 Modifier.padding(start=68.dp,end=16.dp,bottom=6.dp),style=SettingsType.detail,
                                 color=MaterialTheme.colorScheme.onSurfaceVariant)
                             if(item.address.isNotBlank() && item.phase=="active") Row(Modifier.padding(start=68.dp).heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -205,7 +206,12 @@ private enum class ForwardError(val message: String) {
                     containerColor = colors.surfaceContainerHigh, border = colors.raisedMenuBorder()) {
                     servers.forEach {target->
                         val available=target.connected && target.session.isNotBlank()
-                        DropdownMenuItem(text={Text(target.profile.label+if(available) "" else " · connect first",style=SettingsType.row)},
+                        val label = when {
+                            !target.profile.enabled -> "${target.profile.label} · disabled"
+                            !available -> "${target.profile.label} · connect first"
+                            else -> target.profile.label
+                        }
+                        DropdownMenuItem(text={Text(label,style=SettingsType.row)},
                             leadingIcon={ServerGlyph(target.profile.icon,Modifier.size(19.dp))},enabled=available,
                             onClick={serverId=target.profile.id;serverMenu=false;clearError(ForwardError.SERVER_UNAVAILABLE)})
                     }

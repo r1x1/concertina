@@ -8,6 +8,32 @@ import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 
 @PreviewTest
+@Preview(name = "disabled", widthDp = 320)
+@Preview(name = "large-text", widthDp = 320, fontScale = 1.5f)
+@Composable
+fun DisabledServer() {
+    PreviewTheme {
+        val server = ServerProfile("studio", "Studio", "https://studio.example", enabled = false)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ServerSectionHeader(
+                server = server, connection = ServerStatus(), waitingForNetwork = false, incomplete = false,
+                expanded = false, sessionCount = 0, activity = "", activityState = ActivityState.IDLE,
+                activityProgress = null, activityPulsing = false, onToggle = {}, onNewSession = null,
+                onConnect = null, onEdit = {}, modifier = Modifier.width(272.dp),
+            )
+            ServerDrawerRow(server, ServerStatus(), selected = false, unread = false, working = false,
+                onSelect = {}, onEdit = {})
+            ServerNetworkStatusCard(server.label, ServerNetworkRoute.PHONE, connected = false, enabled = false)
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ServerEnabledRow(saved = true, checked = true, busy = false) {}
+                ServerEnabledRow(saved = true, checked = false, busy = false) {}
+                ServerEnabledRow(saved = false, checked = false, busy = false) {}
+            }
+        }
+    }
+}
+
+@PreviewTest
 @Preview(name = "incomplete", widthDp = 272)
 @Preview(name = "large-text", widthDp = 272, fontScale = 1.5f)
 @Composable

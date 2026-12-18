@@ -103,14 +103,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 ) {
     val colors=MaterialTheme.colorScheme
     val failed=status.phase=="error"
-    val connection=status.label
+    val connection=if (server.enabled) status.label else "Disabled"
     val accessibilityStatus=listOfNotNull(connection,"Viewing".takeIf {selected},"Working".takeIf {working},
         "Unread activity".takeIf {unread}).joinToString(", ")
     val labelColor=if(selected) colors.primary else colors.onSurface
     Row(Modifier.fillMaxWidth().background(colors.surface).padding(end=12.dp),
         verticalAlignment=Alignment.CenterVertically) {
         Row(Modifier.weight(1f).heightIn(min=64.dp)
-            .selectable(selected,enabled = !reordering,role=Role.RadioButton,onClick=onSelect)
+            .selectable(selected,enabled = server.enabled && !reordering,role=Role.RadioButton,onClick=onSelect)
             .semantics {
                 contentDescription="Server ${server.label}"
                 stateDescription=accessibilityStatus
@@ -126,7 +126,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(server.label,Modifier.weight(1f),style=SettingsType.paneTitle,
                         color=labelColor,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    Text(status.version.takeIf {status.connected && it.isNotBlank()} ?: connection,
+                    Text(status.version.takeIf {server.enabled && status.connected && it.isNotBlank()} ?: connection,
                         Modifier.widthIn(max=118.dp),style=SettingsType.paneDetail,
                         color=if(failed) colors.error else colors.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
@@ -150,6 +150,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     server: ServerProfile?,onClose: ()->Unit,status: ServerStatus=ServerStatus(),
     onDisconnect: (() -> Unit)?=null,onRemove: (() -> Unit)?=null,backDescription: String="Back to servers",
     urlChangeImpact: (String)->ServerUrlChangeImpact={ServerUrlChangeImpact()},
+    disabledEndpoints: Set<String> = emptySet(),
     onSave: (ServerProfile)->String?,
 ) {
     fun tailnetRunning(status: org.json.JSONObject)=status.optJSONObject("tailscale")?.optString("BackendState")=="Running"
@@ -158,6 +159,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val savedRoute=remember(server?.endpoint) {NetworkSettings.route(server?.endpoint.orEmpty())}
     val savedKey=remember(server?.endpoint) {NetworkSettings.selectedKey(server?.endpoint.orEmpty())}
     var name by rememberSaveable(server?.id) {mutableStateOf(server?.label.orEmpty())}
+    var enabled by rememberSaveable(server?.id) { mutableStateOf(server?.enabled ?: true) }
     var endpoint by rememberSaveable(server?.id) {mutableStateOf(server?.endpoint.orEmpty())}
     var icon by rememberSaveable(server?.id) {mutableStateOf(server?.icon ?: ServerIcon.GLOBE)}
     var distribution by rememberSaveable(server?.id) { mutableStateOf(server?.wslDistribution ?: DEFAULT_WSL_DISTRIBUTION) }
@@ -183,7 +185,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val reachable = status.connected && savedConnection
     val windowsShell = shellChoice.takeIf { shellEndpoint == normalized } ?: WindowsShell.WSL
 
-    val checkAllowed=normalized!=null && !busy && !networkOpen
+    // A draft cannot lift the saved restriction before Save, even in Add server.
+    val checkAllowed=enabled && server?.enabled != false && normalized!=null &&
+        normalized !in disabledEndpoints && !busy && !networkOpen
     val checkingKey=selectedKey.takeIf {ssh}
     var urlCheck by remember(normalized,route,checkingKey,checkAllowed,tailnetConnected) {
         mutableStateOf<ServerUrlCheck>(ServerUrlCheck.Editing)
@@ -238,7 +242,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         if(busy) return
         val profile = runCatching {
             ServerProfile.create(name, endpoint, icon = icon, windowsShell = windowsShell,
-                wslDistribution = distribution.trim().ifEmpty {DEFAULT_WSL_DISTRIBUTION})
+                wslDistribution = distribution.trim().ifEmpty {DEFAULT_WSL_DISTRIBUTION}, enabled = enabled)
         }.getOrElse { error = it.message; return }
         if(server!=null && profile.endpoint!=server.endpoint && urlChangeImpact(server.id).requiresConfirmation) {
             pendingUrlChange=profile
@@ -266,6 +270,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 OutlinedTextField(name,{name=it;error=null},Modifier.weight(1f),
                     label={Text(if(server==null) "Name (optional)" else "Name")},singleLine=true,
                     enabled=!busy,textStyle=SettingsType.body,shape=shape)
+            }
+            if (server != null) {
+                ServerEnabledRow(server.enabled, enabled, busy) { enabled = it }
             }
             val connectionNetwork: @Composable ()->Unit = {
                 Column {
@@ -322,10 +329,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             if(server==null && normalized!=null) connectionNetwork()
             if(ssh) SshKeyEditor(selectedKey,enabled=!busy) {selectedKey=it}
             error?.let {Text(it,color=colors.error,style=SettingsType.detail)}
-            if(server!=null && (onDisconnect!=null || onRemove!=null)) {
+            if(server!=null && ((enabled && onDisconnect!=null) || onRemove!=null)) {
                 HorizontalDivider(color=colors.outlineVariant.copy(alpha=.55f))
                 Column {
-                    if(onDisconnect!=null) TextButton(onClick={confirmation=ServerConfirmation.DISCONNECT},enabled=!busy) {
+                    if(enabled && onDisconnect!=null) TextButton(onClick={confirmation=ServerConfirmation.DISCONNECT},enabled=!busy) {
                         ChromeSymbol(ChromeIcon.UNPLUG,Modifier.size(18.dp),LocalContentColor.current)
                         Spacer(Modifier.width(8.dp))
                         Text("Disconnect server",style=SettingsType.row)
@@ -358,6 +365,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             }},
             confirmButton={TextButton(onClick={pendingUrlChange=null;save(profile)}) {Text("Change URL")}},
             dismissButton={TextButton(onClick={pendingUrlChange=null}) {Text("Cancel")}})
+    }
+}
+
+@Composable internal fun ServerEnabledRow(saved: Boolean, checked: Boolean, busy: Boolean, onChange: (Boolean) -> Unit) {
+    val detail = when {
+        saved && !checked -> "Saving stops connections, transfers and port forwards."
+        !saved && checked -> "Save to allow connections again."
+        !checked -> "Visible in Workspace. Connections are off."
+        else -> ""
+    }
+    Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp))) {
+        SettingsToggleRow("Server enabled", detail, checked, enabled = !busy, onChange = onChange)
     }
 }
 

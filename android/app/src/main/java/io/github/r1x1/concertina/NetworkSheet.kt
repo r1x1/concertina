@@ -72,7 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=20.dp),
             verticalArrangement=Arrangement.spacedBy(0.dp)) {
             if(server!=null && server.endpoint.isNotBlank()) {
-                ServerNetworkStatusCard(server.label,NetworkSettings.route(server.endpoint),serverConnected)
+                ServerNetworkStatusCard(server.label,NetworkSettings.route(server.endpoint),serverConnected,server.enabled)
                 var allowed by remember(server.endpoint) { mutableStateOf(NetworkSettings.remoteClipboardAllowed(server.endpoint)) }
                 SettingsToggleRow("Remote clipboard","Allow ${server.label} to replace the phone clipboard.",allowed) {
                     allowed=it
@@ -142,7 +142,7 @@ internal fun tailscaleStatusLabel(state: String)=when(state) {
     "Off"->"Not set up";"Stopped"->"Stopped";"Starting"->"Connecting…";else->"Not connected"
 }
 
-@Composable internal fun ServerNetworkStatusCard(name: String,route: ServerNetworkRoute,connected: Boolean) {
+@Composable internal fun ServerNetworkStatusCard(name: String,route: ServerNetworkRoute,connected: Boolean,enabled: Boolean = true) {
     Column {
         Text("Current server",Modifier.padding(start=16.dp,end=16.dp,top=18.dp,bottom=8.dp),
             style=SettingsType.section,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -153,7 +153,7 @@ internal fun tailscaleStatusLabel(state: String)=when(state) {
                 Text(name,style=SettingsType.row,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(route.label,style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(if(connected) "Connected" else "Disconnected",style=SettingsType.detail,
+            Text(if(!enabled) "Disabled" else if(connected) "Connected" else "Disconnected",style=SettingsType.detail,
                 color=if(connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

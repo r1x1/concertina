@@ -824,7 +824,11 @@ private val WorkspaceOutlineEndPadding = 8.dp
             .semantics(mergeDescendants = true) { onLongClick(label = menuLabel) { showMenu(); true } }
         else -> Modifier
     }
-    val connectionLabel = if (waitingForNetwork) "Waiting for network" else connection.label
+    val connectionLabel = when {
+        !server.enabled -> "Disabled"
+        waitingForNetwork -> "Waiting for network"
+        else -> connection.label
+    }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (onEdit != null) {
             Box(Modifier.align(Alignment.Bottom)) {
@@ -898,7 +902,9 @@ private val WorkspaceOutlineEndPadding = 8.dp
                 }
             }
         }
-        if (onConnect != null) {
+        if (!server.enabled) {
+            if (onEdit != null) ChromeButton(ChromeIcon.EDIT, "Edit server ${server.label}", onClick = onEdit)
+        } else if (onConnect != null) {
             val label = when {
                 connection.phase == "disconnected" -> "Connect"
                 connection.uncertainInput -> "Reconnect"

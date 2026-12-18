@@ -33,6 +33,7 @@ class ForwardPolicyTest {
         val original=ServerProfile.create("Original","https://original.example","server")
         val replacement=ServerProfile.create("Replacement","https://replacement.example","server")
         assertNotNull(connectedForwardServer(listOf(ForwardServer(original,"session",true)),original.id,original.endpoint))
+        assertNull(connectedForwardServer(listOf(ForwardServer(original.copy(enabled=false),"session",true)),original.id,original.endpoint))
         assertNull(connectedForwardServer(listOf(ForwardServer(original,"session",false)),original.id,original.endpoint))
         assertNull(connectedForwardServer(listOf(ForwardServer(original,"",true)),original.id,original.endpoint))
         assertNull(connectedForwardServer(listOf(ForwardServer(replacement,"session",true)),original.id,original.endpoint))

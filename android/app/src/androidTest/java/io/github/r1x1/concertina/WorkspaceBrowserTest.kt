@@ -771,6 +771,38 @@ class WorkspaceBrowserTest {
         }
     }
 
+    @Test fun disabledServerRemainsEditableWithoutProbingOrConnecting() {
+        MockWebServer().use { peer ->
+            peer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            peer.start(InetAddress.getByName("127.0.0.1"), 0)
+            val server = mac.copy(endpoint = "http://127.0.0.1:${peer.port}")
+            loadSavedServers(listOf(server.copy(enabled = false)))
+            ui.setContent { ConcertinaTheme(false, ThemeCatalog.defaults[1]) { ConcertinaApp(model) } }
+            val toggle = ui.onNodeWithText("Server enabled")
+            ui.onNodeWithText(server.label).assertIsDisplayed()
+            ui.onNodeWithText("Disabled").assertIsDisplayed()
+            val connect = ui.onNodeWithContentDescription("Connect to ${server.label}")
+            connect.assertDoesNotExist()
+            ui.onNodeWithContentDescription("Edit server ${server.label}").performClick()
+            ui.mainClock.advanceTimeBy(1_000)
+            toggle.assertIsOff().performClick()
+            // Even a pending enable must wait for Save before checking the URL.
+            ui.mainClock.advanceTimeBy(1_000)
+            assertNull(peer.takeRequest(1, TimeUnit.SECONDS))
+            ui.onNodeWithText("Save").performClick()
+            ui.waitUntil(5_000) { model.activeServer.enabled }
+            connect.assertIsDisplayed()
+            ui.runOnIdle { assertFalse(model.hasRequestedConnections) }
+            openActions(server.label)
+            ui.onNode(hasText("Edit server") and hasAnyAncestor(isPopup())).performClick()
+            toggle.assertIsOn().performClick()
+            ui.onNodeWithText("Save").performClick()
+            ui.waitUntil(5_000) { !model.activeServer.enabled }
+            connect.assertDoesNotExist()
+            ui.onNodeWithText("Disabled").assertIsDisplayed()
+        }
+    }
+
     @Test fun disablingSuspendsTheConnectionAcrossRestartsUntilReenabled() {
         MockWebServer().use { peer ->
             repeat(2) { peer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) }
