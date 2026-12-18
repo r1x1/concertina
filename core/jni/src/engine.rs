@@ -4,7 +4,7 @@ use futures_util::{Stream, StreamExt, stream};
 use concertina_core::{
     control::{Control, PROGRAM_RESUME_API_REVISION, RpcError, Trace, UNDO_CLOSE_API_REVISION},
     data::{Data, Resume, block_closed},
-    ghostty::{Frame, Replica, Terminal},
+    ghostty::{Frame, Replica, ResizeMode, Terminal},
     transport::Endpoint,
 };
 use serde_json::{Value, json};
@@ -291,6 +291,12 @@ impl ServerVersion {
 
     fn is_windows(&self) -> bool {
         self.platform.split('_').next() == Some("windows")
+    }
+
+    // A stream can open before server.version arrives. Use the current platform
+    // when consuming resize events, including for an existing WSL pane.
+    fn resize_mode(&self) -> ResizeMode {
+        if self.is_windows() { ResizeMode::KeepActiveRows } else { ResizeMode::PullScrollback }
     }
 
     fn shell_layout(&self, cwd: Option<&str>, preference: Option<&str>) -> Value {
@@ -964,7 +970,8 @@ impl Actor {
                 chunk=async {match &mut self.data{Some(d)=>d.read().await,None=>pending().await}}=>{
                     match chunk {
                         Ok(chunk)=>{
-                            let result=self.replica.as_mut().context("terminal replica missing").and_then(|r|r.feed(&chunk));
+                            let result=self.replica.as_mut().context("terminal replica missing")
+                                .and_then(|r|r.feed_with_resize_mode(&chunk, self.server_version.resize_mode()));
                             if let Err(e)=result {
                                 self.set_error(format!("Terminal state could not be decoded: {e}"), "");
                                 self.cancel_stream_recovery();self.data=None;self.replica=None;self.data_resume=None;self.phase="error".into();self.controlled=false;self.publish();
@@ -980,7 +987,7 @@ impl Actor {
                 },
                 event = self.mirror.next(), if self.visible && active && self.control.is_some() => {
                     if let Some(endpoint) = self.endpoint.as_ref() {
-                        if let Some(block) = self.mirror.handle(event, endpoint) {
+                        if let Some(block) = self.mirror.handle(event, endpoint, self.server_version.resize_mode()) {
                             self.refresh_after_stream_close(Some(block)).await;
                         } else {
                             self.publish_mirror_status();
@@ -1008,7 +1015,7 @@ impl Actor {
                         continue;
                     }
                     let keep=if let (Ok(bytes),Some(pane))=(chunk,self.retained_floating.as_mut()) {
-                        let ok=pane.replica.feed(&bytes).is_ok();
+                        let ok=pane.replica.feed_with_resize_mode(&bytes, self.server_version.resize_mode()).is_ok();
                         // Inactive terminals must not replay clipboard writes or old
                         // status events when restored; control events track status.
                         pane.replica.events.clear();pane.replica.clipboard_write=None;
@@ -2504,6 +2511,7 @@ impl Actor {
                         self.endpoint.clone().context("no server")?,
                         self.selected_session.clone(),
                         ids,
+                        self.server_version.resize_mode(),
                     ));
                 }
             }
@@ -2529,10 +2537,11 @@ impl Actor {
                     && let Some(endpoint)=self.endpoint.clone() {
                     let batches=catalog_preview_batches(&value["items"],&self.pane_catalog,&self.selected_session,&self.windows);
                     if !batches.is_empty() {
+                        let mode = self.server_version.resize_mode();
                         self.catalog_previews=Some(Box::pin(stream::iter(batches).then(move |(session,ids)| {
                             let endpoint=endpoint.clone();
                             async move {
-                                preview_task(endpoint,session.clone(),ids).await.unwrap_or_default().into_iter()
+                                preview_task(endpoint,session.clone(),ids,mode).await.unwrap_or_default().into_iter()
                                     .map(|(id,frame)|(format!("\0{session}\0{id}"),frame)).collect()
                             }
                         })));
@@ -3188,7 +3197,7 @@ impl Actor {
                 tokio::select! {
                     result = self.control.as_mut().unwrap().pump_until(&request) => result?,
                     chunk = self.data.as_mut().unwrap().read() => {
-                        self.replica.as_mut().unwrap().feed(&chunk?)?;
+                        self.replica.as_mut().unwrap().feed_with_resize_mode(&chunk?, self.server_version.resize_mode())?;
                         self.dirty=true;
                         self.update_apcs();
                     }
@@ -3416,7 +3425,7 @@ fn catalog_preview_batches(requests: &Value, catalog: &Value, current: &str, win
     batches
 }
 
-fn preview_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> PreviewTask {
+fn preview_task(endpoint: Endpoint, session: String, ids: Vec<String>, mode: ResizeMode) -> PreviewTask {
     Box::pin(async move {
         tokio::time::timeout(Duration::from_secs(5), async {
             let mut control = Control::connect(endpoint.clone(), None, Trace::default()).await?;
@@ -3434,7 +3443,7 @@ fn preview_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> Previe
                     // One-shot previews need late Kitty pixels too. Only the
                     // selected live terminal presents before FINISH.
                     while !replica.snapshot_complete() {
-                        replica.feed(&data.read().await?)?;
+                        replica.feed_with_resize_mode(&data.read().await?, mode)?;
                     }
                     let frame = Arc::new(replica.terminal()?.frame()?);
                     let _ = data.close().await;
@@ -4002,6 +4011,41 @@ mod tests {
             "commit": "08104eed97b", "builtAt": "2026-12-07T23:10:15Z",
         }));
         assert!(ServerVersion::from_reply(&json!({})).metadata()["apiRevision"].is_null());
+    }
+    #[test]
+    fn keyboard_close_preserves_output_during_conpty_prompt_redraw() {
+        let mut source = Terminal::new(46, 18).unwrap();
+        for line in 1..=80 {
+            source.write(format!("{line}\r\n").as_bytes()).unwrap();
+        }
+        source.write(b"prompt% ").unwrap();
+        let snapshot = source.encode().unwrap();
+        let resize = b"\x1b_rex1;42;{\"type\":\"resize\",\"cols\":46,\"rows\":40,\"cell_width_px\":8,\"cell_height_px\":16}\x1b\\";
+        for (platform, conpty) in [("windows_amd64", true), ("windows_arm64", true), ("linux_amd64", false), ("", false)] {
+            let server = ServerVersion::from_reply(&json!({"platform":platform}));
+            let mut replica = Replica::new(42);
+            replica.feed(&snapshot).unwrap();
+            let before = replica.terminal().unwrap().frame().unwrap();
+            assert!(before.scroll_offset > 0);
+            let mut bytes = resize.to_vec();
+            if conpty {
+                // ConPTY addresses the original prompt row and erases down from there.
+                bytes.extend_from_slice(b"\x1b[6n\x1b[18;9H\r\r\x1b[0m\x1b[27m\x1b[24m\x1b[Jprompt% ");
+            }
+            replica.feed_with_resize_mode(&bytes, server.resize_mode()).unwrap();
+            let after = replica.terminal().unwrap().frame().unwrap();
+            assert_eq!(after.rows, 40);
+            if conpty {
+                assert_eq!(after.text(), before.text());
+                assert_eq!(after.cursor, before.cursor);
+                assert_eq!(after.scroll_offset, before.scroll_offset);
+                replica.terminal().unwrap().scroll_viewport(-1);
+                assert!(replica.terminal().unwrap().frame().unwrap().text().starts_with("63\n64\n"));
+            } else {
+                assert!(after.text().ends_with(&before.text()));
+                assert_eq!(after.scroll_offset, before.scroll_offset - 22);
+            }
+        }
     }
     #[test]
     fn shell_layout_uses_the_remote_servers_platform() {

@@ -49,7 +49,7 @@ unsafe extern "C" {
         callback: ApcFn,
         userdata: *mut c_void,
     ) -> i32;
-    fn rp_resize(term: *mut c_void, cols: u16, rows: u16, cw: u32, ch: u32) -> i32;
+    fn rp_resize(term: *mut c_void, cols: u16, rows: u16, cw: u32, ch: u32, pull_scrollback: bool) -> i32;
     fn rp_color(term: *mut c_void, which: i32, rgb: *const u8) -> i32;
     fn rp_palette(term: *mut c_void, index: u8, rgb: *const u8) -> i32;
     fn rp_text(term: *mut c_void, out: *mut *mut u8, len: *mut usize) -> i32;
@@ -275,9 +275,12 @@ impl Terminal {
         Ok(())
     }
     pub fn resize(&mut self, cols: u16, rows: u16, cw: u32, ch: u32) -> Result<()> {
+        self.resize_with_mode(cols, rows, cw, ch, ResizeMode::PullScrollback)
+    }
+    fn resize_with_mode(&mut self, cols: u16, rows: u16, cw: u32, ch: u32, mode: ResizeMode) -> Result<()> {
         ensure!(cols > 0 && rows > 0, "invalid resize");
         check(
-            unsafe { rp_resize(self.handle.as_ptr(), cols, rows, cw, ch) },
+            unsafe { rp_resize(self.handle.as_ptr(), cols, rows, cw, ch, matches!(mode, ResizeMode::PullScrollback)) },
             "resize",
         )
     }
@@ -503,6 +506,14 @@ fn color(s: &str) -> Result<[u8; 3]> {
     ])
 }
 
+/// Match the remote PTY before applying cursor-addressed output after a resize.
+#[derive(Clone, Copy)]
+pub enum ResizeMode {
+    PullScrollback,
+    /// ConPTY keeps the top of its active buffer fixed and adds blank rows below.
+    KeepActiveRows,
+}
+
 pub struct Replica {
     nonce: u64,
     snapshot: SnapshotBuffer,
@@ -530,6 +541,9 @@ impl Replica {
     }
     pub fn snapshot_complete(&self)->bool {self.snapshot_bytes>0}
     pub fn feed(&mut self, bytes: &[u8]) -> Result<()> {
+        self.feed_with_resize_mode(bytes, ResizeMode::PullScrollback)
+    }
+    pub fn feed_with_resize_mode(&mut self, bytes: &[u8], mode: ResizeMode) -> Result<()> {
         if !self.snapshot_complete() {
             self.snapshot.append(bytes)?;
             while let Some(step)=self.snapshot.next_step()? {
@@ -545,14 +559,14 @@ impl Replica {
                 self.snapshot.advance(step,consumed)?;
                 if step.finish {
                     let (total,tail)=self.snapshot.finish();self.snapshot_bytes=total;
-                    return self.live(&tail);
+                    return self.live(&tail, mode);
                 }
             }
             return Ok(());
         }
-        self.live(bytes)
+        self.live(bytes, mode)
     }
-    fn live(&mut self, mut bytes: &[u8]) -> Result<()> {
+    fn live(&mut self, mut bytes: &[u8], mode: ResizeMode) -> Result<()> {
         while !bytes.is_empty() {
             let (n, apcs) = self.terminal()?.step(bytes)?;
             bytes = &bytes[n..];
@@ -577,7 +591,7 @@ impl Replica {
                             u16::try_from(event["rows"].as_u64().context("resize rows missing")?)?;
                         let cw = u32::try_from(event["cell_width_px"].as_u64().unwrap_or(0))?;
                         let ch = u32::try_from(event["cell_height_px"].as_u64().unwrap_or(0))?;
-                        self.terminal()?.resize(cols, rows, cw, ch)?;
+                        self.terminal()?.resize_with_mode(cols, rows, cw, ch, mode)?;
                     }
                     Some("theme") => self.terminal()?.theme(&event)?,
                     _ => (),

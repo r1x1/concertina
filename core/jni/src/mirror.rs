@@ -3,7 +3,7 @@ use anyhow::Result;
 use concertina_core::{
     control::{Control, Trace},
     data::Data,
-    ghostty::{Frame, Replica, Terminal},
+    ghostty::{Frame, Replica, ResizeMode, Terminal},
     transport::{Endpoint, TERMINAL},
 };
 use serde_json::{Value, json};
@@ -334,7 +334,7 @@ impl Mirror {
     }
 
     /// Return a removed block to the workspace instead of retrying its stream.
-    pub fn handle(&mut self, event: Event, endpoint: &Endpoint) -> Option<String> {
+    pub fn handle(&mut self, event: Event, endpoint: &Endpoint, mode: ResizeMode) -> Option<String> {
         match event {
             Event::Data(index, Err(error)) | Event::Job(index, Err(error))
                 if concertina_core::data::block_closed(&error) || crate::engine::missing_terminal(&error) =>
@@ -375,7 +375,7 @@ impl Mirror {
                     .live
                     .as_mut()
                     .expect("mirror read without a live stream");
-                if result.and_then(|bytes| live.replica.feed(&bytes)).is_err() {
+                if result.and_then(|bytes| live.replica.feed_with_resize_mode(&bytes, mode)).is_err() {
                     slot.job = None;
                     slot.failed();
                 } else {

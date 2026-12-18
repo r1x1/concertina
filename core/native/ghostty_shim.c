@@ -235,7 +235,9 @@ int rp_write(RpTerminal *t, const uint8_t *bytes, size_t len, size_t *consumed,
   *consumed = stop.consumed;
   return r;
 }
-int rp_resize(RpTerminal *t, uint16_t cols, uint16_t rows, uint32_t cw, uint32_t ch) {
+int rp_resize(RpTerminal *t, uint16_t cols, uint16_t rows, uint32_t cw, uint32_t ch, bool pull_scrollback) {
+  int r = ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_RESIZE_PULL_SCROLLBACK, &pull_scrollback);
+  if (r != 0) return r;
   return ghostty_terminal_resize(t->terminal, cols, rows, cw, ch);
 }
 int rp_color(RpTerminal *t, int which, const uint8_t *rgb) {
