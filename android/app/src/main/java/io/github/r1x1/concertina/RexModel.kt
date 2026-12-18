@@ -95,7 +95,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
 
     internal fun attachFiles(uris: List<android.net.Uri>,target: ImageTarget?,onCopied: ()->Unit={}): Boolean {
         if(target==null) {onCopied();terminalNotice="Take control of the terminal before attaching a file.";return false}
-        val profile=servers.firstOrNull {it.id==target.server && it.endpoint==target.endpoint}
+        val profile=servers.firstOrNull {it.enabled && it.id==target.server && it.endpoint==target.endpoint}
         if(profile==null) {onCopied();images.notice="The original Rex server is no longer available.";return false}
         return images.start(uris,target,onCopied)
     }
@@ -131,8 +131,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     internal fun openAlert(target: AlertDestination) {
         val profile=servers.firstOrNull {it.id==target.serverId && it.endpoint==target.endpoint}
-        if(profile==null) {
-            appNotice=AppNotice("Server unavailable","That server is no longer saved.",NoticeTone.WARNING) {
+        if(profile==null || !profile.enabled) {
+            val detail = if (profile == null) "That server is no longer saved." else "${profile.label} is disabled."
+            appNotice=AppNotice("Server unavailable",detail,NoticeTone.WARNING) {
                 pendingNotificationRoute=NotificationRoute.WORKSPACE
             }
             return
@@ -317,7 +318,13 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var sessionActionError by mutableStateOf<AppNotice?>(null)
     private val connections=mutableMapOf<String,RexConnection>()
     private val observers=mutableMapOf<String,Job>()
-    private var desired by mutableStateOf(preferences.getStringSet("connected_servers",emptySet()).orEmpty().filter {id->servers.any {it.id==id}}.toSet())
+    // Disabling suspends a remembered connection until the profile is enabled again.
+    private var rememberedConnections by mutableStateOf(
+        preferences.getStringSet("connected_servers", emptySet()).orEmpty().intersect(servers.map { it.id })
+    )
+    private val desired by derivedStateOf {
+        SavedServers.requested(servers, rememberedConnections).mapTo(mutableSetOf()) { it.id }
+    }
     private var palette: TerminalPalette?=null
     private var windowFocused=false
     internal fun windowFocusChanged(focused: Boolean) {windowFocused=focused;updateActivity()}
@@ -548,10 +555,10 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     private fun persist() {updateSessionTargets();if(paneCatalogVisible) updatePaneCatalog();preferences.edit {
         putString("servers",SavedServers.encode(servers));putString("active_server",activeServerId)
-        putStringSet("connected_servers",desired)
+        putStringSet("connected_servers",rememberedConnections)
     };if(foreground && BackgroundAlerts.foreground.value) BackgroundAlerts.reconcile(getApplication())}
     fun connectServer(id: String,select: Boolean=true) {
-        val profile=servers.firstOrNull {it.id==id} ?: return
+        val profile=servers.firstOrNull {it.id==id && it.enabled} ?: return
         if (select || id !in desired) NetworkSettings.reviewHost(profile.endpoint)
         val client=connection(profile)
         if(select && activeServerId!=id) {
@@ -560,7 +567,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             activeClient.releaseControl();activeClient.visible=false
             client.visible=true;activeServerId=id;activeClient=client
         }
-        desired=desired+id;persist()
+        rememberedConnections=rememberedConnections+id;persist()
         if(client.state.value.phase in listOf("disconnected","error","preview")) client.connect(profile.endpoint,networkAvailable)
         else if(foreground && client.state.value.phase=="paused") client.resume(networkAvailable)
     }
@@ -568,6 +575,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     fun connect(endpoint: String): String? = runCatching {
         val normalized=ServerProfile.normalizeEndpoint(endpoint)
         val existing=servers.firstOrNull {it.endpoint==normalized}
+        require(existing?.enabled != false) { "Enable this server before connecting" }
         if(existing!=null) connectServer(existing.id)
         else saveServer(null,"",normalized)?.let {throw IllegalArgumentException(it)}
     }.exceptionOrNull()?.message
@@ -602,6 +610,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     fun saveServer(
         id: String?, label: String, endpoint: String,
         icon: ServerIcon? = null, windowsShell: WindowsShell? = null, wslDistribution: String? = null,
+        enabled: Boolean? = null,
     ): String? = runCatching {
         val old = id?.let { serverId ->
             requireNotNull(servers.firstOrNull { it.id == serverId }) { "That server is no longer saved" }
@@ -610,30 +619,36 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             label, endpoint, id ?: java.util.UUID.randomUUID().toString(),
             icon ?: old?.icon ?: ServerIcon.GLOBE, windowsShell ?: old?.windowsShell ?: WindowsShell.WSL,
             wslDistribution ?: old?.wslDistribution ?: DEFAULT_WSL_DISTRIBUTION,
+            enabled ?: old?.enabled ?: true,
         )
         require(servers.none {it.id!=profile.id && it.endpoint==profile.endpoint}) {"That server is already saved"}
-        if(old!=null && old.endpoint!=profile.endpoint) {
-            workspaceOutline.forget(old)
-            PortForwards.forgetServer(getApplication(),old.id)
+        val endpointChanged = old != null && old.endpoint != profile.endpoint
+        if(old!=null && (endpointChanged || (old.enabled && !profile.enabled))) {
+            if (endpointChanged) {
+                workspaceOutline.forget(old)
+                PortForwards.forgetServer(getApplication(),old.id)
+                NetworkSettings.forget(old.endpoint,(servers.filterNot {it.id==old.id}+profile).map {it.endpoint})
+            } else {
+                PortForwards.stopServer(getApplication(),old.id)
+            }
             images.forget(old.id)
             forgetFiles(old.id)
-            NetworkSettings.forget(old.endpoint,(servers.filterNot {it.id==old.id}+profile).map {it.endpoint})
             removeConnection(old.id)
         }
         servers=if(old==null) servers+profile else servers.map {if(it.id==profile.id) profile else it}
         connections[profile.id]?.windowsShell = profile.windowsShell
-        if(activeServerId==profile.id) activeClient=connection(profile)
         when {
-            old==null -> connectServer(profile.id)
-            old.endpoint!=profile.endpoint && profile.id in desired -> connectServer(profile.id,select=false)
+            old==null && profile.enabled -> connectServer(profile.id)
+            (endpointChanged || old?.enabled == false) && profile.id in desired -> connectServer(profile.id,select=false)
             else -> persist()
         }
+        if(activeServerId==profile.id) activeClient=connection(profile)
         updateActivity()
     }.exceptionOrNull()?.message
 
     fun disconnectServer(id: String) {
         if (pendingAlert?.serverId == id) pendingAlert=null
-        desired=desired-id;persist()
+        rememberedConnections=rememberedConnections-id;persist()
         connections[id]?.let {it.releaseControl();it.disconnect()}
         dropPaneCatalog(id)
     }
@@ -646,7 +661,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         images.forget(id)
         forgetFiles(id)
         if(activeServerId==id) serverSwitchSerial++
-        desired=desired-id
+        rememberedConnections=rememberedConnections-id
         removeConnection(id)
         servers=servers.filterNot {it.id==id}
         if(activeServerId==id) {
@@ -658,7 +673,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     fun previewServer(id: String) {
         if(id!=activeServerId) return
-        desired=desired-id;persist();activeClient.preview();dropPaneCatalog(id)
+        rememberedConnections=rememberedConnections-id;persist();activeClient.preview();dropPaneCatalog(id)
     }
     fun updateTerminalTheme(value: TerminalPalette) {palette=value;connections.values.forEach {it.updateTerminalTheme(value)}}
     fun changeAppearance(value: Appearance) {appearance=value;preferences.edit {putString("appearance",value.name)}}

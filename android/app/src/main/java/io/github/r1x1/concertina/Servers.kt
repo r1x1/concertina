@@ -40,6 +40,7 @@ data class ServerProfile(
     val icon: ServerIcon = ServerIcon.GLOBE,
     val windowsShell: WindowsShell = WindowsShell.WSL,
     val wslDistribution: String = DEFAULT_WSL_DISTRIBUTION,
+    val enabled: Boolean = true,
 ) {
     companion object {
         val Empty=ServerProfile("__empty__","No server","")
@@ -47,13 +48,14 @@ data class ServerProfile(
             label: String, endpoint: String, id: String = UUID.randomUUID().toString(),
             icon: ServerIcon = ServerIcon.GLOBE, windowsShell: WindowsShell = WindowsShell.WSL,
             wslDistribution: String = DEFAULT_WSL_DISTRIBUTION,
+            enabled: Boolean = true,
         ): ServerProfile {
             require(distributionName.matches(wslDistribution) && !wslDistribution.endsWith('.')) {"Enter a WSL distribution name, such as Debian or Ubuntu-24.04"}
             val normalized=normalizeEndpoint(endpoint)
             val name=label.trim().ifEmpty {URI(normalized).host.substringBefore('.')}
             require(name.length<=64) {"Use a server name of at most 64 characters"}
             require(name.none {it.isISOControl()}) {"Use a single-line server name"}
-            return ServerProfile(id, name, normalized, icon, windowsShell, wslDistribution)
+            return ServerProfile(id, name, normalized, icon, windowsShell, wslDistribution, enabled)
         }
         fun normalizeEndpoint(value: String): String {
             val uri=runCatching {URI(value.trim())}.getOrElse {throw IllegalArgumentException("Enter a complete server URL")}
@@ -72,6 +74,9 @@ data class ServerProfile(
 }
 
 object SavedServers {
+    internal fun requested(servers: List<ServerProfile>, remembered: Set<String>) =
+        servers.filter { it.enabled && it.id in remembered }
+
     fun decode(text: String?,legacyEndpoint: String): List<ServerProfile> {
         fun legacy() = runCatching {listOf(ServerProfile.create("Rex server",legacyEndpoint,"legacy"))}.getOrDefault(emptyList())
         if(text==null) return legacy()
@@ -83,6 +88,7 @@ object SavedServers {
                     item.optString("label"), item.getString("endpoint"), item.getString("id"),
                     ServerIcon.decode(item.optString("icon")), WindowsShell.decode(item.optString("windowsShell")),
                     item.optString("wslDistribution",DEFAULT_WSL_DISTRIBUTION),
+                    item.optBoolean("enabled", true),
                 )
             }.getOrNull() }.distinctBy {it.id}.distinctBy {it.endpoint}
         }.getOrElse {legacy()}
@@ -90,6 +96,7 @@ object SavedServers {
     fun encode(servers: List<ServerProfile>): String = JSONArray(servers.map {
         JSONObject().put("id", it.id).put("label", it.label).put("endpoint", it.endpoint)
             .put("icon", it.icon.key).put("windowsShell", it.windowsShell.key).put("wslDistribution",it.wslDistribution)
+            .put("enabled", it.enabled)
     }).toString()
 }
 

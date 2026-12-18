@@ -449,12 +449,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                 val target=FileDownloadTarget(server,session,selected,file.path,state.usesWsl(server,selected),file.line,file.endLine)
                 if(save) model.downloads.offer(target)
                 else withUploadNetwork {
-                    if(model.servers.any {it.id==server.id && it.endpoint==server.endpoint}) model.downloads.open(target)
+                    if(model.servers.any {it.enabled && it.id==server.id && it.endpoint==server.endpoint}) model.downloads.open(target)
                 }
             }
             file!=null -> model.terminalNotice="Reconnect to open this file."
             local==null -> PortForwards.openBrowser(context,url) { model.terminalNotice = it }
-            active -> withUploadNetwork({if(model.servers.any {it.id==server.id && it.endpoint==server.endpoint}) PortForwards.openLink(server,session,local)})
+            active -> withUploadNetwork({if(model.servers.any {it.enabled && it.id==server.id && it.endpoint==server.endpoint}) PortForwards.openLink(server,session,local)})
             else -> model.terminalNotice="Reconnect to forward this link."
         }
     }

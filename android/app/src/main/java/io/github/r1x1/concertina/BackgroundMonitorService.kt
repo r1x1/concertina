@@ -105,13 +105,13 @@ class BackgroundMonitorService: Service() {
     private fun refresh() {
         if(!running) return
         val profiles=BackgroundAlerts.servers(preferences)
-        if(!preferences.getBoolean(BackgroundAlerts.ENABLED,false) || !BackgroundAlerts.allowed(this) || profiles.isEmpty()) {stopSelf();return}
         monitors.keys.toList().forEach {id->
             val monitor=monitors.getValue(id)
             if(profiles.none {it.id==id && it.endpoint==monitor.profile.endpoint}) {
                 monitors.remove(id);stopPassive(monitor);cancelServer(monitor.profile)
             }
         }
+        if(!preferences.getBoolean(BackgroundAlerts.ENABLED,false) || !BackgroundAlerts.allowed(this) || profiles.isEmpty()) {stopSelf();return}
         profiles.forEach {profile->
             val monitor=monitors.getOrPut(profile.id) {Monitor(profile)}
             monitor.profile=profile

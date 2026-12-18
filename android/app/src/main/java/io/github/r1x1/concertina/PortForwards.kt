@@ -168,6 +168,12 @@ internal object PortForwards {
         context.startService(Intent(context,PortForwardService::class.java).setAction(PortForwardService.CLOSE).putExtra("id",id).putExtra("generation",current?.generation ?: Long.MAX_VALUE))
     }
     fun remove(context: Context,id: String) {stop(context,id);items.removeAll {it.id==id};persist()}
+    fun stopServer(context: Context, serverId: String) {
+        items.filter { it.serverId == serverId }.forEach { item ->
+            if (item.running) stop(context, item.id)
+            else if (approval?.id == item.id || conflict?.id == item.id) markStopped(item.id)
+        }
+    }
     fun forgetServer(context: Context,serverId: String) {items.filter {it.serverId==serverId}.map {it.id}.forEach {remove(context,it)}}
     fun ready(item: PortForward) {
         val link=pendingLinks.remove(item.id) ?: return

@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ServersTest {
+    @Test fun disabledProfilesKeepTheirPlaceButSuspendRememberedConnections() {
+        val old = SavedServers.decode("""[{"id":"a","endpoint":"https://a"}]""", "").single()
+        assertTrue(old.enabled)
+        val disabled = ServerProfile.create("Studio", "ssh://me@studio", "b", enabled = false)
+        val offline = ServerProfile.create("Offline", "https://c", "c")
+        val servers = listOf(old, disabled, offline)
+        val restored = SavedServers.decode(SavedServers.encode(servers), "")
+        assertEquals(servers, restored)
+        val remembered = setOf("a", "b")
+        assertEquals(listOf(old), SavedServers.requested(restored, remembered))
+        val enabled = restored.map { it.copy(enabled = true) }
+        assertEquals(enabled.take(2), SavedServers.requested(enabled, remembered))
+    }
+
     @Test fun windowsRexUsesTheShellsFilesystem() {
         val server=ServerProfile.create("Desktop","http://127.0.0.1")
         val windows=AppState(serverInfo=RexServerInfo(platform="windows_amd64"),directories=mapOf("pane" to "/home/anon"))

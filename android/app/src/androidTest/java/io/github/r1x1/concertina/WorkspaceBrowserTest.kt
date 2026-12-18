@@ -771,6 +771,38 @@ class WorkspaceBrowserTest {
         }
     }
 
+    @Test fun disablingSuspendsTheConnectionAcrossRestartsUntilReenabled() {
+        MockWebServer().use { peer ->
+            repeat(2) { peer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) }
+            peer.start(InetAddress.getByName("127.0.0.1"), 0)
+            val server = linux.copy(endpoint = "http://127.0.0.1:${peer.port}")
+            loadSavedServers(listOf(mac, server))
+            ui.runOnUiThread { model.connectServer(server.id, select = false) }
+            assertNotNull(peer.takeRequest(10, TimeUnit.SECONDS))
+            val prefs = app.getSharedPreferences(preferences, 0)
+            ui.runOnUiThread {
+                assertNull(model.saveServer(server.id, server.label, server.endpoint, enabled = false))
+                assertFalse(model.connectionRequested(server.id))
+                assertTrue(BackgroundAlerts.servers(prefs).isEmpty())
+                store.clear()
+                model = RexModel(app, preferences)
+                store.put("browser", model)
+                model.connectServer(server.id)
+                model.retryServer(server.id)
+                assertEquals(mac.id, model.activeServerId)
+                assertFalse(model.hasRequestedConnections)
+            }
+            assertNull(peer.takeRequest(1, TimeUnit.SECONDS))
+            ui.runOnUiThread {
+                assertNull(model.saveServer(server.id, server.label, server.endpoint, enabled = true))
+                assertEquals(listOf(server), BackgroundAlerts.servers(prefs))
+                assertEquals(mac.id, model.activeServerId)
+            }
+            assertNotNull(peer.takeRequest(10, TimeUnit.SECONDS))
+            ui.runOnUiThread { model.disconnectServer(server.id) }
+        }
+    }
+
     @Test fun changingAMaintainedServersUrlReconnectsItInTheBackground() {
         val offline = linux.copy(endpoint = "http://127.0.0.1:1")
         loadSavedServers(listOf(mac, offline))
