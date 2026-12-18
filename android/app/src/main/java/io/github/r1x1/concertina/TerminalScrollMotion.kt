@@ -1,5 +1,14 @@
 package io.github.r1x1.concertina
 
+/** Match the live grid while the keyboard moves. ConPTY grows below the cursor. */
+internal fun imeRowDelta(
+    rows: Int, endRows: Int, cursorRow: Int?, followsBottom: Boolean, resizePullsScrollback: Boolean,
+): Int = when {
+    followsBottom && resizePullsScrollback -> endRows - rows
+    cursorRow != null -> (endRows - 1 - cursorRow).coerceAtMost(0)
+    else -> 0
+}
+
 /** Fractional local scrollback movement; application wheel events never use this model. */
 internal class TerminalScrollMotion {
     var remainder=0f

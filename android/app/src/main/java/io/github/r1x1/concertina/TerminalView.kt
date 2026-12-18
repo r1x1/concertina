@@ -117,6 +117,7 @@ class TerminalView(context: Context) : View(context) {
     var onDimensions: (Int, Int) -> Unit = { _, _ -> }
         set(value) {val changed=field!=value;field=value;if(changed && width>0 && height>0) reportDimensions(force=true)}
     internal var onImeDimensions: (Int, Int) -> Unit = { columns, rows -> onDimensions(columns, rows) }
+    internal var resizePullsScrollback = true
     private var currentScreen: TerminalScreen?=null
     var screen: TerminalScreen?
         get()=currentScreen
@@ -267,7 +268,7 @@ class TerminalView(context: Context) : View(context) {
             (insetTop + (it + 1) * cellHeight).coerceAtMost(height.toFloat())
         }
         val followsBottom = cursorBottom != null && height - insetBottom - cursorBottom <= 2 * cellHeight
-        val history = if (followsBottom && frame.images.isEmpty()) frame.above.takeLast(12) else emptyList()
+        val history = if (resizePullsScrollback && followsBottom && frame.images.isEmpty()) frame.above.takeLast(12) else emptyList()
         val historyHeight = (history.size * cellHeight).roundToInt()
         val capturedHeight = height + historyHeight
         val scale = sqrt(3_000_000.0 / (width.toLong() * capturedHeight)).coerceAtMost(1.0)
@@ -315,11 +316,7 @@ class TerminalView(context: Context) : View(context) {
     // Interpolate with the IME, but land on the exact terminal row, including its fractional bottom gutter.
     private fun imeOffset(snapshot: ImeSnapshot): Float {
         val endRows = floor((imeTargetHeight - insetTop - insetBottom) / cellHeight).toInt().coerceIn(1, 256)
-        val rowDelta = when {
-            snapshot.followsBottom -> endRows - snapshot.frame.rows
-            snapshot.cursorRow != null -> (endRows - 1 - snapshot.cursorRow).coerceAtMost(0)
-            else -> 0
-        }
+        val rowDelta = imeRowDelta(snapshot.frame.rows, endRows, snapshot.cursorRow, snapshot.followsBottom, resizePullsScrollback)
         val travel = imeTargetHeight - imeStartHeight
         if (travel == 0) return imeStartOffset
         val progress = ((height - imeStartHeight).toFloat() / travel).coerceIn(0f, 1f)

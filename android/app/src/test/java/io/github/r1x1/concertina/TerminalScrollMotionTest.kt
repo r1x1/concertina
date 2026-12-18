@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalScrollMotionTest {
+    @Test fun keyboardCloseMatchesTheRemoteScrollbackPolicy() {
+        assertEquals(0, imeRowDelta(18, 40, 17, followsBottom = true, resizePullsScrollback = false))
+        assertEquals(22, imeRowDelta(18, 40, 17, followsBottom = true, resizePullsScrollback = true))
+        for (pull in listOf(false, true)) {
+            assertEquals(-22, imeRowDelta(40, 18, 39, followsBottom = true, resizePullsScrollback = pull))
+            assertEquals(0, imeRowDelta(40, 18, 17, followsBottom = false, resizePullsScrollback = pull))
+            assertEquals(0, imeRowDelta(18, 40, null, followsBottom = false, resizePullsScrollback = pull))
+        }
+    }
+
     private val history=TerminalScroll(120,50,20)
     @Test fun fractionalDragIsImmediateAndSurvivesTheNativeRowUpdate() {
         val motion=TerminalScrollMotion()
