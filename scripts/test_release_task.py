@@ -12,13 +12,16 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SHA = "0123456789"
 APK = f"android/dist/concertina-release-{SHA}.apk"
+STABLE_APK = f"android/dist/concertina-stable-{SHA}.apk"
 DOWNLOAD_URL = f"https://github.com/r1x1/concertina/releases/download/development/concertina-release-{SHA}.apk"
-SIGN = f"sign {APK}"
+SIGN = f"sign release {APK}"
+STABLE_SIGN = f"sign stable {STABLE_APK}"
 PUSH = "git push"
 LOOKUP = (
     'gh api repos/r1x1/concertina/releases?per_page=100 --paginate'
     ' --jq .[] | select(.tag_name == "development") | .id'
 )
+STABLE_LOOKUP = LOOKUP.replace('"development"', '"stable"')
 ASSETS = "gh api repos/r1x1/concertina/releases/42/assets?per_page=100 --paginate --slurp"
 DELETE = "gh api --method DELETE repos/r1x1/concertina/releases/assets/"
 CREATE = (
@@ -67,6 +70,7 @@ esac
             mise.write_text(r'''#!/bin/sh
 case "$*" in
     *gradle.sh*' :app:assembleRelease') step=build ;;
+    *gradle.sh*' :app:assembleStable') step=build:stable ;;
     *'scripts/release.py release '*) step=sign ;;
     *'scripts/release.py publish '*)
         while [ "$1" != scripts/release.py ]; do shift; done
@@ -75,11 +79,11 @@ case "$*" in
     *'scripts/release.py verify '*) step=verify ;;
     *) exit 2 ;;
 esac
-if [ "$step" = build ]; then
+if [ "$step" = build ] || [ "$step" = build:stable ]; then
     echo "$step" >> "$RELEASE_TEST_LOG"
 else
-    for apk do :; done
-    echo "$step $apk" >> "$RELEASE_TEST_LOG"
+    while [ "$1" != --variant ] && [ "$#" -gt 0 ]; do shift; done
+    echo "$step $2 $3" >> "$RELEASE_TEST_LOG"
 fi
 test "$step" != "$RELEASE_TEST_FAIL"
 ''')
@@ -107,16 +111,40 @@ test "$step" != "$RELEASE_TEST_FAIL"
             return result, log.read_text().splitlines() if log.exists() else []
 
     def test_release_pushes_after_signing_and_before_upload(self):
-        result, calls = self.run_task()
+        for task in ("release", "release:dev"):
+            with self.subTest(task=task):
+                result, calls = self.run_task(task)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(calls, ["build", SIGN, PUSH, LOOKUP, ASSETS, UPLOAD])
+                self.assertTrue(result.stdout.rstrip().endswith(DOWNLOAD_URL), result.stdout)
+
+    def test_stable_creates_a_regular_release_with_its_own_apk(self):
+        result, calls = self.run_task("release:stable", existing=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, ["build", SIGN, PUSH, LOOKUP, ASSETS, UPLOAD])
-        self.assertTrue(result.stdout.rstrip().endswith(DOWNLOAD_URL), result.stdout)
+        create = (f"gh release create stable {STABLE_APK} --repo r1x1/concertina"
+                  " --title Stable --notes Rolling stable APK.")
+        self.assertEqual(calls, ["build:stable", STABLE_SIGN, PUSH, STABLE_LOOKUP, create])
+        self.assertTrue(result.stdout.rstrip().endswith(f"/releases/download/stable/{Path(STABLE_APK).name}"))
+
+    def test_stable_replaces_only_stable_apks_after_successful_upload(self):
+        pages = [[{"name": "concertina-stable-0000000000.apk", "id": 1},
+                  {"name": Path(STABLE_APK).name, "id": 2},
+                  {"name": Path(APK).name, "id": 3}, {"name": "other.apk", "id": 4}]]
+        upload = f"gh release upload stable {STABLE_APK} --clobber --repo r1x1/concertina"
+        expected = ["build:stable", STABLE_SIGN, PUSH, STABLE_LOOKUP, ASSETS, upload]
+        result, calls = self.run_task("release:stable", asset_pages=pages, fail="upload")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, expected)
+        result, calls = self.run_task("release:stable", asset_pages=pages)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, expected + [DELETE + "1"])
 
     def test_cleanup_removes_only_superseded_release_apks_across_pages(self):
         pages = [
             [{"name": "concertina-release.apk", "id": 1}, {"name": Path(APK).name, "id": 2}],
             [{"name": "concertina-release-0000000000.apk", "id": 3},
-             {"name": "concertina-release-debug.apk", "id": 4}, {"name": "other.apk", "id": 5}],
+             {"name": "concertina-release-debug.apk", "id": 4}, {"name": "other.apk", "id": 5},
+             {"name": Path(STABLE_APK).name, "id": 6}],
         ]
         result, calls = self.run_task(asset_pages=pages)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -152,11 +180,17 @@ test "$step" != "$RELEASE_TEST_FAIL"
         result, calls = self.run_task("release:local")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls, ["build", SIGN])
+        result, calls = self.run_task("release:local:stable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["build:stable", STABLE_SIGN])
 
     def test_verify_checks_current_revision_apk(self):
         result, calls = self.run_task("verify")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, [f"verify {APK}"])
+        self.assertEqual(calls, [f"verify release {APK}"])
+        result, calls = self.run_task("verify:stable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, [f"verify stable {STABLE_APK}"])
 
 
 if __name__ == "__main__":

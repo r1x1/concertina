@@ -44,22 +44,22 @@ def init():
     print(f"Back up the signing directory securely: {SIGNING}")
 
 
-def verify(apk):
+def verify(apk, variant):
     run(sys.executable, ANDROID / "scripts/verify_apk.py", "--apk", apk, "--require-release",
-        "--signer-sha256", hashlib.sha256(CERT.read_bytes()).hexdigest())
+        "--variant", variant, "--signer-sha256", hashlib.sha256(CERT.read_bytes()).hexdigest())
 
 
-def release(apk):
+def release(apk, variant):
     if not KEY.exists():
         raise SystemExit("Initialize or restore the release key before signing.")
-    unsigned = ANDROID / "app/build/outputs/apk/release/app-release-unsigned.apk"
+    unsigned = ANDROID / "app/build/outputs/apk" / variant / f"app-{variant}-unsigned.apk"
     signer = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0/apksigner"
     apk.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=apk.parent) as temporary:
         signed = Path(temporary) / apk.name
         run(signer, "sign", "--ks", KEY, "--ks-key-alias", "release", "--ks-pass",
             f"file:{PASSWORD}", "--v4-signing-enabled", "false", "--out", signed, unsigned)
-        verify(signed)
+        verify(signed, variant)
         digest = hashlib.sha256(signed.read_bytes()).hexdigest()
         signed.replace(apk)
         checksum = Path(temporary) / (apk.name + ".sha256")
@@ -68,17 +68,21 @@ def release(apk):
     print(apk)
 
 
-def publish(apk):
+def publish(apk, variant):
     repo = os.environ["RELEASE_REPO"]
-    tag = os.environ["RELEASE_TAG"]
+    tag = "stable" if variant == "stable" else "development"
+    asset_name = re.compile(rf"concertina-{variant}(?:-[0-9a-f]{{10,64}})?\.apk")
+    if not asset_name.fullmatch(apk.name):
+        raise SystemExit(f"Unexpected APK name for {tag}: {apk.name}")
     releases = f"repos/{repo}/releases"
     release_id = subprocess.check_output([
         "gh", "api", f"{releases}?per_page=100", "--paginate",
         "--jq", f".[] | select(.tag_name == {json.dumps(tag)}) | .id",
     ], text=True).strip()
     if not release_id:
-        run("gh", "release", "create", tag, apk, "--repo", repo, "--prerelease",
-            "--title", "Development", "--notes", "Rolling development APK.")
+        flags = ["--prerelease"] if tag == "development" else []
+        run("gh", "release", "create", tag, apk, "--repo", repo, *flags,
+            "--title", tag.capitalize(), "--notes", f"Rolling {tag} APK.")
     else:
         # Snapshot asset IDs so cleanup cannot delete a concurrent replacement by name.
         pages = json.loads(subprocess.check_output([
@@ -88,7 +92,7 @@ def publish(apk):
         for page in pages:
             for asset in page:
                 name = asset["name"]
-                if name != apk.name and re.fullmatch(r"concertina-release(?:-[0-9a-f]{10,64})?\.apk", name):
+                if name != apk.name and asset_name.fullmatch(name):
                     run("gh", "api", "--method", "DELETE", f"{releases}/assets/{asset['id']}")
 
     print(f"https://github.com/{repo}/releases/download/{quote(tag, safe='')}/{quote(apk.name)}")
@@ -99,18 +103,20 @@ if __name__ == "__main__":
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("init")
     for action in ("release", "verify", "publish"):
-        actions.add_parser(action).add_argument("apk", type=Path)
+        command = actions.add_parser(action)
+        command.add_argument("--variant", choices=("release", "stable"), default="release")
+        command.add_argument("apk", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     if args.action == "init":
         init()
     elif args.action == "release":
-        release(args.apk.resolve())
+        release(args.apk.resolve(), args.variant)
     elif args.action == "publish":
-        publish(args.apk)
+        publish(args.apk, args.variant)
     else:
         apk = args.apk.resolve()
-        verify(apk)
+        verify(apk, args.variant)
         expected = f"{hashlib.sha256(apk.read_bytes()).hexdigest()}  {apk.name}\n"
         if apk.with_suffix(".apk.sha256").read_text() != expected:
             raise SystemExit("APK checksum file does not match")

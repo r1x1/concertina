@@ -67,26 +67,45 @@ tasks:
   build:stable:
     desc: Build the unsigned ARM64 stable APK
     cmds: ['{{.GRADLE}} :app:assembleStable']
-  release:
-    desc: Build the signed APK, push commits and upload to the GitHub development release
-    vars: &release_vars
-      BUILD_SHA:
+  release:dev:
+    aliases: [release]
+    desc: Sign, push and replace the rolling development prerelease APK
+    vars: &dev_vars
+      VARIANT: release
+      SUFFIX: ''
+      BUILD_SHA: &build_sha
         sh: git rev-parse --short=10 HEAD
       RELEASE_APK: android/dist/concertina-release-{{.BUILD_SHA}}.apk
-    env:
+    env: &release_env
       RELEASE_REPO: r1x1/concertina
-      RELEASE_TAG: development
-    cmds:
-      - task: release:local
+    cmds: &publish
+      - task: 'release:local{{.SUFFIX}}'
       - git push
-      - 'GH_PAGER=cat {{.PY}} scripts/release.py publish "{{.RELEASE_APK}}"'
+      - 'GH_PAGER=cat {{.PY}} scripts/release.py publish --variant {{.VARIANT}} "{{.RELEASE_APK}}"'
+  release:stable:
+    desc: Sign, push and replace the rolling stable release APK
+    vars: &stable_vars
+      VARIANT: stable
+      SUFFIX: ':stable'
+      BUILD_SHA: *build_sha
+      RELEASE_APK: android/dist/concertina-stable-{{.BUILD_SHA}}.apk
+    env: *release_env
+    cmds: *publish
   release:local:
-    desc: Build, sign and verify a local release APK
-    vars: *release_vars
-    cmds:
-      - task: build
-      - '{{.PY}} scripts/release.py release "{{.RELEASE_APK}}"'
+    desc: Build, sign and verify a local development APK
+    vars: *dev_vars
+    cmds: &sign
+      - task: 'build{{.SUFFIX}}'
+      - '{{.PY}} scripts/release.py release --variant {{.VARIANT}} "{{.RELEASE_APK}}"'
+  release:local:stable:
+    desc: Build, sign and verify a local stable APK
+    vars: *stable_vars
+    cmds: *sign
   verify:
-    desc: Verify the packaged release and its signing identity
-    vars: *release_vars
-    cmds: ['{{.PY}} scripts/release.py verify "{{.RELEASE_APK}}"']
+    desc: Verify the packaged development APK and its signing identity
+    vars: *dev_vars
+    cmds: &verify ['{{.PY}} scripts/release.py verify --variant {{.VARIANT}} "{{.RELEASE_APK}}"']
+  verify:stable:
+    desc: Verify the packaged stable APK and its signing identity
+    vars: *stable_vars
+    cmds: *verify

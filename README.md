@@ -55,16 +55,21 @@ Concertina is an independent, unofficial client for Superlogical Rex. It runs on
 
 ### Download a prebuilt APK
 
-Rolling development builds are published on the [GitHub Releases (`development`)](https://github.com/r1x1/concertina/releases/tag/development) page (package ID `io.github.r1x1.concertina`).
+Choose a rolling release below. You can install both apps on one device. Each keeps its own servers and settings. If you already use the development build, choose **Development** to update it in place.
 
-1. Download the latest `concertina-release-<sha>.apk` from the `development` release.
-2. *(Optional)* Verify the APK signing certificate before installing:
+| Release | App name | APK | Android package |
+| --- | --- | --- | --- |
+| [Stable](https://github.com/r1x1/concertina/releases/tag/stable) | Concertina Stable | `concertina-stable-<sha>.apk` | `io.github.r1x1.concertina.stable` |
+| [Development](https://github.com/r1x1/concertina/releases/tag/development) | Concertina | `concertina-release-<sha>.apk` | `io.github.r1x1.concertina` |
+
+1. Download the APK from your chosen release.
+2. *(Optional)* Verify the signing certificate using the downloaded file's path.
 
    ```sh
-   apksigner verify --print-certs concertina-release-<sha>.apk
+   apksigner verify --print-certs path/to/concertina.apk
    ```
 
-   Official Concertina release APKs match this SHA-256 certificate digest:
+   Both channels use the same SHA-256 certificate digest.
 
    ```text
    35a5e300d46da8245c4d27aabd60df15a2981d19dedf9674ff341f25c065d013
@@ -127,8 +132,8 @@ Gradle automatically builds the Rust, Go, and pinned Ghostty/Zig native librarie
 | `task test` | Run release-script, Go (`-race`), Rust/JNI, and Android JVM unit tests (no device required) |
 | `task lint` | Run Android release lint |
 | `task preview` | Render Compose UI previews to PNGs without a device (`task preview:list` to see groups) |
-| `task build` | Build an unsigned ARM64 release APK |
-| `task release:local` | Build, sign, and verify a local release APK |
+| `task build` / `task build:stable` | Build an unsigned ARM64 development or stable APK |
+| `task release:local` / `task release:local:stable` | Build, sign, and verify a local development or stable APK |
 
 See [BUILDING.md](BUILDING.md) for full build instructions, local release signing, Clippy checks, and APK verification.
 
