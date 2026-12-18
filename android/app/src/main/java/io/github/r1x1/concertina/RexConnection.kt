@@ -438,9 +438,18 @@ internal class RexConnection(application: Application, private val scope: Corout
         }
     }
     private var rawActivityState: AppState?=null
-    fun alertFeed(): BackgroundAlerts.Feed? = rawActivityState?.takeIf {
-        it.connected && state.value.connected && it.activityInitialized && it.activityError.isBlank()
-    }?.let { BackgroundAlerts.Feed(savedEndpoint,it.activity,!it.activityPartial) }
+    private val retryFromNotification = { retryNow(scheduled = true) }
+    fun alertFeed(): BackgroundAlerts.Feed? {
+        val current = state.value
+        // The foreground client owns any pending handshake, including its retry timer.
+        if (current.phase in listOf("connecting", "reconnecting", "offline")) {
+            return BackgroundAlerts.Feed(savedEndpoint, emptyList(), false, current.phase,
+                current.retryAtMs, current.retryCount, retryFromNotification)
+        }
+        return rawActivityState?.takeIf {
+            it.connected && current.connected && it.activityInitialized && it.activityError.isBlank()
+        }?.let { BackgroundAlerts.Feed(savedEndpoint,it.activity,!it.activityPartial) }
+    }
     private var policyInput: List<ActivityRecord>?=null
     private var policyOutput: List<ActivityRecord> = emptyList()
     private var policyEnabled=false

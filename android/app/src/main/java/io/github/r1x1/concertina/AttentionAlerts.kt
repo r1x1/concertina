@@ -78,7 +78,15 @@ internal object BackgroundAlerts {
     const val ACTION_OPEN_MONITOR="io.github.r1x1.concertina.OPEN_MONITOR"
     const val ACTION_OPEN_ALERT_SETTINGS="io.github.r1x1.concertina.OPEN_ALERT_SETTINGS"
     const val ACTION_OPEN_FORWARDS="io.github.r1x1.concertina.OPEN_FORWARDS"
-    data class Feed(val endpoint: String,val records: List<ActivityRecord>,val complete: Boolean)
+    data class Feed(
+        val endpoint: String, val records: List<ActivityRecord>, val complete: Boolean,
+        val phase: String = "connected", val retryAtMs: Long = 0, val retryCount: Int = 0,
+        val retryNow: (() -> Unit)? = null,
+    ) {
+        fun recovery(now: Long): JSONObject? = if (phase == "reconnecting" || phase == "offline") {
+            JSONObject().put("phase",phase).put("retryCount",retryCount).put("delayMs",(retryAtMs-now).coerceAtLeast(0))
+        } else null
+    }
     val workspaceFeeds=kotlinx.coroutines.flow.MutableStateFlow<Map<String,Feed>>(emptyMap())
     val foreground=kotlinx.coroutines.flow.MutableStateFlow(false)
     fun preferences(context: Context)=context.getSharedPreferences("rex",0)

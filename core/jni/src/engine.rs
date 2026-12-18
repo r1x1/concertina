@@ -753,6 +753,7 @@ impl Actor {
             if let Some(watch) = ports { metadata["ports"] = watch.status.clone(); }
             metadata["restoringStream"] = json!(self.restoring_stream());
             metadata["retryAtMs"] = json!(retry_at_ms);
+            if self.retries > 0 { metadata["retryCount"] = json!(self.retries); }
             metadata["uncertainInput"] = json!(uncertain);
             metadata["pasteRejected"] = json!(self.rejected_paste.is_some());
             metadata["creationId"] = json!(self.creation_id);
@@ -2398,8 +2399,20 @@ impl Actor {
                 self.phase = "connecting".into();
                 self.error.clear();
                 self.notice.clear();
+                self.retry = self.network_online.then(tokio::time::Instant::now);
+                // Switching to the read-only monitor continues the workspace retry sequence.
+                if self.monitoring && let Some(recovery) = value.get("recovery") {
+                    self.retries = recovery["retryCount"].as_u64().unwrap_or(0) as usize;
+                    if recovery["phase"] == "offline" {
+                        self.phase = "offline".into();
+                        self.retry = None;
+                    } else {
+                        self.phase = "reconnecting".into();
+                        let delay = recovery["delayMs"].as_u64().unwrap_or(0).min(15_000);
+                        self.retry = self.network_online.then(|| tokio::time::Instant::now() + Duration::from_millis(delay));
+                    }
+                }
                 self.publish();
-                self.retry=self.network_online.then(tokio::time::Instant::now);
             }
             "disconnect" => {
                 self.disconnect().await;
@@ -5444,6 +5457,26 @@ while True:
         actor.command(json!({"type":"resume"})).await.unwrap();
         assert_eq!(actor.retries, 0);
         assert!(actor.retry.unwrap() <= tokio::time::Instant::now());
+    }
+
+    #[tokio::test]
+    async fn monitor_inherits_remaining_retries_and_stays_stopped_after_exhaustion() {
+        let mut actor = navigation_actor();
+        actor.command(json!({"type":"monitor"})).await.unwrap();
+        for phase in ["reconnecting", "offline"] {
+            let now = tokio::time::Instant::now();
+            actor.command(json!({"type":"connect","server":"https://example.invalid",
+                "recovery":{"phase":phase,"retryCount":5,"delayMs":3000}})).await.unwrap();
+            if phase == "reconnecting" {
+                assert!(actor.retry.take().unwrap() >= now + Duration::from_secs(3));
+                actor.recover(anyhow::anyhow!("unreachable"));
+            }
+            assert_eq!(actor.phase, "offline");
+            assert!(actor.retry.is_none());
+            actor.command(json!({"type":"retry","scheduled":true})).await.unwrap();
+            assert!(actor.retry.unwrap() <= tokio::time::Instant::now());
+            assert_eq!(actor.retries, 0);
+        }
     }
 
     #[test] fn route_handoffs_preserve_live_connections_until_io_fails() {

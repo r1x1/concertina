@@ -189,6 +189,8 @@ internal data class TaskGroupSummarySpec(
     }
 }
 
+internal fun monitorCanRetry(phase: String) = phase == "waiting" || phase == "offline" || phase == "error"
+
 internal data class MonitorServerSnapshot(
     val label: String,
     val phase: String,
@@ -231,9 +233,9 @@ internal data class MonitorStatusSpec(
                 return MonitorStatusSpec(
                     title = "Waiting for network",
                     subText = "Offline",
-                    collapsedText = "$total ${plural(total, "server")} paused · will resume automatically",
+                    collapsedText = "$total ${plural(total, "server")} paused",
                     lines = snapshots.take(6).map { "${it.label} — Waiting for network" },
-                    summaryText = "Monitoring resumes automatically when online",
+                    summaryText = null,
                     progress = null,
                     accentColor = NotificationAccents.NEUTRAL,
                     showRetry = false,
@@ -245,11 +247,19 @@ internal data class MonitorStatusSpec(
             val connected = snapshots.count { it.phase == "connected" }
             if (connected < total) {
                 val disconnected = snapshots.filter { it.phase != "connected" }
+                val canRetry = disconnected.any { monitorCanRetry(it.phase) }
+                val lines = snapshots.take(6).map { snap ->
+                    "${snap.label} — ${serverStatusLabel(snap.phase)}"
+                }
                 val title = when {
                     disconnected.size == 1 -> {
-                        val verb = if (disconnected[0].phase == "connecting") "Connecting" else "Reconnecting"
-                        "$verb · ${disconnected[0].label}"
+                        val server = disconnected.single()
+                        val status = serverStatusLabel(server.phase).removeSuffix("…")
+                        "$status · ${server.label}"
                     }
+                    disconnected.all { it.phase == "offline" } -> "${disconnected.size} servers offline"
+                    disconnected.all { it.phase == "waiting" } -> "Waiting to retry ${disconnected.size} servers"
+                    canRetry -> "$connected of $total servers online"
                     connected == 0 && disconnected.all { it.phase == "connecting" } ->
                         "Connecting to $total ${plural(total, "server")}…"
                     else -> "Reconnecting ${disconnected.size} of $total servers"
@@ -257,19 +267,13 @@ internal data class MonitorStatusSpec(
                 val subText = "$connected of $total online"
                 val onlineNames = snapshots.filter { it.phase == "connected" }.map { it.label }
                 val collapsedText = when {
+                    disconnected.size == 1 && disconnected.single().phase == "offline" -> "Automatic retries stopped"
+                    canRetry -> lines.joinToString(" · ")
                     onlineNames.isNotEmpty() && disconnected.size == 1 ->
                         "${onlineNames.joinToString(", ")} online · retrying ${disconnected[0].label}…"
                     onlineNames.isNotEmpty() ->
                         "${onlineNames.joinToString(", ")} online · retrying ${disconnected.size} ${plural(disconnected.size, "server")}…"
                     else -> "Retrying ${disconnected.joinToString(", ") { it.label }}…"
-                }
-                val lines = snapshots.take(6).map { snap ->
-                    val status = when (snap.phase) {
-                        "connected" -> "Connected"
-                        "connecting" -> "Connecting…"
-                        else -> "Reconnecting…"
-                    }
-                    "${snap.label} — $status"
                 }
                 val anyReconnecting = disconnected.any { it.phase != "connecting" }
                 return MonitorStatusSpec(
@@ -280,7 +284,7 @@ internal data class MonitorStatusSpec(
                     summaryText = null,
                     progress = null,
                     accentColor = if (anyReconnecting) NotificationAccents.AMBER else NotificationAccents.BLUE,
-                    showRetry = anyReconnecting,
+                    showRetry = canRetry,
                     showWorkspaceAction = false,
                     shortChip = if (anyReconnecting) "$connected/$total" else null,
                 )

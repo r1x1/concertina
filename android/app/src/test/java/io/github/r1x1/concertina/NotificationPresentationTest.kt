@@ -158,7 +158,7 @@ class NotificationPresentationTest {
         )
         assertEquals("Reconnecting · Build server", degraded.title)
         assertEquals("1 of 2 online", degraded.subText)
-        assertTrue(degraded.showRetry)
+        assertFalse(degraded.showRetry)
         assertEquals(NotificationAccents.AMBER, degraded.accentColor)
 
         val offline = MonitorStatusSpec.from(
@@ -171,6 +171,33 @@ class NotificationPresentationTest {
         assertEquals("Waiting for network", offline.title)
         assertEquals("Offline", offline.subText)
         assertFalse(offline.showRetry)
+    }
+
+    @Test fun monitorDistinguishesCountdownsStoppedServersAndActiveHandshakes() {
+        val waiting = MonitorServerSnapshot("Studio", serverDisplayPhase("reconnecting", 9000), emptyList())
+        val stopped = MonitorServerSnapshot("Build", "offline", emptyList())
+        val countdown = MonitorStatusSpec.from(listOf(waiting), true)
+        assertEquals("Waiting to retry · Studio", countdown.title)
+        assertTrue(countdown.showRetry)
+        val offline = MonitorStatusSpec.from(listOf(stopped), true)
+        assertEquals("Server offline · Build", offline.title)
+        assertEquals("Automatic retries stopped", offline.collapsedText)
+        assertTrue(offline.showRetry)
+        val mixed = MonitorStatusSpec.from(listOf(waiting, stopped), true)
+        assertFalse(mixed.title.contains("Reconnecting"))
+        assertEquals(listOf("Studio — Waiting to retry", "Build — Server offline"), mixed.lines)
+        assertFalse(MonitorStatusSpec.from(listOf(stopped), false).showRetry)
+    }
+
+    @Test fun monitorHandoffKeepsTheCurrentRetryDeadlineAndCount() {
+        val state = AppState.parse("""{"phase":"reconnecting","retryCount":4,"retryAtMs":9000}""")
+        val feed = BackgroundAlerts.Feed("https://studio", emptyList(), false, state.phase, state.retryAtMs, state.retryCount)
+        val recovery = feed.recovery(8000)!!
+        assertEquals(4, recovery.getInt("retryCount"))
+        assertEquals(1000L, recovery.getLong("delayMs"))
+        assertEquals(0L, feed.recovery(9001)!!.getLong("delayMs"))
+        assertEquals("offline", feed.copy(phase = "offline").recovery(0)!!.getString("phase"))
+        assertNull(feed.copy(phase = "connected").recovery(0))
     }
 
     @Test fun portForwardSpecFixesPluralizationAndSurfacesActiveMappings() {

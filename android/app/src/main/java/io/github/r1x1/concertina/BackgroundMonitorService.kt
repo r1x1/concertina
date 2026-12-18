@@ -74,8 +74,9 @@ class BackgroundMonitorService: Service() {
                 return START_NOT_STICKY
             }
             RETRY_ALL -> {
-                monitors.values.filter {it.phase!="connected" && it.handle!=0L}.forEach {monitor->
-                    NativeBridge.command(monitor.handle,"{\"type\":\"retry\"}")
+                monitors.values.filter {monitorCanRetry(it.phase)}.forEach {monitor->
+                    if (monitor.handle != 0L) NativeBridge.command(monitor.handle,"{\"type\":\"retry\",\"scheduled\":true}")
+                    else monitor.feed?.retryNow?.invoke()
                 }
                 if(!running) stopSelf()
                 return START_NOT_STICKY
@@ -117,11 +118,14 @@ class BackgroundMonitorService: Service() {
             val feed=BackgroundAlerts.workspaceFeeds.value[profile.id]?.takeIf {it.endpoint==profile.endpoint && !background()}
             if(feed!=null) {
                 stopPassive(monitor)
-                if(monitor.feed!=feed) accept(monitor,feed.records,feed.complete)
-                monitor.feed=feed;monitor.phase="connected"
+                if(feed.phase=="connected" && monitor.feed!=feed) accept(monitor,feed.records,feed.complete)
+                monitor.feed=feed
+                monitor.phase=serverDisplayPhase(feed.phase,feed.retryAtMs)
             } else if(monitor.job==null) {
-                monitor.feed=null;monitor.phase="connecting"
-                startPassive(monitor)
+                val recovery=monitor.feed?.recovery(System.currentTimeMillis())
+                monitor.feed=null
+                if(recovery==null) monitor.phase="connecting"
+                startPassive(monitor,recovery)
             }
         }
         updateOngoing()
@@ -130,16 +134,21 @@ class BackgroundMonitorService: Service() {
         monitor.job?.cancel();monitor.job=null
         if(monitor.handle!=0L) {NativeBridge.destroy(monitor.handle);monitor.handle=0}
     }
-    private fun startPassive(monitor: Monitor) {
+    private fun startPassive(monitor: Monitor, recovery: JSONObject?) {
         val profile=monitor.profile
         monitor.job=scope.launch(Dispatchers.IO) {
-                while(isActive) {
+            var initialRecovery=recovery
+            while(isActive) {
                 var handle=0L
                 try {
                     handle=NativeBridge.create();check(handle!=0L)
-                    withContext(Dispatchers.Main.immediate) {monitor.handle=handle}
                     NativeBridge.command(handle,"{\"type\":\"monitor\"}")
-                    NativeBridge.command(handle,JSONObject().put("type","connect").put("server",profile.endpoint).toString())
+                    withContext(Dispatchers.Main.immediate) {
+                        monitor.handle=handle
+                        NativeBridge.command(handle,JSONObject().put("type","connect").put("server",profile.endpoint)
+                            .put("online",networkOnline).put("recovery",initialRecovery).toString())
+                    }
+                    initialRecovery=null
                     var revision=0L
                     while(isActive) {
                         val next=NativeBridge.awaitUpdate(handle,revision,0)
@@ -151,7 +160,7 @@ class BackgroundMonitorService: Service() {
                         val records=if(array==null) null else (0 until array.length()).mapNotNull {ActivityRecord.parse(array.getJSONObject(it))}
                         withContext(Dispatchers.Main.immediate) {
                             if(monitors[profile.id]===monitor) {
-                                monitor.phase=value.optString("phase")
+                                monitor.phase=serverDisplayPhase(value.optString("phase"),value.optLong("retryAtMs"))
                                 if(monitor.phase=="connected" && records!=null && !value.optBoolean("activityLoading")) accept(monitor,records,!value.optBoolean("activityPartial") && value.optString("activityError").isBlank())
                                 updateOngoing()
                             }
@@ -167,7 +176,7 @@ class BackgroundMonitorService: Service() {
                     }
                 }
                 delay(5000)
-                }
+            }
         }
     }
     private fun background()=!BackgroundAlerts.foreground.value || !getSystemService(PowerManager::class.java).isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked

@@ -192,17 +192,23 @@ data class ServerStatus(
 ) {
     val version: String get() = info.version
     val connected: Boolean get()=phase=="connected"
-    val label: String get() = when (phase) {
-        "connected" -> "Connected"
-        "connecting" -> "Connecting…"
-        "reconnecting" -> if (retryAtMs > 0) "Waiting to retry" else "Reconnecting…"
-        "offline" -> "Server offline"
-        "error" -> "Connection failed"
-        "paused" -> "Paused"
-        "preview" -> "Preview"
-        else -> "Offline"
-    }
+    val label: String get() = serverStatusLabel(serverDisplayPhase(phase, retryAtMs))
     val maintained: Boolean get()=phase in listOf("connected","connecting","reconnecting","paused","offline")
+}
+
+internal fun serverDisplayPhase(phase: String, retryAtMs: Long): String =
+    if (phase == "reconnecting" && retryAtMs > 0) "waiting" else phase
+
+internal fun serverStatusLabel(phase: String): String = when (phase) {
+    "connected" -> "Connected"
+    "connecting" -> "Connecting…"
+    "reconnecting" -> "Reconnecting…"
+    "waiting" -> "Waiting to retry"
+    "offline" -> "Server offline"
+    "error" -> "Connection failed"
+    "paused" -> "Paused"
+    "preview" -> "Preview"
+    else -> "Offline"
 }
 
 /** Materialize legacy app-wide routing once; all subsequent choices belong to endpoints. */
