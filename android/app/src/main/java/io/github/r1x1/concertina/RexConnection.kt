@@ -279,18 +279,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     }
     internal fun toolbarEnter(action: ToolbarEnterAction, target: String) {
         if (target != keyTarget()) return
-        val current = state.value
-        // Recheck the foreground program before sending a key from the rendered toolbar.
-        val expected = ToolbarEnterAction.resolve(
-            !controlModifier && !altModifier && !shiftModifier && preferences.getBoolean(SEPARATE_SEND_AND_NEWLINE, DEFAULT_SEPARATE_SEND_AND_NEWLINE),
-            preferences.getBoolean(KEYBOARD_ENTER_SUBMITS, DEFAULT_KEYBOARD_ENTER_SUBMITS),
-            current.programs[current.selectedBlock],
-        )
-        if (action != expected) return
-        when (action) {
-            ToolbarEnterAction.NEWLINE -> type("\n")
-            ToolbarEnterAction.ENTER, ToolbarEnterAction.SEND -> sendInput(TerminalInput.key("enter"), submit = true)
-        }
+        sendInput(action.input, submit = action != ToolbarEnterAction.NEWLINE)
     }
     private var seen=runCatching {JSONObject(preferences.getString("activity_seen:$savedEndpoint","{}").orEmpty())}.getOrDefault(JSONObject())
     fun isActivitySeen(record: ActivityRecord)=record.attentionKey.isNotBlank() && seen.optString(record.attentionKey)==record.attentionVersion

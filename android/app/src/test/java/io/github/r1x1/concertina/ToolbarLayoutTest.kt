@@ -4,6 +4,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ToolbarLayoutTest {
+    @Test fun enterAndNewlineAreDistinctKeysThatCanShareASavedRow() {
+        val catalog = ToolbarLayout.catalog(emptyList(), emptyList())
+        val keys = listOf(ToolbarKey.ENTER, ToolbarKey.NEWLINE)
+        assertTrue(keys.all(ToolbarPalette.KEYS::includes))
+        assertNotEquals(ToolbarKey.ENTER.icon, ToolbarKey.NEWLINE.icon)
+        val row = ToolbarRow("input", keys.map { it.id })
+        val saved = ToolbarLayout.decode(ToolbarLayout.encode(listOf(row)))
+        assertEquals(keys, saved.single().buttons.map(catalog::getValue))
+        assertEquals("\n", ToolbarEnterAction.NEWLINE.input)
+        assertEquals("\r", ToolbarEnterAction.ENTER.input)
+        assertEquals("\r", ToolbarEnterAction.SEND.input)
+    }
+
+    @Test fun dedicatedNewlineKeepsEnterFixedAcrossRowsAndFnMenu() {
+        val program = ProgramIdentity.resolve(listOf("codex"))
+        val rows = ToolbarLayout.defaultRows + ToolbarRow("extra", listOf("newline"))
+        val menu = listOf(FnMenuSection("input", "Input", listOf("newline")))
+        for (submits in listOf(true, false)) {
+            assertEquals(ToolbarEnterAction.ENTER, ToolbarEnterAction.resolve(true, submits, program, rows))
+            assertEquals(ToolbarEnterAction.ENTER, ToolbarEnterAction.resolve(true, submits, program, ToolbarLayout.defaultRows, menu))
+        }
+        assertEquals(ToolbarEnterAction.NEWLINE, ToolbarEnterAction.resolve(true, true, program, ToolbarLayout.defaultRows, FnMenuLayout.defaults))
+    }
+
     @Test fun complementaryEnterIsOptInAndRequiresAKnownSupportedProgram() {
         for (name in listOf("claude", "codex", "opencode", "pi")) {
             val program = ProgramIdentity.resolve(listOf(name))

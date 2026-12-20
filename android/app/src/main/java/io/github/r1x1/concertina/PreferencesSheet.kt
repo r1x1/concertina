@@ -130,7 +130,7 @@ internal enum class PreferencesPage(val title: String) {
                 SettingsToggleRow("Android Enter sends","Send Enter instead of inserting a line break",
                     model.enterSubmits,onChange=model::changeEnterSubmits)
                 SettingsDivider(indented=false)
-                SettingsToggleRow("Adaptive toolbar Enter","Show Send or Newline when the Android Enter key does the other action",
+                SettingsToggleRow("Adaptive toolbar Enter","Show Send or Newline to complement Android Enter. Adding Newline to the toolbar or Fn menu keeps Enter fixed.",
                     model.separateSendAndNewline,onChange=model::changeSeparateSendAndNewline)
                 SettingsDivider(indented=false)
                 SettingsToggleRow("Hide keyboard after sending a prompt",checked=model.hideKeyboardAfterSending,

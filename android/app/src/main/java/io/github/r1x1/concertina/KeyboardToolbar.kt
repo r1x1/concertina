@@ -4,13 +4,19 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-internal enum class ToolbarEnterAction(val label: String, val icon: ChromeIcon) {
-    ENTER("Enter", ChromeIcon.ENTER),
-    NEWLINE("Insert newline", ChromeIcon.ENTER),
-    SEND("Send prompt", ChromeIcon.SEND);
+internal enum class ToolbarEnterAction(val label: String, val icon: ChromeIcon, val input: String) {
+    ENTER("Enter", ChromeIcon.ENTER, TerminalInput.key("enter")),
+    NEWLINE("Insert newline", ChromeIcon.WRAP, "\n"),
+    SEND("Send prompt", ChromeIcon.SEND, TerminalInput.key("enter"));
 
     companion object {
-        fun resolve(enabled: Boolean, imeEnterSubmits: Boolean, program: ProgramIdentity?): ToolbarEnterAction {
+        fun resolve(
+            enabled: Boolean,
+            imeEnterSubmits: Boolean,
+            program: ProgramIdentity?,
+            rows: List<ToolbarRow> = emptyList(),
+            fnMenu: List<FnMenuSection> = emptyList(),
+        ): ToolbarEnterAction {
             if (!enabled || program == null || program.pending) return ENTER
             val supported = when (program.kind) {
                 ProgramKind.CLAUDE, ProgramKind.CODEX -> true
@@ -18,6 +24,9 @@ internal enum class ToolbarEnterAction(val label: String, val icon: ChromeIcon) 
                 else -> false
             }
             if (!supported) return ENTER
+            // A dedicated Newline key leaves Enter available even when the IME submits.
+            if (rows.any { ToolbarKey.NEWLINE.id in it.buttons } ||
+                fnMenu.any { ToolbarKey.NEWLINE.id in it.buttons }) return ENTER
             return if (imeEnterSubmits) NEWLINE else SEND
         }
     }
@@ -79,6 +88,7 @@ internal enum class ToolbarKey(
     TAB("tab", "Tab", ChromeIcon.TAB_KEY, "tab"),
     ARROWS("arrows", "Arrows", ChromeIcon.ARROWS),
     ENTER("enter", "Enter", ChromeIcon.ENTER, "enter"),
+    NEWLINE("newline", "Newline", ChromeIcon.WRAP),
     PASTE("paste", "Paste", ChromeIcon.PASTE, isFunction = true),
     ATTACH_FILE("attach-file", "Attach file", ChromeIcon.FILE, isFunction = true),
     ATTACH_IMAGE("attach-image", "Attach image", ChromeIcon.IMAGE, isFunction = true),

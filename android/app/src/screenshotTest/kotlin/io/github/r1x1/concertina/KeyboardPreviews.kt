@@ -16,9 +16,16 @@ import com.android.tools.screenshot.PreviewTest
 @Preview(name = "symbols", widthDp = 390, heightDp = 400)
 @Preview(name = "large-text", widthDp = 320, heightDp = 560, fontScale = 1.5f)
 @Composable
-fun ToolbarSymbols() {
+fun ToolbarSymbols() = ToolbarPalettePreview(ToolbarPalette.SYMBOLS)
+
+@PreviewTest
+@Preview(name = "keys", widthDp = 390, heightDp = 480)
+@Composable
+fun ToolbarKeys() = ToolbarPalettePreview(ToolbarPalette.KEYS)
+
+@Composable
+private fun ToolbarPalettePreview(palette: ToolbarPalette) {
     PreviewTheme {
-        val palette = ToolbarPalette.SYMBOLS
         Column {
             ToolbarPaletteHeader(
                 heading = "Add a button", color = MaterialTheme.colorScheme.onSurface, palette = palette,

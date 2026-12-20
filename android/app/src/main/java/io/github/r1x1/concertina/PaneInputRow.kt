@@ -46,11 +46,14 @@ internal val RepeatToolbarKeys = setOf(
     val keepSteady = state.connected || state.phase == "preview"
     val visualControlled = rememberSteadyFlag(controlled || restoring, keepSteady)
     val visualReady = rememberSteadyFlag(ready || restoring, keepSteady)
-    val action = ToolbarEnterAction.resolve(
+    fun enterAction(current: AppState) = ToolbarEnterAction.resolve(
         model.separateSendAndNewline && !client.controlModifier && !client.altModifier && !client.shiftModifier,
         model.enterSubmits,
-        state.programs[state.selectedBlock].takeUnless { state.selectedBlock in state.cachedPrograms },
+        current.programs[current.selectedBlock].takeUnless { current.selectedBlock in current.cachedPrograms },
+        model.toolbarRows,
+        model.fnMenu,
     )
+    val action = enterAction(state)
     // A local function reference compares equal across different captured targets.
     // Use a lambda so remembered clicks refresh when the pane or Enter action changes.
     val activate: (ToolbarButton) -> Unit = activate@{ item ->
@@ -63,7 +66,11 @@ internal val RepeatToolbarKeys = setOf(
             ToolbarKey.ATTACH_FILE -> onAttachFile()
             ToolbarKey.ATTACH_IMAGE -> onAttachImage()
             ToolbarKey.COPY_VIEWPORT -> onCopyViewport()
-            ToolbarKey.ENTER -> client.toolbarEnter(action, target)
+            ToolbarKey.ENTER -> {
+                // The foreground program or layout may have changed since the key was drawn.
+                if (action == enterAction(client.state.value)) client.toolbarEnter(action, target)
+            }
+            ToolbarKey.NEWLINE -> client.toolbarEnter(ToolbarEnterAction.NEWLINE, target)
             ToolbarKey.ARROWS -> Unit // Each surface opens its own directional pad.
             is ToolbarButton.Shortcut -> client.controlShortcut(item.shortcut.keys, target)
             is ToolbarButton.Macro -> client.macroForTarget(item.macro, target)
