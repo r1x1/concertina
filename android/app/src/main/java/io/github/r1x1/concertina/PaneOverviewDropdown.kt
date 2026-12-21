@@ -247,6 +247,7 @@ private fun TerminalScreen?.gridLabel() = if (this == null) "Unavailable" else "
         DetailRow(ChromeIcon.CODE, "Executable", details.pane.program.executable, mono = true)
     }
     if (block != null && block.host.isNotBlank()) DetailRow(ChromeIcon.SERVER, "Pane host", block.hostName)
+    block?.plugin?.let { DetailRow(ChromeIcon.INFO, "Plugin", it.description) }
     if (block?.renderable == false) {
         DetailRow(ChromeIcon.INFO, "Status", block.explanation)
         return

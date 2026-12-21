@@ -258,3 +258,16 @@ fun UnavailablePane() {
         ))) {}
     }
 }
+
+@PreviewTest
+@Preview(name = "plugin-updating", widthDp = 320, heightDp = 400, fontScale = 1.3f)
+@Composable
+fun RestartingPane() {
+    PreviewTheme {
+        BlockPlaceholder(BlockItem("preview", "Logs", BlockDetails(
+            creator = "example.tools", flavor = "example.tools.logs",
+            state = "starting", reason = "plugin_restarting", message = "The log viewer is restarting.",
+            plugin = RexPlugin("Log viewer", updatePending = true),
+        ))) {}
+    }
+}

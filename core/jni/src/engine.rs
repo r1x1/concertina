@@ -808,8 +808,8 @@ impl Actor {
                     item["details"]["windows"] = json!(windows);
                 }
             }
-            if self.discovery.catalog.summary.is_object() {
-                metadata["catalog"] = self.discovery.catalog.summary.clone();
+            if let Some(catalog) = self.discovery.catalog.summary_for(&self.selected_session, blocks::find(&self.windows, &self.selected_block)) {
+                metadata["catalog"] = catalog;
             }
             if !self.error.is_empty() { metadata["errorCommand"] = json!(self.error_command); }
             if let Some(watch) = ports { metadata["ports"] = watch.status.clone(); }
@@ -895,6 +895,7 @@ impl Actor {
             let active = !self.paused;
             if self.visible && active && let Some(control) = self.control.as_mut() {
                 self.mirror.start(control).await;
+                self.discovery.select(control, &self.selected_session, blocks::find(&self.windows, &self.selected_block)).await;
             }
             let mirror_due = self.mirror.due().filter(|_| self.visible);
             let mirror_retry = self.mirror.retry_due().filter(|_| self.visible && active && self.control.is_some());
@@ -1018,8 +1019,8 @@ impl Actor {
                         self.publish();
                     }
                 },
-                catalog=self.discovery.next()=>{
-                    if self.discovery.accept(catalog) && let Some(c) = self.control.as_mut() {
+                refresh=self.discovery.next()=>{
+                    if refresh && let Some(c) = self.control.as_mut() {
                         self.discovery.refresh(c).await;
                     }
                     self.publish();
@@ -2508,7 +2509,7 @@ impl Actor {
                 ensure!(self.phase == "connected" && self.visible && !self.paused && !self.creating
                     && self.input_target().matches(&value), "The selected pane changed");
                 let block = blocks::find(&self.windows, &self.selected_block).context("Choose a pane first")?;
-                let (method, args) = self.discovery.catalog.action(&value, block)?;
+                let (method, args) = self.discovery.action(&value, block)?;
                 ensure!(method == "server.plugin_restart" || self.controlled, "Take control before using this action");
                 self.control.as_mut().context("not connected")?.call(method, args).await?;
                 self.notice = if method == "server.plugin_restart" { "Plugin restarting" } else { "Action sent" }.into();

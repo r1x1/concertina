@@ -26,7 +26,7 @@ When Rex advertises additional pane types or hosts, use **New session**, **New t
 
 Choose **File browser** and optionally set the working directory. The browser stays in the Rex session. Navigate with arrows and Enter, use **h** for the parent directory, **r** to rename and **y** to copy a path with remote clipboard permission. In the Android Files view, **File options → Open folder in Rex tab** starts a persistent browser in the current folder.
 
-Panes that supply a terminal UI work with the same keyboard and touch controls as a shell. **Pane actions** lists available creator actions. Review the action before running it. A pane that’s starting, unavailable or unsupported keeps its place. **Refresh pane** checks its status again.
+Panes that supply a terminal UI work with the same keyboard and touch controls as a shell. **Pane actions** lists available creator actions. Review the action before running it. A pane that’s starting, unavailable or unsupported keeps its place. **Refresh pane** checks its status again. **Update pending** means a new plugin version will start when the plugin restarts. Restarting affects everyone and is only available when Rex recognizes a local connection.
 
 Rex API 45–47 can omit a pane’s host. With those versions, create new panes explicitly on the session server. Update to API 48 or later to restore host-aware Files, attachments, localhost links and port detection.
 

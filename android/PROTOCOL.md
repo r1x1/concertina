@@ -33,7 +33,7 @@ From revision 47, a block that advertises the terminal UI uses the same stream a
 
 The workspace refreshes `block_creator.list`, `hosts.list` and `server.status` after reconnect and capability changes. New panes inherit their anchor’s routing record unless a different target is selected. Only the session server's catalog is available up front. A remote server can still reject the chosen flavor. A host record is never replaced with a filesystem ID. The client uses per-pane process evidence for Windows terminals on other hosts and otherwise leaves the shell choice to the host.
 
-The pane menu exposes creator actions with fixed server-provided arguments. Both the selected pane and catalog generation must still match when the user confirms. Plugin restart is restricted to a matching local plugin and a Unix socket or named pipe peer reported by Rex. These actions are separate from custom server key bindings.
+The pane menu exposes actions with fixed server-provided arguments. Local shells use the creator list. Plugins, file browsers and hosted panes use the selected block’s own `session.describe_block` response. Actions stay bound to the session, pane, host, creator and catalog generation through confirmation. The session server’s plugin updates apply only to panes on that server. Plugin restart is restricted to a matching local plugin and a Unix socket or named pipe peer reported by Rex. These actions are separate from custom server key bindings.
 
 ## Activity and output
 

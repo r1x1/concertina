@@ -39,6 +39,7 @@ data class BlockDetails(
     val retryAt: String = "",
     val drag: Boolean = false,
     val drop: List<String> = emptyList(),
+    val plugin: RexPlugin? = null,
 ) {
     val renderable get() = terminal && state.isEmpty()
     val shell get() = renderable && creator == ShellCreator
@@ -46,9 +47,11 @@ data class BlockDetails(
     val hostName get() = hostLabel.ifBlank { host }
     val route get() = if (host.isEmpty()) RexHost.Local else RexHost(host, hostName)
     val status get() = when {
+        state == "starting" && reason.contains("restart") -> "Restarting"
         state == "starting" -> "Starting"
         state.isNotBlank() -> "Unavailable"
         !terminal -> "Unsupported pane"
+        plugin?.updatePending == true -> "Update pending"
         browser -> "File browser"
         else -> ""
     }
@@ -83,6 +86,7 @@ data class BlockDetails(
                 message = availability?.optString("message").orEmpty().rexLabel(512),
                 retryAt = availability?.optString("retry_at").orEmpty(),
                 drag = value.optBoolean("drag"), drop = strings("drop"),
+                plugin = catalog.pluginsByCreator[creator]?.takeIf { value.optString("host").isEmpty() },
             )
         }
     }
@@ -107,6 +111,9 @@ internal val AppState.panePresented: Boolean
             val type = details.flavor.ifBlank { details.creator }
             Text(listOf(type, details.hostName).filter(String::isNotBlank).joinToString(" · "),
                 style = SettingsType.detail, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+            details.plugin?.takeIf { it.updatePending }?.let {
+                Text(it.description, style = SettingsType.detail, textAlign = TextAlign.Center)
+            }
             details.retryLabel?.let {
                 Text("Rex will retry at $it", style = SettingsType.detail, color = colors.onSurfaceVariant)
             }

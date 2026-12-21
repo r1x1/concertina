@@ -131,6 +131,23 @@ fn live_file_browser_stream_accepts_keys_clicks_and_path_copy() {
             .as_str()
             .is_some_and(|s| !s.is_empty())
     });
+    // fs.browser's terminal renderer adds actions absent from block_creator.list.
+    let ready = wait(&app, |v| {
+        v["catalog"]["actions"]
+            .as_array()
+            .is_some_and(|actions| actions.iter().any(|a| a["method"] == "clear"))
+    });
+    let action = ready["catalog"]["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["method"] == "clear")
+        .unwrap();
+    app.command(json!({"type":"pane_action","session":session,"block":pane,
+        "connectionEpoch":ready["connectionEpoch"],"navigationId":ready["navigationId"],
+        "generation":ready["catalog"]["generation"],"action":action["id"]}))
+        .unwrap();
+    wait(&app, |v| v["notice"] == "Action sent");
     app.command(json!({"type":"disconnect"})).unwrap();
     wait(&app, |v| v["phase"] == "disconnected");
     let next = workspace.restore(&session, &pane);
@@ -191,6 +208,11 @@ fn live_launch_and_split_on_another_host() {
         .unwrap();
     let tab = wait(&app, |v| {
         !v["screen"].is_null() && v["selectedBlock"] != pane && v["creating"] == false
+    });
+    wait(&app, |v| {
+        v["catalog"]["actions"]
+            .as_array()
+            .is_some_and(|actions| actions.iter().any(|a| a["method"] == "clear"))
     });
     let first = &tab["windows"][1]["blocks"][0]["details"];
     assert_eq!(first["host"], host);

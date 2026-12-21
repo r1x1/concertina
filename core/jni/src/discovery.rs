@@ -26,8 +26,81 @@ pub struct Discovery {
 
 #[derive(Default)]
 pub struct Catalog {
-    pub summary: Value,
-    actions: Vec<Value>,
+    summary: Value,
+    actions: Actions,
+    selected: Option<Selected>,
+    unknown_host: bool,
+}
+
+#[derive(Default)]
+struct Actions {
+    calls: Vec<Value>,
+    choices: Vec<Value>,
+}
+
+impl Actions {
+    fn extend(&mut self, name: &str, api: &Value) {
+        for (method, schema) in api["methods"].as_object().into_iter().flatten() {
+            for action in schema["actions"].as_array().into_iter().flatten() {
+                let title = string(action, "title");
+                if title.is_empty() {
+                    continue;
+                }
+                let index = self.calls.len();
+                self.calls.push(
+                    json!({"method":method,"args":action.get("args").cloned().unwrap_or(json!({})),
+                    "creator":name}),
+                );
+                self.choices
+                    .push(json!({"id":index,"creator":name,"method":method,
+                    "title":title,"description":string(action,"description")}));
+            }
+        }
+    }
+}
+
+// A renderer can add methods. A plugin with the same name on another
+// host can have entirely different actions and fixed arguments.
+struct Selected {
+    session: String,
+    block: Value,
+    creator: Value,
+    host: Value,
+    pending: Option<Pin<Box<dyn Future<Output = Value>>>>,
+    actions: Actions,
+}
+
+impl Selected {
+    fn new(session: &str, block: &Value) -> Self {
+        Self {
+            session: session.to_owned(),
+            block: block["id"].clone(),
+            creator: block["details"]["creator"].clone(),
+            host: block["details"]["host"].clone(),
+            pending: None,
+            actions: Actions::default(),
+        }
+    }
+
+    fn matches(&self, session: &str, block: &Value) -> bool {
+        self.session == session
+            && self.block == block["id"]
+            && self.creator == block["details"]["creator"]
+            && self.host == block["details"]["host"]
+    }
+
+    fn accept(&mut self, reply: Value) {
+        self.pending = None;
+        let block = &reply["block"];
+        if block["block_id"] == self.block
+            && block["creator_name"] == self.creator
+            && block["host"] == self.host
+            && blocks::ready(block, BLOCK_UI_API_REVISION)
+            && let Some(name) = self.creator.as_str()
+        {
+            self.actions.extend(name, &reply["api"]);
+        }
+    }
 }
 
 fn can_restart(revision: u64, local: bool) -> bool {
@@ -59,7 +132,16 @@ impl Discovery {
         } else {
             None
         };
-        let status = control.start_call("server.status", json!({})).await.ok();
+        let unknown_host = !pane_hosts_known(control.revision());
+        let status = if unknown_host {
+            None
+        } else {
+            control.start_call("server.status", json!({})).await.ok()
+        };
+        // Supersede an in-flight description on plugin or host updates.
+        if let Some(pane) = &mut self.catalog.selected {
+            pane.pending = None;
+        }
         let generation = self.catalog.summary["generation"]
             .as_u64()
             .unwrap_or_default()
@@ -71,7 +153,7 @@ impl Discovery {
                     None => Value::Null,
                 }
             }
-            Catalog::parse(
+            let mut catalog = Catalog::parse(
                 if creators_supported {
                     read(creators).await
                 } else {
@@ -85,21 +167,71 @@ impl Discovery {
                 read(status).await,
                 local,
                 generation,
-            )
+            );
+            catalog.unknown_host = unknown_host;
+            catalog
         }));
     }
 
-    pub async fn next(&mut self) -> Catalog {
-        match &mut self.pending {
-            Some(reply) => reply.await,
-            None => pending().await,
+    pub async fn select(&mut self, control: &mut Control, session: &str, block: Option<&Value>) {
+        if self.pending.is_some() || control.revision() < BLOCK_UI_API_REVISION {
+            return;
         }
+        let Some(block) = block.filter(|b| self.catalog.needs_info(b) && blocks::renderable(b))
+        else {
+            self.catalog.selected = None;
+            return;
+        };
+        if self
+            .catalog
+            .selected
+            .as_ref()
+            .is_some_and(|s| s.matches(session, block))
+        {
+            return;
+        }
+        let mut selected = Selected::new(session, block);
+        if let Ok(reply) = control
+            .start_call(
+                "session.describe_block",
+                json!({"session_id":session,"block_id":block["id"]}),
+            )
+            .await
+        {
+            selected.pending = Some(Box::pin(async move {
+                reply.receive().await.unwrap_or_default()
+            }));
+        }
+        self.catalog.selected = Some(selected);
     }
 
-    pub fn accept(&mut self, catalog: Catalog) -> bool {
-        self.catalog = catalog;
-        self.pending = None;
-        std::mem::take(&mut self.changed)
+    pub fn action(&self, command: &Value, block: &Value) -> Result<(&'static str, Value)> {
+        ensure!(
+            self.pending.is_none(),
+            "Pane actions are refreshing. Choose the action again."
+        );
+        self.catalog.action(command, block)
+    }
+
+    /// Returns true if an event requested another refresh while this one was running.
+    pub async fn next(&mut self) -> bool {
+        if let Some(reply) = &mut self.pending {
+            self.catalog = reply.await;
+            self.pending = None;
+            std::mem::take(&mut self.changed)
+        } else if let Some(selected) = &mut self.catalog.selected
+            && let Some(reply) = &mut selected.pending
+        {
+            let description = reply.await;
+            selected.accept(description);
+            let generation = self.catalog.summary["generation"]
+                .as_u64()
+                .unwrap_or_default();
+            self.catalog.summary["generation"] = json!(generation + 1);
+            false
+        } else {
+            pending().await
+        }
     }
 }
 
@@ -116,8 +248,7 @@ fn string(value: &Value, key: &str) -> String {
 impl Catalog {
     fn parse(creators: Value, hosts: Value, status: Value, local: bool, generation: u64) -> Self {
         let mut flavors = vec![];
-        let mut actions = vec![];
-        let mut choices = vec![];
+        let mut actions = Actions::default();
         let mut plugins = vec![];
         for entry in status["plugins"].as_array().into_iter().flatten() {
             plugins.push(
@@ -159,18 +290,8 @@ impl Catalog {
                     "description":string(flavor,"description"), "creator":name, "plugin":creator["plugin"],
                     "fields":fields, "availability":creator["availability"]}));
             }
-            for (method, schema) in creator["api"]["methods"].as_object().into_iter().flatten() {
-                for action in schema["actions"].as_array().into_iter().flatten() {
-                    let title = string(action, "title");
-                    if title.is_empty() {
-                        continue;
-                    }
-                    let index = actions.len();
-                    actions.push(json!({"method":method,"args":action.get("args").cloned().unwrap_or(json!({})),
-                        "creator":name}));
-                    choices.push(json!({"id":index,"creator":name,"method":method,
-                        "title":title,"description":string(action,"description")}));
-                }
+            if name == blocks::SHELL {
+                actions.extend(name, &creator["api"]);
             }
         }
         let known: Vec<_> = hosts["hosts"]
@@ -183,11 +304,40 @@ impl Catalog {
             })
             .collect();
         Self {
-            summary: json!({"generation":generation,"hosts":known,"flavors":flavors,"actions":choices,
+            summary: json!({"generation":generation,"hosts":known,"flavors":flavors,
                 "plugins":plugins,"canRestart":local,"hostError":!hosts["hosts"].is_array(),
                 "creatorError":!creators["creators"].is_array()}),
             actions,
+            ..Self::default()
         }
+    }
+
+    fn needs_info(&self, block: &Value) -> bool {
+        self.unknown_host
+            || !block["details"]["host"].is_null()
+            || block["details"]["creator"] != blocks::SHELL
+    }
+
+    fn actions_for(&self, session: &str, block: &Value) -> Option<&Actions> {
+        if self.needs_info(block) {
+            self.selected
+                .as_ref()
+                .filter(|s| s.matches(session, block))
+                .map(|s| &s.actions)
+        } else {
+            Some(&self.actions)
+        }
+    }
+
+    pub fn summary_for(&self, session: &str, block: Option<&Value>) -> Option<Value> {
+        if !self.summary.is_object() {
+            return None;
+        }
+        let mut summary = self.summary.clone();
+        if let Some(actions) = block.and_then(|b| self.actions_for(session, b)) {
+            summary["actions"] = json!(actions.choices);
+        }
+        Some(summary)
     }
 
     pub fn check_launch(&self, revision: u64, host: &str, flavor: &str) -> Result<()> {
@@ -220,7 +370,7 @@ impl Catalog {
         Ok(())
     }
 
-    pub fn action(&self, command: &Value, block: &Value) -> Result<(&'static str, Value)> {
+    fn action(&self, command: &Value, block: &Value) -> Result<(&'static str, Value)> {
         ensure!(
             command["generation"].is_u64() && command["generation"] == self.summary["generation"],
             "Pane actions changed. Choose the action again."
@@ -242,10 +392,13 @@ impl Catalog {
             );
             return Ok(("server.plugin_restart", json!({"name":plugin})));
         }
+        let actions = self
+            .actions_for(command["session"].as_str().unwrap_or_default(), block)
+            .context("Choose the action again on this pane")?;
         let action = command["action"]
             .as_u64()
             .and_then(|i| usize::try_from(i).ok())
-            .and_then(|i| self.actions.get(i))
+            .and_then(|i| actions.calls.get(i))
             .context("Unknown pane action")?;
         ensure!(
             blocks::renderable(block) && action["creator"] == details["creator"],
@@ -307,9 +460,60 @@ mod tests {
     }
 
     #[test]
+    fn remote_actions_are_specific_to_the_pane_and_never_inherit_local_calls() {
+        let mut catalog = example(false);
+        let local = json!({"id":"b","details":{"creator":blocks::SHELL,"terminal":true}});
+        let mut remote = local.clone();
+        remote["details"]["host"] = json!("host:one");
+        catalog.actions.extend(
+            blocks::SHELL,
+            &json!({"methods":{"show":{"actions":[
+            {"title":"Local","args":{"token":"private-local"}}]}}}),
+        );
+        let cmd = json!({"session":"s","action":0,"generation":4});
+        assert_eq!(
+            catalog.action(&cmd, &local).unwrap().1["args"]["token"],
+            "private-local"
+        );
+        assert!(catalog.action(&cmd, &remote).is_err());
+        let mut selected = Selected::new("s", &remote);
+        let mut description = json!({"block":{"block_id":"b","creator_name":blocks::SHELL,
+            "host":"host:other","ui":["terminal"]},"api":{"methods":{"show":{"actions":[
+            {"title":"Remote","args":{"token":"private-remote"}}]}}}});
+        selected.accept(description.clone());
+        assert!(selected.actions.calls.is_empty());
+        description["block"]["host"] = json!("host:one");
+        selected.accept(description);
+        catalog.selected = Some(selected);
+        let summary = catalog.summary_for("s", Some(&remote)).unwrap();
+        assert_eq!(summary["actions"][0]["title"], "Remote");
+        assert!(!summary.to_string().contains("private"));
+        assert_eq!(
+            catalog.action(&cmd, &remote).unwrap().1["args"]["token"],
+            "private-remote"
+        );
+        assert!(
+            catalog
+                .action(
+                    &json!({"session":"other","generation":4,"action":0}),
+                    &remote
+                )
+                .is_err()
+        );
+        remote["id"] = json!("other");
+        assert!(catalog.action(&cmd, &remote).is_err());
+        catalog.unknown_host = true;
+        assert!(catalog.action(&cmd, &local).is_err());
+    }
+
+    #[test]
     fn actions_are_bound_to_creator_generation_and_server_arguments() {
-        let catalog = example(false);
+        let mut catalog = example(false);
         let block = json!({"id":"b","details":{"creator":"logs","terminal":true}});
+        let mut selected = Selected::new("s", &block);
+        selected.accept(json!({"block":{"block_id":"b","creator_name":"logs","ui":["terminal"]},
+            "api":{"methods":{"show":{"actions":[{"title":"Errors","args":{"filter":"private"}}]}}}}));
+        catalog.selected = Some(selected);
         let mut cmd = json!({"session":"s","action":0,"generation":4,"args":{"filter":"injected"}});
         let (name, args) = catalog.action(&cmd, &block).unwrap();
         assert_eq!(name, "block.method");
@@ -319,6 +523,13 @@ mod tests {
                 .action(&cmd, &json!({"details":{"creator":"other"}}))
                 .is_err()
         );
+        let changing = Discovery {
+            catalog,
+            pending: Some(Box::pin(pending())),
+            ..Discovery::default()
+        };
+        assert!(changing.action(&cmd, &block).is_err());
+        let catalog = changing.catalog;
         cmd["generation"] = json!(3);
         assert!(catalog.action(&cmd, &block).is_err());
         let restart = json!({"generation":4,"restart":"logger"});

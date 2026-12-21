@@ -45,6 +45,23 @@ class RexCatalogTest {
         assertFalse(mixed.usesWsl(ServerProfile.Empty, "one"))
     }
 
+    @Test fun pendingUpdatesBelongToTheSessionServersLocalPluginOnly() {
+        val root = org.json.JSONObject("""{"plugins":[{"name":"Logger","creators":["logs"],"updatePending":true}]}""")
+        val catalog = RexCatalog.parse(root)
+        val block = org.json.JSONObject("""{"creator":"logs","terminal":true}""")
+        val local = BlockDetails.parse(block, catalog)
+        assertEquals("Logger · Update pending", local.plugin?.description)
+        assertEquals("Update pending", local.status)
+        assertTrue(catalog.forBlock(local).isEmpty())
+        val other = BlockDetails.parse(block.put("host", "host:build"), catalog)
+        assertNull(other.plugin)
+        assertEquals("", other.status)
+        val eligible = RexCatalog.parse(root.put("canRestart", true))
+        assertTrue(eligible.forBlock(local).single().description.contains("new version"))
+        assertTrue(eligible.forBlock(other).isEmpty())
+        assertEquals("Restarting",local.copy(state="starting",reason="plugin_restarting").status)
+    }
+
     @Test fun launchNeverFollowsADifferentSessionOrConnection() {
         val target = CreationTarget(CreationKind.SPLIT, ServerProfile.Empty, 6, "s", "one")
         assertTrue(target.valid(mixed))

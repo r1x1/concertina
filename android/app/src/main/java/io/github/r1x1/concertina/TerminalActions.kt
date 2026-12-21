@@ -70,6 +70,9 @@ internal const val UnknownPaneHost = "Files and forwarding need Rex API 48 to id
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            block.plugin?.takeIf { it.updatePending }?.let {
+                Text(it.description, style = SettingsType.detail, color = colors.onSurfaceVariant)
+            }
             if (!hostKnown && block.shell) Text(UnknownPaneHost,style = SettingsType.detail,color = colors.onSurfaceVariant)
             programResume?.let { status ->
                 Text(status.summary(), style = SettingsType.detail, color = colors.onSurfaceVariant)

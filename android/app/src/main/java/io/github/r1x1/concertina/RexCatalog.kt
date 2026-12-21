@@ -54,12 +54,17 @@ data class RexPaneAction(
     val method: String, val restart: String = "",
 )
 
+data class RexPlugin(val name: String, val updatePending: Boolean) {
+    val description get() = if (updatePending) "$name · Update pending" else name
+}
+
 data class RexCatalog(
     val generation: Long = 0,
     val hosts: List<RexHost> = emptyList(),
     val flavors: List<RexFlavor> = emptyList(),
     val actions: List<RexPaneAction> = emptyList(),
     val loadError: Boolean = false,
+    val pluginsByCreator: Map<String, RexPlugin> = emptyMap(),
 ) {
     val customizable get() = hosts.isNotEmpty() || flavors.any { it.id != ShellFlavor } || loadError
     val choices get() = listOf(flavors.find { it.id == ShellFlavor } ?: RexFlavor(ShellFlavor, "Shell")) +
@@ -95,16 +100,22 @@ data class RexCatalog(
                 RexPaneAction(it.getLong("id"), it.getString("creator"), it.text("title"),
                     it.text("description"), it.text("method"))
             }.toMutableList()
-            if (root.optBoolean("canRestart")) for (plugin in root.entries("plugins")) {
-                val name = plugin.text("name")
+            val plugins = mutableMapOf<String, RexPlugin>()
+            for (plugin in root.entries("plugins")) {
+                val name = plugin.text("name").takeIf(String::isNotBlank) ?: continue
+                val status = RexPlugin(name, plugin.optBoolean("updatePending"))
                 for (creator in plugin.optJSONArray("creators").objects { it.toString() }) {
-                    actions += RexPaneAction(-1, creator, "Restart $name",
-                        "This restarts the plugin for everyone on the server. Its panes will pause briefly.",
-                        "server.plugin_restart", name)
+                    plugins[creator] = status
+                    if (root.optBoolean("canRestart")) {
+                        val update = if (status.updatePending) " The new version will start." else ""
+                        actions += RexPaneAction(-1, creator, "Restart $name",
+                            "This restarts the plugin for everyone on the server. Its panes will pause briefly.$update",
+                            "server.plugin_restart", name)
+                    }
                 }
             }
             return RexCatalog(root.optLong("generation"), hosts, flavors, actions,
-                root.optBoolean("hostError") || root.optBoolean("creatorError"))
+                root.optBoolean("hostError") || root.optBoolean("creatorError"), plugins)
         }
     }
 }
