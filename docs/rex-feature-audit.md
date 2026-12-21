@@ -4,6 +4,8 @@ Android feature audit · 21 December 2026 UTC · Concertina [`8aadbc9`](https://
 
 **Fix pane undo first.** On Rex preview the app offers Undo after the server has already discarded the pane. Then unlock faster reconnects and moving tabs on stable. The biggest opportunity is to let people check on work, answer requests and run project actions from the phone while their desktop keeps its existing layout and control.
 
+See [How Concertina could work on a phone](rex-workspace-model.md) for the proposed workflow, design alternatives, a two-client experiment and the recommended build order.
+
 | Read first | Scope |
 | --- | --- |
 | [1–5 · Compatibility](#fix-existing-behavior-first) | Prevent lost work, unlock existing features and avoid duplicate creations. |

@@ -147,6 +147,7 @@ See [BUILDING.md](BUILDING.md) for full build instructions, local release signin
 | Toolchain setup, signing & APK verification | [Building Concertina](BUILDING.md) |
 | Compose previews, device tests & live-server checks | [Testing Concertina on Android](android/TESTING.md) |
 | Rex API revisions, data streams & `RXT8` JNI packets | [Android protocol reference](android/PROTOCOL.md) |
+| Rex compatibility and proposed features | [Feature audit through API 57](docs/rex-feature-audit.md) · [Mobile workspace proposal](docs/rex-workspace-model.md) |
 | Terminal file upload reservation & streaming protocol | [Terminal upload protocol](docs/REX_UPLOADS.md) |
 | Command-line session inspector & Ghostty viewer | [Rust probe & viewer](core/probe/README.md) |
 
