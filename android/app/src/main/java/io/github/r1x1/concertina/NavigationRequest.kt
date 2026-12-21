@@ -17,7 +17,7 @@ data class NavigationRequest(val session: String? = null, val block: String? = n
             session = session?.takeUnless { next.selectedSession == it },
             block = block?.takeUnless { requested ->
                 (session == null || session == next.selectedSession) && (
-                    (next.selectedBlock == requested && next.screen != null) ||
+                    (next.selectedBlock == requested && next.panePresented) ||
                         next.windows.any {window->window.layout.any {it.id==requested && it.minimized}}
                     )
             },

@@ -11,6 +11,7 @@ data class PaneCatalogEntry(
     val directory: String,
     val tab: String = "",
     val minimized: Boolean = false,
+    val details: BlockDetails = BlockDetails(),
 )
 
 data class PaneCatalogTab(val session: String, val id: String, val label: String)
@@ -28,6 +29,7 @@ data class PaneCatalogSnapshot(val items: List<PaneCatalogEntry>, val partial: B
                     session, block, pane.display("label", 256),
                     ProgramIdentity.resolve(pane.optJSONArray("programs").objects { it as String }),
                     pane.display("title", 256), pane.display("directory", 1024), pane.optString("tab"), pane.optBoolean("minimized"),
+                    BlockDetails.parse(pane.optJSONObject("details")),
                 )
             }
             val tabs=value.optJSONArray("tabs").objects {it as? JSONObject}.mapNotNull {tab->
@@ -96,7 +98,7 @@ internal object PaneCatalog {
                     state.programs[block.id]?.takeUnless { it.pending } ?: fallback?.program ?: ProgramIdentity.Terminal,
                     state.titles[block.id].orEmpty().ifBlank { fallback?.title.orEmpty() },
                     state.directories[block.id].orEmpty().ifBlank { fallback?.directory.orEmpty() }, window.id,
-                    minimized = block.id in minimized,
+                    minimized = block.id in minimized, details = block.details,
                 )
             }
         }
@@ -125,7 +127,8 @@ internal object PaneCatalog {
     }
 
     private fun paneFields(target: PaneCatalogTarget)=with(target.pane) {
-        listOf(target.title,label,title,directory,program.title,program.label,program.executable)
+        listOf(target.title,label,title,directory,program.title,program.label,program.executable,
+            details.flavor, details.creator, details.hostName, details.status)
     }
 
     fun groups(sources: List<PaneCatalogSource>,sessions: List<SessionTarget>,query: String): List<BrowserServerGroup> {

@@ -32,6 +32,7 @@ internal fun WindowItem.terminalCloseTarget(session: String, block: String, titl
     onClose: (TerminalCloseTarget) -> Unit,
     programResume: ProgramResumeStatus?,
     triggerBounds: Rect,
+    block: BlockDetails = BlockDetails(),
 ) {
     val colors = MaterialTheme.colorScheme
     ContextActionMenu(
@@ -66,32 +67,32 @@ internal fun WindowItem.terminalCloseTarget(session: String, block: String, titl
                 Text(status.summary(), style = SettingsType.detail, color = colors.onSurfaceVariant)
             }
         }
-        MenuAction("Copy viewport", ChromeIcon.COPY) {
+        if (block.renderable) MenuAction("Copy viewport", ChromeIcon.COPY) {
             onCopy()
             onDismiss()
         }
-        MenuAction("Paste", ChromeIcon.PASTE, enabled = controlled) {
+        if (block.renderable) MenuAction("Paste", ChromeIcon.PASTE, enabled = controlled) {
             onDismiss()
             onPaste()
         }
-        MenuAction("Attach file", ChromeIcon.FILE, enabled = controlled) {
+        if (block.shell) MenuAction("Attach file", ChromeIcon.FILE, enabled = controlled) {
             onDismiss()
             onFile()
         }
-        MenuAction("Attach image", ChromeIcon.IMAGE, enabled = controlled) {
+        if (block.shell) MenuAction("Attach image", ChromeIcon.IMAGE, enabled = controlled) {
             onDismiss()
             onImage()
         }
-        MenuAction("Files", ChromeIcon.FOLDER, enabled = ready) {
+        if (block.shell) MenuAction("Files", ChromeIcon.FOLDER, enabled = ready) {
             onDismiss()
             onFiles()
         }
-        MenuAction("Port forwarding", ChromeIcon.FORWARD, enabled = ready) {
+        if (block.shell) MenuAction("Port forwarding", ChromeIcon.FORWARD, enabled = ready) {
             onDismiss()
             onForwards()
         }
         HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = colors.outline.copy(alpha = 0.4f))
-        MenuAction(
+        if (block.renderable) MenuAction(
             label = if (controlled) "Release control" else "Take control",
             icon = ChromeIcon.POINTER,
             enabled = ready,

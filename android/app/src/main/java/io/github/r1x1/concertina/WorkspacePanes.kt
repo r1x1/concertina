@@ -231,7 +231,7 @@ private fun workspacePaneInfo(
                 progress = status.progress, unread = status.unread, terminalProgress = status.terminalProgress,
             )
             WorkspacePaneRow(
-                title, info.program, tile, destination.pane.directory, info.current, null, canOpen,
+                title, info.program, tile, destination.pane.details.subtitle(destination.pane.directory), info.current, null, canOpen,
                 onOpen = { onOpen(destination) }, modifier = Modifier.padding(start = 24.dp).then(menuModifier),
                 onLongClick = longPress, longClickLabel = "Tab actions for $title",
             )
@@ -340,7 +340,7 @@ private fun workspacePaneInfo(
         title = info.title,
         program = info.program,
         status = info.status,
-        directory = target.pane.directory,
+        directory = target.pane.details.subtitle(target.pane.directory),
         current = info.current,
         placement = info.placement,
         enabled = enabled,

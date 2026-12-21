@@ -240,7 +240,17 @@ private enum class OverviewPage(val label: String) {
 private fun TerminalScreen?.gridLabel() = if (this == null) "Unavailable" else "$columns × $rows"
 
 @Composable private fun TerminalDetails(details: PaneOverview, screen: TerminalScreen?, multi: Boolean) {
-    DetailRow(ChromeIcon.CODE, "Executable", details.pane.program.executable, mono = true)
+    val block = details.block
+    if (block != null && !block.shell) {
+        DetailRow(ChromeIcon.CODE, "Pane type", block.flavor.ifBlank { block.creator }, mono = true)
+    } else {
+        DetailRow(ChromeIcon.CODE, "Executable", details.pane.program.executable, mono = true)
+    }
+    if (block != null && block.host.isNotBlank()) DetailRow(ChromeIcon.SERVER, "Pane host", block.hostName)
+    if (block?.renderable == false) {
+        DetailRow(ChromeIcon.INFO, "Status", block.explanation)
+        return
+    }
     DetailRow(ChromeIcon.TAB, "Title", details.terminalTitle)
     DetailRow(ChromeIcon.ZOOM, "Grid", screen.gridLabel())
     DetailRow(ChromeIcon.READ, "Scrollback", screen?.let { "%,d lines".format(it.scroll.available) }.orEmpty())

@@ -228,7 +228,7 @@ internal class RexConnection(application: Application, private val scope: Corout
 
     private fun updateRecovery(old: AppState, next: AppState) {
         if (!next.connected || (pendingCreation == next.creationId &&
-            (next.screen != null || next.error.isNotBlank() || next.selectedBlock.isBlank()))) {
+            (next.panePresented || next.error.isNotBlank() || next.selectedBlock.isBlank()))) {
             pendingCreation = null
         }
         if (next.connected && next.selectedSession.isNotBlank()) endedSession = null
@@ -243,12 +243,12 @@ internal class RexConnection(application: Application, private val scope: Corout
             }
         }
         if (next.connected && !next.creating && !navigationRequest.pending &&
-            (next.screen != null || endedSession != null || next.sessions.isEmpty() ||
+            (next.panePresented || endedSession != null || next.sessions.isEmpty() ||
                 next.error.isNotBlank() || next.awaitingPaneSelection ||
                 (next.selectedSession.isNotBlank() && next.selectedBlock.isBlank() && next.windows.none { it.visiblePanes().isNotEmpty() }))) {
             restoringPane = false
         }
-        if (next.restoringStream || !next.connected || openingSession) suspendInput()
+        if (next.restoringStream || !next.connected || openingSession || next.activeBlock?.details?.renderable == false) suspendInput()
     }
 
     private fun suspendInput() {
@@ -357,7 +357,7 @@ internal class RexConnection(application: Application, private val scope: Corout
                                     if (navigationRequest.id != intent.id || !navigationRequest.pending) {
                                         pendingSwipeHistory = null
                                         if (navigationRequest.id == intent.id && next.navigationId == intent.id && next.error.isBlank() && next.connected &&
-                                            next.selectedSession == intent.session && next.selectedBlock == intent.block && next.screen != null &&
+                                            next.selectedSession == intent.session && next.selectedBlock == intent.block && next.panePresented &&
                                             origin != next.selectedSession) apply(origin)
                                     }
                                 }
@@ -704,7 +704,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         "navigationId" to current.navigationId,"columns" to lastSize.first,"rows" to lastSize.second)
     fun takeControl(showKeyboard: Boolean=true) {
         val current=state.value
-        if(visible && current.connected && !current.restoringStream && !current.creating && !navigationRequest.pending && current.selectedBlock.isNotBlank()) {
+        if(visible && current.connected && !current.restoringStream && !current.creating && !navigationRequest.pending && current.activeBlock?.details?.renderable == true) {
             if(showKeyboard) keyboardRequest=current.selectedBlock
             sendTake(current)
         }

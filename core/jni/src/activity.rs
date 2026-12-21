@@ -1,7 +1,7 @@
 //! Read-only status snapshots. This connection never opens PTY data or takes ownership.
 use crate::metadata_reader::ReaderCache;
 use anyhow::{Context,Result};
-use concertina_core::{control::{Control,Trace},transport::Endpoint};
+use concertina_core::{control::Control,transport::Endpoint};
 use serde_json::{Value,json};
 use std::time::Duration;
 
@@ -76,7 +76,7 @@ pub fn attention_count(items: &Value,seen: &Value)->usize {
     }).count()
 }
 async fn open(endpoint: Endpoint)->Result<(Control,Value)> {
-    let mut control=Control::connect(endpoint,None,Trace::default()).await?;
+    let mut control=Control::connect_reader(endpoint).await?;
     control.call("client.set_label",json!({"label":"concertina-android-activity"})).await?;
     // Passive server attachment permits read-only methods without joining sessions.
     let sessions = attach_all(&mut control).await?;
@@ -97,7 +97,7 @@ async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::tim
         for pane in batch {
             let sid=pane["session"]["session_id"].as_str().context("missing session")?;
             let bid=pane["block"]["block_id"].as_str().context("missing block")?;
-            statuses.push(super::engine::terminal_read(sid,bid,"program_status"));
+            statuses.push(super::engine::terminal_read(control,sid,bid,"program_status"));
         }
         let Ok(results)=tokio::time::timeout_at(deadline,control.read_batch(statuses)).await else {
             partial=true;break;
@@ -110,7 +110,7 @@ async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::tim
             match status {
                 Ok(status) if status["records"].as_array().is_some_and(|v|!v.is_empty()) => {
                     active.push((status,pane_key(sid,bid)));
-                    queries.extend(["process","title"].map(|method|super::engine::terminal_read(sid,bid,method)));
+                    queries.extend(["process","title"].map(|method|super::engine::terminal_read(control,sid,bid,method)));
                 }
                 Ok(_) => snapshots[pane_key(sid,bid)] = json!({"status":{"records":[]}}),
                 Err(error) if super::engine::missing_terminal(&error) => snapshots[pane_key(sid,bid)] = json!({"status":{"records":[]}}),
@@ -136,11 +136,11 @@ async fn read_panes(control: &mut Control, panes: &[Value], deadline: tokio::tim
 pub fn key(pane: &Value) -> String {
     pane_key(pane["session"]["session_id"].as_str().unwrap_or(""), pane["block"]["block_id"].as_str().unwrap_or(""))
 }
-pub fn view_panes<'a>(session: &'a Value, view: &'a Value) -> impl Iterator<Item=Value> + 'a {
+pub fn view_panes<'a>(session: &'a Value, view: &'a Value, revision: u64) -> impl Iterator<Item=Value> + 'a {
     view["windows"].as_array().into_iter().flatten().flat_map(move |window| {
         window["layers"].as_array().into_iter().flatten()
             .flat_map(|layer| layer["blocks"].as_array().into_iter().flatten())
-            .filter(|block| block["creator_name"] == "com.superlogical.terminal")
+            .filter(move |block| crate::blocks::ready(block, revision))
             .map(move |block| json!({
                 "session":{"session_id":session["session_id"],"label":plain(&session["label"],256)},
                 "window":{"window_id":window["window_id"],"label":plain(&window["label"],256)},
@@ -160,7 +160,7 @@ pub async fn views(endpoint: Endpoint, sessions: Vec<Value>, reader: ReaderCache
         for (session, result) in sessions.iter().zip(control.read_batch(queries).await?) {
             let view = result?;
             let id = session["session_id"].as_str().context("missing session")?;
-            changes[id] = json!({"revision":view["revision"],"panes":view_panes(session, &view).take(MAX_PANES + 1).collect::<Vec<_>>()});
+            changes[id] = json!({"revision":view["revision"],"panes":view_panes(session, &view, control.revision()).take(MAX_PANES + 1).collect::<Vec<_>>()});
         }
         reader.park(String::new(), control);
         Ok(json!({"views":changes}))
@@ -188,7 +188,7 @@ pub async fn scan(endpoint: Endpoint, reader: ReaderCache, shared: std::collecti
             for (session,view) in sessions.into_iter().zip(views?) {
                 let Ok(view)=view else {partial=true;continue;};
                 revisions[session["session_id"].as_str().unwrap()] = view["revision"].clone();
-                for pane in view_panes(session, &view) {
+                for pane in view_panes(session, &view, control.revision()) {
                     if panes.len()>=MAX_PANES {partial=true;break 'topology;}
                     panes.push(pane);
                 }

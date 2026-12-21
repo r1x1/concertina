@@ -17,6 +17,7 @@ use std::{
     time::Duration,
 };
 use tokio::sync::mpsc;
+use crate::blocks;
 use crate::metadata_reader::ReaderCache;
 use crate::input_queue::{Commands,Target,is_input};
 use crate::shell_directory::{Directory, WslDirectories, is_wsl, shell_prompt};
@@ -208,13 +209,13 @@ fn neighbour_after_close(previous: &Value, selected: &str, windows: &Value) -> O
     })
 }
 
-fn view_has_visible_terminal(view: &Value, tab: &str, block: &str) -> bool {
+fn view_has_visible_pane(view: &Value, tab: &str, block: &str) -> bool {
     view["windows"].as_array().into_iter().flatten()
         .filter(|window| window["window_id"] == tab)
         .flat_map(|window| window["layers"].as_array().into_iter().flatten())
         .filter(|layer| layer["state"] != "minimized")
         .flat_map(|layer| layer["blocks"].as_array().into_iter().flatten())
-        .any(|pane| pane["block_id"] == block && pane["creator_name"] == "com.superlogical.terminal")
+        .any(|pane| pane["block_id"] == block && blocks::placed(pane))
 }
 
 fn terminal_edit_call(windows:&Value,session:&str,value:&Value)->Result<(&'static str,Value)> {
@@ -736,13 +737,17 @@ impl Actor {
             session_details: json!({}),
         }
     }
+    fn can_render(&self, block: &str) -> bool {
+        blocks::find(&self.windows, block).is_some_and(blocks::renderable)
+    }
+
     fn supports_tab_transfer(&self) -> bool {
         self.phase == "connected" && !self.monitoring && self.control.as_ref().is_some_and(|control|
             control.revision() >= TRANSFER_WINDOW_API_REVISION)
     }
     fn supports_program_resume(&self) -> bool {
-        self.phase == "connected" && self.control.as_ref().is_some_and(|control|
-            control.revision() >= PROGRAM_RESUME_API_REVISION)
+        self.phase == "connected" && blocks::find(&self.windows, &self.selected_block).is_none_or(blocks::shell)
+            && self.control.as_ref().is_some_and(|control| control.revision() >= PROGRAM_RESUME_API_REVISION)
     }
     fn undoable_close(&self) -> Option<&RecentClose> {
         self.recent_close.as_ref().filter(|close| !close.tab && self.supports_undo_close)
@@ -909,6 +914,7 @@ impl Actor {
                             self.visible=true;
                             park_data_at=None;
                             if self.phase=="connected" && self.data.is_none() && !self.selected_block.is_empty()
+                                && (self.data_resume.is_some() || self.can_render(&self.selected_block))
                                 && self.stream_recovery.is_none() {
                                 self.awaiting_snapshot = true;
                                 self.publish();
@@ -1228,6 +1234,7 @@ impl Actor {
                                 w["blocks"].as_array().into_iter().flatten().filter_map(|b| b["id"].as_str().map(str::to_owned))));
                             self.program_refresh = now + Duration::from_secs(60);
                         }
+                        ids.retain(|id| self.can_render(id));
                         self.program_debounce = now + Duration::from_secs(1);
                         if !ids.is_empty() {
                             self.metadata_serial += 1;
@@ -1545,7 +1552,7 @@ impl Actor {
                 self.screen = None;
             }
             if !resumed { self.data_resume=None; }
-            if self.visible && !self.selected_block.is_empty() {
+            if self.visible && self.can_render(&self.selected_block) {
                 let block = self.selected_block.clone();
                 let mut recovered = None;
                 if resumed && let Some(state) = self.data_resume.take() {
@@ -1625,6 +1632,7 @@ impl Actor {
             .as_ref()
             .and_then(|c| c.client_id())
             .unwrap_or("");
+        let revision = self.control.as_ref().map_or(0, Control::revision);
         let mut windows = Vec::new();
         let mut selected_exists = false;
         self.owned_blocks.clear();
@@ -1634,10 +1642,9 @@ impl Actor {
             let mut layout=Vec::new();
             let mut splits=Vec::new();
             for (index,layer) in window["layers"].as_array().into_iter().flatten().enumerate() {
-                let terminals = layer["blocks"].as_array().into_iter().flatten().filter(|b|
-                    b["creator_name"] == "com.superlogical.terminal" &&
-                    !closed.iter().any(|id| b["block_id"] == *id));
-                let ids = terminals.clone().filter_map(|b| b["block_id"].as_str()).collect();
+                let placed = layer["blocks"].as_array().into_iter().flatten().filter(|b|
+                    blocks::placed(b) && (!blocks::ready(b, revision) || !closed.iter().any(|id| b["block_id"] == *id)));
+                let ids = placed.clone().filter_map(|b| b["block_id"].as_str()).collect();
                 let start=layout.len();
                 collect_pane_layout(&layer["layout"],&ids,index,layer["kind"]!="tiled",0,&mut layout);
                 if layer["kind"]=="floating" && layer["layer_id"].is_string() {
@@ -1651,19 +1658,19 @@ impl Actor {
                     }
                 }
                 if layer["kind"]=="tiled" {collect_splits(&layer["layout"],&ids,0,&mut splits);}
-                for block in terminals {
+                for block in placed {
                     let id = block["block_id"].as_str().unwrap_or("");
                     if !id.is_empty() && !client.is_empty() && block["owner"].as_str() == Some(client) {
                         self.owned_blocks.insert(id.to_owned());
                     }
                     if id == self.selected_block {
                         selected_exists = true;
-                        self.controlled = block["owner"].as_str() == Some(client);
+                        self.controlled = blocks::ready(block, revision) && !client.is_empty() && block["owner"].as_str() == Some(client);
                         self.other_owner=block["owner"].as_str().is_some_and(|owner|!owner.is_empty() && owner!=client);
                         if self.controlled {clear_ownership_error(&mut self.error);}
                     }
                     blocks.push(
-                        json!({"id":id,"label":block["label"].as_str().unwrap_or("Terminal")}),
+                        json!({"id":id,"label":blocks::label(block),"details":blocks::describe(block,revision)}),
                     );
                 }
             }
@@ -1672,7 +1679,7 @@ impl Actor {
                 "zoomed":window["zoomed_block_id"].as_str().unwrap_or(""),"focused":window["focused_block_id"]}));
         }
         let next = json!(windows);
-        // Selection, ownership and geometry updates do not change browser membership.
+        // Selection and geometry alone do not change browser membership.
         fn topology(w: &Value) -> (&Value,&Value,&Value) {(&w["id"], &w["label"], &w["blocks"])}
         if self.windows.as_array().into_iter().flatten().map(topology)
             .ne(next.as_array().into_iter().flatten().map(topology)) {
@@ -1680,7 +1687,7 @@ impl Actor {
             if let Some(session) = self.sessions.as_array().into_iter().flatten()
                 .find(|s| s["session_id"] == self.selected_session)
             {
-                let panes = crate::activity::view_panes(session, view).take(crate::activity::MAX_PANES + 1).collect::<Vec<_>>();
+                let panes = crate::activity::view_panes(session, view, revision).take(crate::activity::MAX_PANES + 1).collect::<Vec<_>>();
                 self.local_topology = Some(json!({"session":self.selected_session,"revision":view["revision"],"panes":panes}));
                 self.activity_views.insert(self.selected_session.clone());
             }
@@ -1695,6 +1702,7 @@ impl Actor {
                         .as_array()
                         .into_iter()
                         .flatten()
+                        .filter(|b| blocks::renderable(b))
                         .filter_map(|b| b["id"].as_str().map(str::to_owned))
                 })
                 .collect()
@@ -1717,12 +1725,26 @@ impl Actor {
         let old_windows = std::mem::replace(&mut self.windows, next);
         if self.retained_floating.as_ref().is_some_and(|p|!live.contains(&p.block)) {self.retained_floating=None;}
         self.mirror.retain(|block| live.contains(block) && !minimized.contains(block));
-        if !minimized.is_empty() {
-            self.preview_updates.retain(|id, _| !minimized.contains(id));
+        if !minimized.is_empty() || previous != live {
+            self.preview_updates.retain(|id, _| !minimized.contains(id) && (id.starts_with('\0') || live.contains(id)));
         }
         let before=self.progress_reports.len();
         self.progress_reports.retain(|_,r|r["session"]!=self.selected_session || r["block"].as_str().is_some_and(|id|live.contains(id)));
         if self.progress_reports.len()!=before {self.activity_dirty=true;}
+        if selected_exists && !live.contains(&self.selected_block) {
+            // The pane still occupies its slot while its creator restarts. A stale
+            // snapshot, stream recovery or pending key must not overwrite its status.
+            self.cancel_stream_recovery();
+            self.commands.discard_input();
+            self.data = None;
+            self.data_resume = None;
+            self.replica = None;
+            self.screen = None;
+            self.controlled = false;
+            self.awaiting_pane_selection = false;
+            self.ports = None;
+            self.program_resume = None;
+        }
         if !self.selected_block.is_empty() && !selected_exists {
             let neighbour = neighbour_after_close(&old_windows, &self.selected_block, &self.windows);
             self.cancel_stream_recovery();
@@ -1756,7 +1778,14 @@ impl Actor {
                 None => self.control.as_mut().context("not connected")?
                     .call("session.view", json!({"session_id":self.selected_session})).await?,
             };
+            let was_unavailable = blocks::find(&self.windows, &self.selected_block)
+                .is_some_and(|pane| !blocks::renderable(pane));
             let neighbour = self.set_live_view(&view, &closed);
+            if was_unavailable && self.visible && !self.paused && self.can_render(&self.selected_block)
+                && minimized_pane(&self.windows, &self.selected_block).is_none() {
+                self.open_block_stream(self.selected_block.clone(), false).await?;
+                switched_pane = true;
+            }
             if self.retained_floating.as_ref().is_some_and(|pane| minimized_pane(&self.windows, &pane.block).is_some()) {
                 self.close_retained_floating().await;
             }
@@ -1918,7 +1947,7 @@ impl Actor {
         let mut updated = BTreeSet::new();
         if let Some(snapshots) = details["snapshots"].take().as_object() {
             for (id, snapshot) in snapshots {
-                if pane_window(&self.windows, id).is_none() { continue; }
+                if !self.can_render(id) { continue; }
                 let key = crate::activity::pane_key(&self.selected_session,id);
                 let cache = self.metadata.entry(key.clone()).or_default();
                 cache.merge(snapshot, self.program_started);
@@ -2057,7 +2086,11 @@ impl Actor {
             }
             if inner["type"]=="block_event" {
                 let block=&inner["payload"];
-                if block["creator_name"]=="com.superlogical.terminal" && let (Some(id),Some(name))=(block["block_id"].as_str(),block["name"].as_str()) {
+                if let (Some(id),Some(name))=(block["block_id"].as_str(),block["name"].as_str())
+                    && (block["creator_name"] == blocks::SHELL
+                        || (sid == self.selected_session && self.can_render(id))
+                        || self.activity_panes.as_array().into_iter().flatten()
+                            .any(|p| p["session"]["session_id"] == sid && p["block"]["block_id"] == id)) {
                     if matches!(name, "program_resume_changed" | "ports_changed") {
                         let target = self.input_target();
                         let ports = name == "ports_changed";
@@ -2107,7 +2140,7 @@ impl Actor {
                 }
                 return Ok(());
             }
-            if matches!(inner["type"].as_str(),Some("session_view_changed"|"block_closed")) &&
+            if matches!(inner["type"].as_str(),Some("session_view_changed"|"block_closed"|"block_availability_changed"|"creator_changed")) &&
                 event["payload"]["session_id"]!=self.selected_session {
                 self.activity_views.insert(sid.to_owned());
                 if inner["type"] == "block_closed" && let Some(panes) = self.wsl_directories.get_mut(sid) {
@@ -2121,7 +2154,7 @@ impl Actor {
             }
             if matches!(
                 inner["type"].as_str(),
-                Some("session_view_changed" | "block_owner_changed" | "block_closed")
+                Some("session_view_changed" | "block_owner_changed" | "block_closed" | "block_availability_changed" | "creator_changed")
             ) && event["payload"]["session_id"] == self.selected_session {
                 self.refresh_close_view(None).await?;
             }
@@ -2189,7 +2222,9 @@ impl Actor {
             if missing_session_view(&error) {
                 self.creating = false;
                 if let Err(error) = self.finish_ended_session().await { self.recover(error); }
-            } else if selected_terminal_gone(&error) {
+            } else if selected_terminal_gone(&error) || error.downcast_ref::<RpcError>()
+                .is_some_and(|rpc| rpc.code == "block_unavailable" && matches!(rpc.method.as_str(),
+                    "data.connect" | "block.event" | "block.method" | "session.own_block")) {
                 self.creating = false;
                 self.handle_stream_error(error).await;
             } else {
@@ -2293,7 +2328,7 @@ impl Actor {
             if target!=self.input_target() || target.navigation<self.latest_navigation.load(Ordering::Acquire) {return Ok(());}
             if let (Some(cols),Some(rows))=(value["columns"].as_u64(),value["rows"].as_u64())
                 && cols>0 && rows>0 {
-                self.control.as_mut().context("not connected")?.terminal(&target.session,&target.block,"resize",
+                self.control.as_mut().context("not connected")?.renderer(&target.session,&target.block,"resize",
                     json!({"columns":cols.clamp(1,512),"rows":rows.clamp(1,256)})).await?;
             }
         }
@@ -2398,6 +2433,7 @@ impl Actor {
                 let target = self.input_target();
                 let ports = kind == "ports";
                 if value["watch"] == true && (!target.matches(&value) || target.block.is_empty()
+                    || blocks::find(&self.windows, &target.block).is_some_and(|b| !blocks::shell(b))
                     || self.phase != "connected" || (!ports && !self.supports_program_resume())) {
                     return Ok(());
                 }
@@ -2552,7 +2588,7 @@ impl Actor {
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
-                    .filter(|id| pane_window(&self.windows,id).is_some() && minimized_pane(&self.windows,id).is_none())
+                    .filter(|id| self.can_render(id) && minimized_pane(&self.windows,id).is_none())
                     .take(8)
                     .map(str::to_owned)
                     .collect();
@@ -2777,7 +2813,7 @@ impl Actor {
                     let attached = control.attach(&session).await;
                     let superseded = value["navigationId"].as_u64()
                         .is_some_and(|id| id < self.latest_navigation.load(Ordering::Acquire));
-                    if !superseded && attached.as_ref().is_ok_and(|reply| view_has_visible_terminal(&reply["view"], tab, block)) {
+                    if !superseded && attached.as_ref().is_ok_and(|reply| view_has_visible_pane(&reply["view"], tab, block)) {
                         Some(attached?)
                     } else {
                         // A fast reversal can target the still-live source. Never detach it on rejection.
@@ -2981,7 +3017,7 @@ impl Actor {
                 if self.input_target() != target { return Ok(()); }
                 if let (Some(columns),Some(rows))=(value["columns"].as_u64(),value["rows"].as_u64())
                     && columns>0 && rows>0 {
-                    self.control.as_mut().context("not connected")?.terminal(&self.selected_session,&self.selected_block,"resize",
+                    self.control.as_mut().context("not connected")?.renderer(&self.selected_session,&self.selected_block,"resize",
                         json!({"columns":columns.clamp(1,512),"rows":rows.clamp(1,256)})).await?;
                 }
             }
@@ -3014,7 +3050,7 @@ impl Actor {
                     else {return Ok(());};
                 let zoomed=window["zoomed"].as_str().filter(|id|!id.is_empty());
                 let wanted: Vec<_> = wanted.into_iter().filter(|want| {
-                    want.block != self.selected_block && zoomed.is_none_or(|id|id==want.block) &&
+                    want.block != self.selected_block && self.can_render(&want.block) && zoomed.is_none_or(|id|id==want.block) &&
                         pane_layout(window).any(|pane|pane["id"]==want.block && pane["minimized"]!=true)
                 }).collect();
                 if self.retained_floating.as_ref().is_some_and(|pane|wanted.iter().any(|want|want.block==pane.block))
@@ -3105,7 +3141,7 @@ impl Actor {
                     _=>{
                         let cols=value["columns"].as_u64().context("columns required")?.clamp(1,512);
                         let rows=value["rows"].as_u64().context("rows required")?.clamp(1,256);
-                        c.terminal(&self.selected_session,&self.selected_block,"resize",json!({"columns":cols,"rows":rows})).await
+                        c.renderer(&self.selected_session,&self.selected_block,"resize",json!({"columns":cols,"rows":rows})).await
                     }
                 };
                 if let Err(e) = result {
@@ -3278,7 +3314,9 @@ impl Actor {
                 pane_layout(w).any(|pane|pane["id"]==block && pane["minimized"]!=true)
         });
         let handoff = same_tab && self.mirror.wants(&self.selected_session, &block);
-        let keep_claim = self.visible && !self.paused && !minimized && !block.is_empty();
+        // A newly created shell's ID arrives before its first session view.
+        let can_stream = !block.is_empty() && blocks::find(&self.windows, &block).is_none_or(blocks::renderable);
+        let keep_claim = self.visible && !self.paused && !minimized && can_stream;
         let retain_as_mirror = keep_claim && (keep_layout || handoff && !floating) &&
             self.data.is_some() && self.replica.is_some();
         let was_controlled = self.controlled;
@@ -3336,7 +3374,7 @@ impl Actor {
             self.notice = "Choose a terminal".into();
             return Ok(());
         }
-        if !self.visible {
+        if !self.visible || !can_stream {
             self.replica=None;
             self.awaiting_pane_selection=false;
             return Ok(());
@@ -3378,7 +3416,7 @@ impl Actor {
         }
     }
     async fn take_selected(&mut self) -> Result<()> {
-        ensure!(!self.selected_block.is_empty(),"Choose a terminal first");
+        ensure!(self.can_render(&self.selected_block),"Choose an available terminal first");
         let block = self.selected_block.clone();
         self.control.as_mut().context("not connected")?.call("session.own_block",json!({"session_id":self.selected_session,"block_ids":[self.selected_block],"mode":"take"})).await?;
         self.refresh_view().await?;
@@ -3402,9 +3440,9 @@ impl Actor {
             && !self.selected_block.is_empty()
             && self.control.is_some() && let Some(theme)=&self.theme
         {
-            self.call_during_first_frame("com.superlogical.terminal.set_theme",json!({
-                "session_id":self.selected_session,"block_id":self.selected_block,"args":theme
-            })).await?;
+            let (method, args) = self.control.as_ref().unwrap().renderer_call(
+                &self.selected_session, &self.selected_block, "set_theme", theme.clone());
+            self.call_during_first_frame(&method, args).await?;
         }
         Ok(())
     }
@@ -3464,9 +3502,9 @@ fn catalog_preview_batches(requests: &Value, catalog: &Value, current: &str, win
         let (Some(session),Some(block))=(request["session"].as_str(),request["block"].as_str()) else {continue};
         if session.is_empty() || block.is_empty() || session.contains('\0') || block.contains('\0') {continue;}
         let available=if session==current {
-            pane_window(windows,block).is_some() && minimized_pane(windows,block).is_none()
+            blocks::find(windows,block).is_some_and(blocks::renderable) && minimized_pane(windows,block).is_none()
         } else {
-            catalog["items"].as_array().into_iter().flatten().any(|p|p["session"]==session && p["block"]==block && p["minimized"]!=true)
+            catalog["items"].as_array().into_iter().flatten().any(|p|p["session"]==session && p["block"]==block && p["minimized"]!=true && blocks::renderable(p))
         };
         if !available || !seen.insert((session,block)) {continue;}
         if let Some((last,ids))=batches.last_mut() && last==session && ids.len()<4 {
@@ -3568,7 +3606,7 @@ fn missing_session_view(error: &anyhow::Error) -> bool {
 fn selected_terminal_gone(error: &anyhow::Error) -> bool {
     block_closed(error) || missing_terminal(error) && error.downcast_ref::<RpcError>().is_some_and(|rpc|
         matches!(rpc.method.as_str(), "data.connect" | "session.own_block" | "session.disown_block"
-            | "block.event" | "com.superlogical.terminal.resize" | "com.superlogical.terminal.set_theme"))
+            | "block.event" | "block.method" | "com.superlogical.terminal.resize" | "com.superlogical.terminal.set_theme"))
 }
 fn clear_ownership_error(error: &mut String) {
     if matches!(error.as_str(),"Take control before typing"|"Take control before typing or resizing") {error.clear();}
@@ -3590,8 +3628,8 @@ pub(crate) fn program_title(process: &Value, status: &Value, terminal: &Value) -
             .find_map(|r| r["title"].as_str().filter(|t| !t.trim().is_empty()))).unwrap_or("");
     title.chars().filter(|c| !c.is_control()).take(256).collect()
 }
-pub(super) fn terminal_read(session: &str, block: &str, method: &str) -> (String, Value) {
-    (format!("com.superlogical.terminal.{method}"), json!({"session_id":session,"block_id":block,"args":{}}))
+pub(super) fn terminal_read(control: &Control, session: &str, block: &str, method: &str) -> (String, Value) {
+    control.renderer_call(session, block, method, json!({}))
 }
 
 fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: ReaderCache) -> ProgramStream {
@@ -3599,7 +3637,7 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: R
         let control=match reader.take(&session).await {
             Some(control)=>control,
             None=>{
-                let mut control=Control::connect(endpoint,None,Trace::default()).await?;
+                let mut control=Control::connect_reader(endpoint).await?;
                 control.call("client.set_label",json!({"label":"concertina-android-programs"})).await?;
                 control.attach(&session).await?;
                 control
@@ -3611,11 +3649,11 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: R
     Box::pin(stream::once(initial).map_ok(|state| stream::try_unfold(state, |(mut control,session,mut ids,reader)| async move {
         let batch: Vec<_> = ids.by_ref().take(8).collect();
         if batch.is_empty() { reader.park(session,control); return Ok(None); }
-        let calls=batch.iter().flat_map(|id| ["process","program_status","title"].map(|method| terminal_read(&session,id,method))).collect();
+        let calls=batch.iter().flat_map(|id| ["process","program_status","title"].map(|method| terminal_read(&control,&session,id,method))).collect();
         let results=control.read_batch(calls).await?;
         let pwd_calls = batch.iter().zip(results.as_chunks::<3>().0)
             .filter(|(_, reads)| reads[0].as_ref().is_ok_and(crate::shell_directory::needs_reported_directory))
-            .map(|(id, _)| terminal_read(&session, id, "pwd"))
+            .map(|(id, _)| terminal_read(&control,&session, id, "pwd"))
             .collect();
         let mut paths=control.read_batch(pwd_calls).await?.into_iter();
         let mut results=results.into_iter();
@@ -3637,7 +3675,7 @@ fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>, reader: R
 fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask {
     Box::pin(async move {
         tokio::time::timeout(Duration::from_secs(8), async {
-            let mut control = Control::connect(endpoint, None, Trace::default()).await?;
+            let mut control = Control::connect_reader(endpoint).await?;
             control
                 .call("client.set_label", json!({"label":"concertina-android-summary"}))
                 .await?;
@@ -3707,7 +3745,7 @@ fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask
                         .flatten()
                         .flat_map(|w| w["layers"].as_array().into_iter().flatten())
                         .flat_map(|l| l["blocks"].as_array().into_iter().flatten())
-                        .filter(|b| b["creator_name"] == "com.superlogical.terminal")
+                        .filter(|b| blocks::placed(b))
                         .count();
                     details.insert(
                         id.to_owned(),
@@ -3723,7 +3761,7 @@ fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask
     })
 }
 
-fn collect_catalog_session(session: &str, view: &Value, tabs: &mut Vec<Value>, items: &mut Vec<Value>) {
+fn collect_catalog_session(session: &str, view: &Value, revision: u64, tabs: &mut Vec<Value>, items: &mut Vec<Value>) {
     for window in view["windows"].as_array().into_iter().flatten() {
         let tab=window["window_id"].as_str().unwrap_or_default();
         if !tab.is_empty() {
@@ -3731,8 +3769,9 @@ fn collect_catalog_session(session: &str, view: &Value, tabs: &mut Vec<Value>, i
         }
         for layer in window["layers"].as_array().into_iter().flatten() {
             for block in layer["blocks"].as_array().into_iter().flatten() {
-                if block["creator_name"]=="com.superlogical.terminal" && let Some(id)=block["block_id"].as_str() {
-                    let mut item=json!({"session":session,"tab":tab,"block":id,"label":block["label"].as_str().unwrap_or_default()});
+                if blocks::placed(block) && let Some(id)=block["block_id"].as_str() {
+                    let mut item=json!({"session":session,"tab":tab,"block":id,"label":blocks::label(block),
+                        "details":blocks::describe(block,revision)});
                     if layer["state"]=="minimized" {item["minimized"]=json!(true);}
                     items.push(item);
                 }
@@ -3746,7 +3785,7 @@ fn pane_catalog_task(endpoint: Endpoint) -> CatalogTask {
         use tokio::time::{Instant, timeout, timeout_at};
 
         let (mut control, sessions) = timeout(Duration::from_secs(5), async {
-            let mut control = Control::connect(endpoint, None, Trace::default()).await?;
+            let mut control = Control::connect_reader(endpoint).await?;
             control.call("client.set_label", json!({"label":"concertina-android-pane-catalog"})).await?;
             // A passive attachment can read topology without opening streams or taking control.
             let sessions = control.call("session.attach_all", json!({"event_scope":"session"})).await?["sessions"].clone();
@@ -3764,7 +3803,7 @@ fn pane_catalog_task(endpoint: Endpoint) -> CatalogTask {
             let queries=batch.iter().map(|id|("session.view".into(),json!({"session_id":id}))).collect();
             match timeout_at(topology_deadline,control.read_batch(queries)).await {
                 Ok(Ok(views)) => for (id,view) in batch.iter().zip(views) {
-                    if let Ok(view)=view {collect_catalog_session(id,&view,&mut tabs,&mut items);} else {partial=true;}
+                    if let Ok(view)=view {collect_catalog_session(id,&view,control.revision(),&mut tabs,&mut items);} else {partial=true;}
                 },
                 _ => {partial=true;timed_out=true;break;}
             }
@@ -3772,26 +3811,27 @@ fn pane_catalog_task(endpoint: Endpoint) -> CatalogTask {
         if !timed_out {
             let metadata_deadline = Instant::now() + Duration::from_secs(6);
             const BATCH_SIZE: usize = 4;
-            for (page, batch) in items.chunks_mut(BATCH_SIZE).enumerate() {
+            let mut readable: Vec<_> = items.iter_mut().enumerate().filter(|(_,item)| blocks::renderable(item)).collect();
+            for batch in readable.chunks_mut(BATCH_SIZE) {
                 let result=timeout_at(metadata_deadline,async {
-                    let calls=batch.iter().flat_map(|item| ["process","title"].map(|m|terminal_read(
+                    let calls=batch.iter().flat_map(|(_,item)| ["process","title"].map(|m|terminal_read(&control,
                         item["session"].as_str().unwrap_or_default(),item["block"].as_str().unwrap_or_default(),m))).collect();
                     let results=control.read_batch(calls).await?;
                     let pwd_calls = batch.iter().zip(results.as_chunks::<2>().0)
                         .filter(|(_, reads)| reads[0].as_ref().is_ok_and(crate::shell_directory::needs_reported_directory))
-                        .map(|(item, _)| terminal_read(item["session"].as_str().unwrap_or_default(),
+                        .map(|((_,item), _)| terminal_read(&control,item["session"].as_str().unwrap_or_default(),
                             item["block"].as_str().unwrap_or_default(), "pwd"))
                         .collect();
                     let mut paths=control.read_batch(pwd_calls).await?.into_iter();
                     let mut results=results.into_iter();
-                    for (index, item) in batch.iter_mut().enumerate() {
+                    for (index, item) in batch.iter_mut() {
                         let process=results.next().unwrap();
                         let title=results.next().unwrap().unwrap_or(Value::Null);
                         match process {
                             Ok(process)=>{
                                 let pwd=crate::shell_directory::needs_reported_directory(&process).then(||paths.next().unwrap().ok()).flatten();
                                 let title=program_title(&process,&Value::Null,&title);
-                                directories.push((page * BATCH_SIZE + index, crate::shell_directory::directory(&process, pwd.as_ref())));
+                                directories.push((*index, crate::shell_directory::directory(&process, pwd.as_ref())));
                                 item["programs"]=program_candidates(&process,&Value::Null,&Value::Null);
                                 item["title"]=json!(title);
                             }
@@ -3891,13 +3931,20 @@ mod tests {
                 {"block_id":"other","creator_name":"other"}]}]}]});
         let mut tabs=Vec::new();
         let mut items=Vec::new();
-        for session in ["one","two"] {collect_catalog_session(session,&view,&mut tabs,&mut items);}
+        for session in ["one","two"] {collect_catalog_session(session,&view,31,&mut tabs,&mut items);}
         assert_eq!(tabs.len(),4);
         for (index,session) in ["one","two"].iter().enumerate() {
             assert_eq!(tabs[index*2],json!({"session":session,"id":"docs","label":"Docs"}));
-            assert_eq!(items[index],json!({"session":session,"tab":"run","block":"pane","label":"Shell"}));
+            let shell = &items[index*2];
+            assert_eq!(shell["session"], *session);
+            assert_eq!(shell["block"], "pane");
+            assert!(blocks::renderable(shell));
+            let unknown = &items[index*2+1];
+            assert_eq!(unknown["block"], "other");
+            assert_eq!(unknown["details"]["creator"], "other");
+            assert!(!blocks::renderable(unknown));
         }
-        assert_eq!(items.len(),2);
+        assert_eq!(items.len(),4);
     }
     #[test]
     fn catalog_previews_keep_viewport_order_and_skip_minimized_or_missing_panes() {
@@ -4409,7 +4456,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    fn text(state: &Value) -> String {
+    pub(super) fn text(state: &Value) -> String {
         frame_text(&state["screen"])
     }
     fn frame_text(frame: &Value) -> String {

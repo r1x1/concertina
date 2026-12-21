@@ -245,3 +245,16 @@ fun ThemedRecoverySheet() {
         RecoveryScreen(pane, frame, 14f, {}, {}, {})
     }
 }
+
+@PreviewTest
+@Preview(name = "plugin-down", widthDp = 360, heightDp = 380)
+@Composable
+fun UnavailablePane() {
+    PreviewTheme {
+        BlockPlaceholder(BlockItem("preview", "Logs", BlockDetails(
+            creator = "example.tools", flavor = "example.tools.logs",
+            host = "host:build", hostLabel = "Build runner", state = "unavailable",
+            reason = "plugin_crashed", message = "The log viewer stopped responding.",
+        ))) {}
+    }
+}

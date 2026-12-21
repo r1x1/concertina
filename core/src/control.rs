@@ -18,6 +18,8 @@ pub const UNDO_CLOSE_API_REVISION: u64 = 23;
 pub const PROGRAM_RESUME_API_REVISION: u64 = 24;
 pub const IDEMPOTENT_CREATION_API_REVISION: u64 = 26;
 pub const TIMED_UNDO_API_REVISION: u64 = 33;
+pub const BLOCK_UI_API_REVISION: u64 = 47;
+pub const BLOCK_HOST_API_REVISION: u64 = 48;
 pub const WORKSPACE_API_REVISION: u64 = 57;
 
 pub fn redact(value: &mut Value) {
@@ -134,6 +136,9 @@ impl Control {
         Self::connect_revision(endpoint, None, Trace::default(), revision, "other").await
     }
     /// Uploads use their own connection so revision 11 never changes the live terminal contract.
+    pub async fn connect_reader(endpoint: Endpoint) -> Result<Self> {
+        Self::connect_helper(endpoint, BLOCK_HOST_API_REVISION).await
+    }
     pub async fn connect_upload(endpoint: Endpoint) -> Result<Self> {
         Self::connect_helper(endpoint, 11).await
     }
@@ -412,6 +417,23 @@ impl Control {
         self.call("session.attach", json!({"session_id":session}))
             .await
     }
+    /// Terminal UIs can be served by many creators. Full terminal method names
+    /// are valid only on the shell creator, including for renderer operations.
+    pub fn renderer_call(&self, session: &str, block: &str, method: &str, args: Value) -> (String, Value) {
+        let mut payload = json!({"session_id":session,"block_id":block,"args":args});
+        if self.revision() >= BLOCK_UI_API_REVISION {
+            payload["method"] = json!(method);
+            ("block.method".into(), payload)
+        } else {
+            (format!("com.superlogical.terminal.{method}"), payload)
+        }
+    }
+
+    pub async fn renderer(&mut self, session: &str, block: &str, method: &str, args: Value) -> Result<Value> {
+        let (name, payload) = self.renderer_call(session, block, method, args);
+        self.call(&name, payload).await
+    }
+
     pub async fn terminal(
         &mut self,
         session: &str,

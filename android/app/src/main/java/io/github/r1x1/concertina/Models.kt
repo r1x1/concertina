@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 data class SessionItem(val id: String, val label: String)
 data class SessionDetail(val attachment: String, val tabs: Int, val panes: Int)
-data class BlockItem(val id: String, val label: String)
+data class BlockItem(val id: String, val label: String, val details: BlockDetails = BlockDetails())
 data class WindowItem(val id: String, val label: String, val blocks: List<BlockItem>,val layout: List<PanePlacement> = emptyList(),val splits: List<PaneSplitLine> = emptyList(),
     /** The pane Rex shows over the whole window, or blank. */ val zoomed: String="")
 data class TerminalScroll(val total: Long=0,val offset: Long=0,val visible: Long=0) {
@@ -131,7 +131,7 @@ data class AppState(
                 windows = root.optJSONArray("windows").objects { value ->
                     val w = value as JSONObject
                     val blocks=w.optJSONArray("blocks").objects { item ->
-                        val b = item as JSONObject; BlockItem(b.getString("id"), b.optString("label", "Terminal"))
+                        val b = item as JSONObject; BlockItem(b.getString("id"), b.optString("label", "Terminal").rexLabel(), BlockDetails.parse(b.optJSONObject("details")))
                     }
                     val ids=blocks.mapTo(hashSetOf()) {it.id}
                     val layout=w.optJSONArray("layout").objects {PanePlacement.parse(it as? JSONObject)}.filterNotNull()

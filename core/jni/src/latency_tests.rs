@@ -1555,3 +1555,42 @@ async fn ports_events_replace_the_list_only_for_the_watched_pane_and_beat_late_r
     actor.publish();
     assert!(state()["ports"].is_null());
 }
+
+#[tokio::test]
+async fn unavailable_and_unknown_panes_stay_in_place_without_claims_and_recover_in_place() {
+    let peer = Peer::new(Duration::ZERO, false, false).await;
+    let (mut actor, _) = peer.actor(1, false).await;
+    let mut view = json!({"windows":[{"window_id":"w","layers":[{"kind":"tiled","blocks":[
+        {"block_id":"block:test","creator_name":"example.tools","ui":["terminal"],
+            "availability":{"state":"unavailable","reason":"plugin_crashed","message":"Relaunching"}},
+        {"block_id":"unknown","creator_name":"future","ui":["video"]},
+        {"block_id":"helper","creator_name":"other","placement":"detached"}
+    ]}]}]});
+    actor.set_view(&view);
+    assert_eq!(actor.windows[0]["blocks"].as_array().unwrap().len(), 2);
+    assert_eq!(actor.selected_block, "block:test");
+    assert!(actor.screen.is_none() && actor.data.is_none() && actor.replica.is_none());
+    assert!(!actor.controlled && !actor.restoring_stream());
+    assert!(actor.take_selected().await.is_err());
+    assert!(catalog_preview_batches(&json!([{"session":"session:test","block":"unknown"}]),
+        &Value::Null, &actor.selected_session, &actor.windows).is_empty());
+    view["windows"][0]["layers"][0]["blocks"][0]["availability"] = Value::Null;
+    actor.reconcile_view(Some(view), None).await.unwrap();
+    assert!(actor.data.is_some() && actor.replica.is_some());
+    assert_eq!(actor.selected_block, "block:test");
+    assert!(!actor.controlled);
+    assert!(!peer.methods.lock().unwrap().iter().any(|m| m == "session.own_block"));
+}
+
+#[tokio::test]
+async fn a_new_non_terminal_pane_invalidates_tab_close_confirmation() {
+    let mut view = terminal_view(&["block:test"]);
+    view["windows"][0]["layers"][0]["blocks"].as_array_mut().unwrap()
+        .push(json!({"block_id":"new","creator_name":"example.video","ui":["video"]}));
+    let peer = Peer::with_views(Duration::ZERO,false,false,false,false,false,vec![view]).await;
+    let (mut actor, _) = peer.actor(1, false).await;
+    let error = actor.command(json!({"type":"close_tab","session":"session:test","id":"w",
+        "blocks":["block:test"]})).await.unwrap_err();
+    assert!(error.to_string().contains("tab changed"));
+    assert!(!peer.methods.lock().unwrap().iter().any(|m| m == "session.close_window"));
+}

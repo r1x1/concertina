@@ -411,7 +411,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             sidebarOverPane -> returnToPane()
         }
     }
-    val terminalInteractive = showingPane && !overviewOpen
+    val terminalInteractive = showingPane && !overviewOpen && block?.details?.renderable != false
     val motionScope = rememberCoroutineScope()
     val motion = remember(client, terminalInteractive, state.connectionEpoch) { PaneSwipe(motionScope) }
     val tabOrder = remember(windows) { windows.map { it.id } }
@@ -549,7 +549,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             ready = paneReady,
                             controlled = steadyControlled,
                             restoring = restoring,
-                            directory = state.directories[selected].takeIf { currentSession }
+                            directory = block?.details?.subtitle(state.directories[selected].orEmpty())
                                 ?: destination?.pane?.directory ?: pendingTab?.directory.orEmpty(),
                             sessionLabel = sessionLabel,
                             siblings = siblingItems,
@@ -611,12 +611,17 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         },
                                         programResume = if (resume) state.programResume else null,
                                         triggerBounds = trigger,
+                                        block = block.details,
                                     )
                                 }
                             },
                         )
                         var noticeHeight by remember { mutableIntStateOf(0) }
                         PaneBody(swipe, restoring = restoring, terminal = terminal@{
+                            if (recovery == null && block != null && !block.details.renderable) {
+                                BlockPlaceholder(block) { client.refresh() }
+                                return@terminal
+                            }
                             if (recovery == null) FocusedPane(
                                 client, state, selected, model.fontSize, paneControlled, terminalInteractive, model.enterSubmits,
                                 imageCommit, ::pasteClipboard, {openLink(it)}, { terminalView = it },
@@ -674,7 +679,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 }
                             }
                         }, toolbar = {
-                            PaneInputRow(
+                            if (block?.details?.renderable != false) PaneInputRow(
                                 model, client, state, paneControlled, paneReady, keyboardShown,
                                 ::keyboard, ::pasteClipboard, restoring = restoring,
                                 onAttachFile = ::attachFileFromPane,

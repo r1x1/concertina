@@ -11,6 +11,11 @@ impl Actor {
     // A close can beat the session event on the independent control socket.
     // Keep the control connection and resolve the selection from its live view.
     pub(super) async fn handle_stream_error(&mut self, error: anyhow::Error) {
+        if self.control.is_some() && !self.selected_block.is_empty()
+            && error.downcast_ref::<RpcError>().is_some_and(|rpc| rpc.code == "block_unavailable") {
+            self.refresh_after_stream_close(None).await;
+            return;
+        }
         if self.control.is_none() || self.selected_block.is_empty() || !selected_terminal_gone(&error) {
             self.recover(error);
             return;

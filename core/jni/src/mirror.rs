@@ -295,8 +295,9 @@ impl Mirror {
                         Box::pin(async move { reply.receive().await.map(Step::Ticket) }) as Job
                     })
             } else if slot.size != Some(size) {
-                control.start_call("com.superlogical.terminal.resize",
-                    json!({"session_id":session,"block_id":block,"args":{"columns":size.0,"rows":size.1}})).await.map(|reply| {
+                let (method, args) = control.renderer_call(session, block, "resize",
+                    json!({"columns":size.0,"rows":size.1}));
+                control.start_call(&method, args).await.map(|reply| {
                         Box::pin(async move { reply.receive().await.map(|_| Step::Sized(size)) }) as Job
                     })
             } else {

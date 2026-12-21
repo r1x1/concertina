@@ -8,7 +8,17 @@ internal fun catalogThumbnailKey(session: String,block: String): String="\u0000$
 internal fun updatePaneFrames(current: Map<String,TerminalScreen>,old: AppState,next: AppState): Map<String,TerminalScreen> {
     val leaving=old.screen?.takeIf {old.selectedBlock!=next.selectedBlock && old.selectedBlock.isNotBlank()}
         ?.let {old.selectedBlock to it}
-    return updatePaneFrames(current,next.previewFrames,leaving)
+    val frames = updatePaneFrames(current,next.previewFrames,leaving)
+    if (frames.isEmpty() || next.windows === old.windows && next.paneCatalog === old.paneCatalog) return frames
+    val unavailable = buildSet {
+        for (window in next.windows) for (block in window.blocks) if (!block.details.renderable) {
+            add(block.id)
+            add(catalogThumbnailKey(next.selectedSession, block.id))
+        }
+        for (pane in next.paneCatalog?.items.orEmpty()) if (!pane.details.renderable)
+            add(catalogThumbnailKey(pane.session, pane.block))
+    }
+    return if (unavailable.isEmpty()) frames else frames - unavailable
 }
 
 internal fun updatePaneFrames(current: Map<String,TerminalScreen>,previews: Map<String,TerminalScreen>,

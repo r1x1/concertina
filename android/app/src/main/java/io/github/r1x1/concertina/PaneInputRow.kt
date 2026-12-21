@@ -83,7 +83,9 @@ internal val RepeatToolbarKeys = setOf(
     }
     KeyboardToolbarTheme(model.toolbarSystemColors) {
         val colors = MaterialTheme.colorScheme
-        val catalog = model.toolbarButtons
+        val catalog = if (state.activeBlock?.details?.shell == false)
+            model.toolbarButtons.filterValues { it != ToolbarKey.ATTACH_FILE && it != ToolbarKey.ATTACH_IMAGE }
+        else model.toolbarButtons
         val rows = remember(model.toolbarRows, catalog) {
             model.toolbarRows.map { row -> row.id to row.buttons.mapNotNull(catalog::get) }
                 .filter { (_, buttons) -> buttons.isNotEmpty() }

@@ -7,7 +7,8 @@ Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`.
 | Connection | Maximum | Feature requirements |
 | --- | ---: | --- |
 | Foreground workspace | 57 | Bootstrap with data tickets requires 8, minimizing a floating pane 9, tab transfer 22, pane undo 23, program resume status 24 and creation retry keys 26. |
-| Background monitor and status queries | 9 | These connections read metadata without taking control of a pane. |
+| Background monitor and URL check | 9 | These connections read metadata without taking control of a pane. |
+| Activity, program and pane catalogs | 48 | Read the block UI and placement on the same revision as the workspace when possible. |
 | [File upload](../docs/REX_UPLOADS.md) | 11 | Requires 11 and `upload_begin`. |
 | [File download](../core/src/download.rs) | 19 | Requires `download_begin`. The client checks the method by calling it. |
 | [TCP forwarding](../core/src/forward.rs) | 14 | Requires 14 and ownership of the tunnel block. |
@@ -23,6 +24,8 @@ Pane close requests ask for 60 seconds of retention at revision 33 and above. Re
 From revision 8 the workspace uses `session.bootstrap` to subscribe, list sessions and restore the saved session with a terminal ticket. Revision 7 and a fresh connection after rejected bootstrap use `session.attach_all` and `session.attach`. Missing or expired tickets fall back to `data.connect`. A separate [WebSocket](../core/src/data.rs) at `/api/data` uses `rex.data.terminal.v1`. Libghostty restores the initial snapshot and applies subsequent terminal output. [Stream recovery](../docs/connection-recovery.md) uses a reconnect token and byte offset.
 
 File transfers and forwarded TCP connections use `rex.data.bytes.v1` on the same data endpoint.
+
+From revision 47, a block that advertises the terminal UI uses the same stream as a shell, with renderer operations dispatched through `block.method` and input through `block.event`. Older revisions use the creator name. Placed blocks remain in the layout and close checks when unavailable or unsupported. They have no preview or input until an available, supported UI is reported. Detached helpers stay outside the pane list.
 
 ## Native display updates
 

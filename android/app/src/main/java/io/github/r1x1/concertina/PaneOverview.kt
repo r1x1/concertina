@@ -15,6 +15,7 @@ internal class PaneOverview(
     val ready: Boolean,
     controlled: Boolean,
 ) {
+    val block = state.activeBlock?.details
     val index = tab.panes.indexOf(pane) + 1
     val directory = state.directories[pane.id].orEmpty()
     val terminalTitle = state.titles[pane.id].orEmpty()
@@ -22,6 +23,7 @@ internal class PaneOverview(
     val preview = state.phase == "preview"
     val input = when {
         preview -> "Preview"
+        block?.renderable == false -> block.status
         !ready || state.selectedBlock != pane.id -> "Paused"
         controlled -> "This device"
         state.otherOwner -> "Another device"

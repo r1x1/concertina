@@ -93,3 +93,48 @@ fn live_bootstrap_then_move_before_another_tab_preserves_the_stream() {
     assert_eq!(moved["windows"][1]["id"], before);
     assert_eq!(moved["error"], "");
 }
+
+#[test]
+#[ignore = "requires an owned Rex API 57 server with two or more entries in its home directory"]
+fn live_file_browser_stream_accepts_keys_clicks_and_path_copy() {
+    let mut workspace = Workspace::new();
+    let (session, _, pane) =
+        workspace.session(json!({"flavor":blocks::BROWSER,"options":{"working_dir":"~"}}));
+    let app = workspace.restore(&session, &pane);
+    let opened = wait(&app, |v| {
+        v["selectedBlock"] == pane && !v["screen"].is_null()
+    });
+    let details = &opened["windows"][0]["blocks"][0]["details"];
+    assert_eq!(details["flavor"], blocks::BROWSER);
+    assert_eq!(details["terminal"], true);
+    assert_eq!(opened["supportsProgramResume"], false);
+    app.command(json!({"type":"take","columns":80,"rows":20}))
+        .unwrap();
+    let view = wait(&app, |v| {
+        v["controlled"] == true && tests::text(v).contains("copy path")
+    });
+    assert_eq!(view["screen"]["input_flags"].as_u64().unwrap() & 1, 1);
+    app.command(json!({"type":"input","text":"\x1b[B"}))
+        .unwrap();
+    wait(&app, |v| tests::text(v).contains("2/"));
+    app.command(json!({"type":"click","col":2,"row":1,"cw":8,"ch":16}))
+        .unwrap();
+    wait(&app, |v| tests::text(v).contains("1/"));
+    app.command(json!({"type":"input","text":"r"})).unwrap();
+    wait(&app, |v| tests::text(v).contains("Rename:"));
+    // Leave the selected file untouched.
+    app.command(json!({"type":"input","text":"\x1b"})).unwrap();
+    wait(&app, |v| tests::text(v).contains("copy path"));
+    app.command(json!({"type":"input","text":"y"})).unwrap();
+    wait(&app, |v| {
+        v["clipboard"]["text"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    });
+    app.command(json!({"type":"disconnect"})).unwrap();
+    wait(&app, |v| v["phase"] == "disconnected");
+    let next = workspace.restore(&session, &pane);
+    wait(&next, |v| {
+        v["selectedBlock"] == pane && !v["screen"].is_null()
+    });
+}
