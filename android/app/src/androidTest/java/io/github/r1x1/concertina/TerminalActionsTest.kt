@@ -1,9 +1,12 @@
 package io.github.r1x1.concertina
 
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.pressBack
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -97,7 +101,7 @@ class TerminalActionsTest {
     @Test fun tappingTheTriggerAgainTappingOutsideAndBackDismissThePopup() {
         val actions = mutableListOf<String>()
         ui.setContent {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 PaneMenu(actions)
                 Box(Modifier.size(40.dp).testTag("outside"))
             }
@@ -105,12 +109,27 @@ class TerminalActionsTest {
 
         val trigger = ui.onNodeWithContentDescription("Terminal actions")
         val popup = ui.onNode(isPopup())
+        // performTouchInput dispatches directly to the view. Only Android's
+        // window manager delivers ACTION_OUTSIDE to the separate popup window.
+        fun SemanticsNodeInteraction.tapScreen() {
+            val bounds = screenBounds()
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                try {
+                    InstrumentationRegistry.getInstrumentation().sendPointerSync(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+        }
         for (dismiss in listOf<() -> Unit>(
-            { trigger.performTouchInput { click() } },
-            { ui.onNodeWithTag("outside").performTouchInput { click() } },
+            { trigger.tapScreen() },
+            { ui.onNodeWithTag("outside").tapScreen() },
             ::pressBack,
         )) {
-            trigger.performTouchInput { click() }
+            trigger.tapScreen()
             popup.assertIsDisplayed()
             dismiss()
             popup.assertDoesNotExist()
