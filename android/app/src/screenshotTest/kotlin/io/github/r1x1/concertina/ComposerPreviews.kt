@@ -24,9 +24,9 @@ fun PromptTextBox() {
     val sending = ComposerDraft().apply { field = TextFieldValue("Run the tests again"); sending = true }
     PreviewTheme {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            PromptComposer(ComposerDraft(), claude, true, true, {}, {}, {}, {}, {})
-            PromptComposer(written, claude, true, true, {}, {}, {}, {}, {})
-            PromptComposer(sending, ProgramIdentity.Terminal, true, false, {}, {}, {}, {}, {})
+            PromptComposer(ComposerDraft(), claude, true, true, {}, {}, {}, {})
+            PromptComposer(written, claude, true, true, {}, {}, {}, {})
+            PromptComposer(sending, ProgramIdentity.Terminal, true, false, {}, {}, {}, {})
         }
     }
 }

@@ -794,12 +794,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             else if (composer != null && draftKey != null) PromptComposer(
                                 composer, state.programs[selected] ?: ProgramIdentity.Terminal, enabled = paneControlled,
                                 canAttach = state.serverInfo.paneHostsKnown && block?.details?.shell == true,
-                                onKey = { client.type(it.input) },
                                 onAttachImage = { chooseImage(draftKey) },
                                 onAttachFile = { chooseFile(draftKey) },
-                                onKeyboard = {
+                                onClose = {
                                     composer.open = false
-                                    terminalView?.let { view -> view.post { view.onKeyboard = { false }; view.keyboard() } }
+                                    // Keep the keyboard up and hand it back to the terminal.
+                                    if (keyboardShown) terminalView?.let { view -> view.post { view.onKeyboard = { false }; view.keyboard() } }
                                 },
                                 onDeliver = { submit -> model.deliverDraft(composer, submit) { withUploadNetwork(it) } },
                             ) else if (block?.details?.renderable != false) PaneInputRow(

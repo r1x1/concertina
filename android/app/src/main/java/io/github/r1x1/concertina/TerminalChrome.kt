@@ -73,6 +73,7 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
     PASTE(R.drawable.lucide_clipboard_paste),
     IMAGE(R.drawable.lucide_image),
     FILE(R.drawable.lucide_file),
+    ATTACH(R.drawable.lucide_paperclip),
     FOLDER(R.drawable.lucide_folder),
     UPLOAD(R.drawable.lucide_upload),
     DOWNLOAD(R.drawable.lucide_download),

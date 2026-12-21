@@ -53,12 +53,6 @@ class ComposerDraftsTest {
         assertTrue(late.isEmpty)
     }
 
-    @Test fun answerKeysSendExactlyWhatTheyShow() {
-        assertEquals(listOf("1", "2", "3"), listOf(ComposerKey.ONE, ComposerKey.TWO, ComposerKey.THREE).map { it.input })
-        assertEquals("\u001b", ComposerKey.ESCAPE.input)
-        assertEquals("\r", ComposerKey.ENTER.input)
-    }
-
     @Test fun onlyCodingAgentsTakePrompts() {
         for (name in listOf("claude", "codex", "pi", "opencode")) assertTrue(name, ProgramIdentity.resolve(listOf(name)).takesPrompts)
         for (name in listOf("zsh", "vim", "htop")) assertFalse(name, ProgramIdentity.resolve(listOf(name)).takesPrompts)
