@@ -721,7 +721,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             },
                         )
                         var noticeHeight by remember { mutableIntStateOf(0) }
-                        PaneBody(swipe, restoring = restoring, terminal = terminal@{
+                        var pinching by remember { mutableStateOf(false) }
+                        PaneBody(Modifier.terminalPinch(model.fontSize, model::changeFontSize) { pinching = it }.then(swipe),
+                            restoring = restoring, terminal = terminal@{
                             if (recovery == null && block != null && !block.details.renderable) {
                                 BlockPlaceholder(block) { client.refresh() }
                                 return@terminal
@@ -762,6 +764,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 FocusedPanePreview(restoreFrame, model.fontSize, program.supportsHiddenCursorInput)
                                 return@terminal
                             }
+                            if (pinching) FontSizeLabel(model.fontSize, Modifier.align(Alignment.Center))
                             OtherOwnerNotice(selected, state.otherOwner && !controlled, ready, client.screenDimensions,
                                 onTake = { client.takeControl(false) }, showingPane = showingPane)
                             Column(Modifier.align(Alignment.TopCenter).onSizeChanged { noticeHeight = it.height }) {
