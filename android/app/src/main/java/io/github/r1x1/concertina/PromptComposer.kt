@@ -68,7 +68,7 @@ import androidx.compose.ui.unit.dp
     }
     Column(modifier.fillMaxWidth().background(colors.surfaceContainer)) {
         HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
-        Column(Modifier.padding(8.dp).fillMaxWidth().clip(shape).background(colors.surfaceContainerLowest).border(1.dp, border, shape)) {
+        Column(Modifier.padding(8.dp).fillMaxWidth().clip(shape).background(colors.surfaceContainerHigh).border(1.dp, border, shape)) {
             if (draft.files.isNotEmpty()) ComposerFiles(draft)
             ComposerField(draft, "Write to ${program.promptName}",
                 Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused }) { if (canDeliver) onDeliver(true) }
@@ -108,7 +108,7 @@ import androidx.compose.ui.unit.dp
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (file in draft.files) key(file.uri) {
-            Row(Modifier.clip(RoundedCornerShape(8.dp)).background(colors.surfaceContainerHigh).padding(start = 10.dp),
+            Row(Modifier.clip(RoundedCornerShape(8.dp)).background(colors.surfaceContainer).padding(start = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 ChromeSymbol(ChromeIcon.FILE, Modifier.size(15.dp), colors.onSurfaceVariant)
                 Text(file.name, Modifier.padding(start = 6.dp).widthIn(max = 180.dp), style = SettingsType.detail,
