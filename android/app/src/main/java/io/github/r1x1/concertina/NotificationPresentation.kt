@@ -409,12 +409,13 @@ internal data class PortForwardNotificationSpec(
                     else -> "Forwarding :${item.port} → ${item.location}"
                 }
                 val isActive = item.phase == "active" && item.address.isNotBlank()
-                val subText = when (item.phase) {
+                val subText = if (item.temporary) item.lifetime.label else when (item.phase) {
                     "active" -> "Phone listener open"
                     "reconnecting" -> "Reconnecting"
                     else -> "Connecting…"
                 }
                 val collapsedText = when {
+                    isActive && item.temporary -> item.lifetime.limit
                     isActive -> "${item.url} · Active"
                     item.phase == "reconnecting" -> "${item.target} · Reconnecting…"
                     else -> "${item.target} · Starting…"
@@ -432,7 +433,7 @@ internal data class PortForwardNotificationSpec(
                     lines = listOf("$lineAddress → ${item.location} (${item.target})"),
                     summaryText = "Reachable by apps on this phone · stop when finished",
                     accentColor = accent,
-                    singleActive = item.takeIf { isActive },
+                    singleActive = item.takeIf { isActive && !item.temporary },
                     singleItem = item,
                     stopLabel = "Stop",
                     shortChip = if (localPort > 0) ":$localPort" else null,

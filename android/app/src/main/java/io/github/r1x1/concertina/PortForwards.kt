@@ -3,6 +3,7 @@ package io.github.r1x1.concertina
 import android.content.*
 import android.net.Uri
 import androidx.compose.runtime.*
+import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -27,20 +28,31 @@ data class PortDiscovery(val state: String, val items: List<DetectedPort> = empt
 
 private fun forwardTarget(host: String, port: Int) = if (':' in host) "[$host]:$port" else "$host:$port"
 
+internal enum class ForwardLifetime(val wire: String, val label: String, val limit: String) {
+    SAVED("saved","",""),
+    BROWSER("browser","Temporary browser link","Closes after 30 minutes"),
+    CALLBACK("callback","Sign-in callback","Closes after the reply or 5 minutes"),
+}
+
 internal data class PortForward(
     val id: String,val server: String,val host: String,val port: Int,
     val phase: String="connecting",val address: String="",val error: String="",
     val serverId: String="",val endpoint: String="",val session: String="",val localPort: Int=0,val generation: Long=0,val scheme: String="http",
     val route: RexHost = RexHost.Local,
+    val lifetime: ForwardLifetime = ForwardLifetime.SAVED,
 ) {
+    val temporary get() = lifetime != ForwardLifetime.SAVED
     val location get() = route.location(server)
     fun matches(profile: ServerProfile, origin: RexHost, host: String, port: Int) =
         serverId == profile.id && endpoint == profile.endpoint && route.id == origin.id &&
             this.host == host && this.port == port
 
-    fun saved() = JSONObject().put("id",id).put("server",server).put("server_id",serverId)
+    fun saved(): JSONObject {
+        check(!temporary)
+        return JSONObject().put("id",id).put("server",server).put("server_id",serverId)
         .put("endpoint",endpoint).put("session",session).put("host",host).put("port",port)
         .put("local_port",localPort).put("scheme",scheme).put("route",route.id).put("route_label",route.label)
+    }
 
     companion object {
         fun restore(v: JSONObject): PortForward {
@@ -77,6 +89,12 @@ internal fun connectedForwardServer(servers: List<ForwardServer>,serverId: Strin
 
 internal object PortForwards {
     val items=mutableStateListOf<PortForward>()
+    // Temporary listeners have no preference entry, restart path, conflict
+    // policy or pending URL. The foreground service receives only the ID.
+    private val temporary=mutableStateListOf<PortForward>()
+    private val pending=mutableMapOf<String,CompletableDeferred<PortForward>>()
+    val all get() = temporary + items
+    fun current(id: String?) = temporary.find {it.id==id} ?: items.find {it.id==id}
     var notice by mutableStateOf<String?>(null)
     var conflict by mutableStateOf<ForwardConflict?>(null)
     var linkNotice by mutableStateOf<ForwardLinkNotice?>(null)
@@ -103,7 +121,44 @@ internal object PortForwards {
     fun persist() {
         preferences.edit().putString("saved", JSONArray(items.map { it.saved() }).toString()).apply()
     }
-    fun update(value: PortForward) {val at=items.indexOfFirst {it.id==value.id};if(at>=0) items[at]=value}
+    fun update(value: PortForward) {
+        val list=if(value.temporary) temporary else items
+        val at=list.indexOfFirst {it.id==value.id}
+        if(at>=0) list[at]=value
+    }
+
+    suspend fun reserve(server: ServerProfile,session: String,route: RexHost,host: String,port: Int,
+        lifetime: ForwardLifetime): PortForward {
+        require(lifetime!=ForwardLifetime.SAVED && session.isNotBlank() && port in 1..65535)
+        require(host in listOf("127.0.0.1","localhost","::1"))
+        check(all.count {it.running}<64) {"All phone forward slots are in use."}
+        val id=UUID.randomUUID().toString()
+        val localPort=if(lifetime==ForwardLifetime.CALLBACK) port else 0
+        val item=PortForward(id,server.label,host,port,serverId=server.id,endpoint=server.endpoint,
+            session=session,localPort=localPort,generation=1,route=route,lifetime=lifetime)
+        val result=CompletableDeferred<PortForward>()
+        pending[id]=result
+        temporary.add(item)
+        var reserved=false
+        try {
+            app.startForegroundService(Intent(app,PortForwardService::class.java).setAction(PortForwardService.ADD).putExtra("id",id))
+            val ready=result.await()
+            check(current(id)==ready && ready.phase=="active" && ready.boundPort>0 &&
+                (localPort==0 || ready.boundPort==localPort)) {"The temporary forward stopped."}
+            reserved=true
+            return ready
+        } finally {
+            pending.remove(id)
+            if(!reserved && current(id)!=null) stop(app,id)
+        }
+    }
+
+    fun finishTemporary(item: PortForward, error: String?=null) {
+        if(!item.temporary || !temporary.removeAll {it.id==item.id}) return
+        val result=pending.remove(item.id)
+        if(result!=null) result.completeExceptionally(IllegalStateException(error ?: "The temporary forward stopped."))
+        else if(error!=null) notice=error
+    }
     fun start(server: ServerProfile,session: String,host: String,port: Int,localPort: Int,route: RexHost=RexHost.Local): String {
         val existing=items.firstOrNull { it.matches(server, route, host, port) }
         if(existing?.running==true) return existing.id
@@ -179,7 +234,11 @@ internal object PortForwards {
         startApproved(context,target.id)
     }
     fun markStopped(id: String): PortForward? {
-        val current=items.firstOrNull {it.id==id}
+        val current=current(id)
+        if(current?.temporary==true) {
+            finishTemporary(current)
+            return current
+        }
         if(approval?.id==id) cancelApproval()
         if(conflict?.id==id) cancelConflict()
         pendingLinks.remove(id)
@@ -193,13 +252,14 @@ internal object PortForwards {
     }
     fun remove(context: Context,id: String) {stop(context,id);items.removeAll {it.id==id};persist()}
     fun stopServer(context: Context, serverId: String) {
-        items.filter { it.serverId == serverId }.forEach { item ->
+        all.filter { it.serverId == serverId }.forEach { item ->
             if (item.running) stop(context, item.id)
             else if (approval?.id == item.id || conflict?.id == item.id) markStopped(item.id)
         }
     }
-    fun forgetServer(context: Context,serverId: String) {items.filter {it.serverId==serverId}.map {it.id}.forEach {remove(context,it)}}
+    fun forgetServer(context: Context,serverId: String) {all.filter {it.serverId==serverId}.map {it.id}.forEach {remove(context,it)}}
     fun ready(item: PortForward) {
+        if(item.temporary) {pending[item.id]?.complete(item);return}
         val link=pendingLinks.remove(item.id) ?: return
         linkNotice=ForwardLinkNotice(item.id,"${item.location} · ${item.port} → ${item.boundPort}",
             link.forwarded(item.address),autoOpen=true)

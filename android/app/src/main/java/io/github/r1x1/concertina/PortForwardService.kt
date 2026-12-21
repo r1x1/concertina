@@ -28,7 +28,7 @@ class PortForwardService: Service() {
         })
     }
     override fun onStartCommand(intent: Intent?,flags: Int,startId: Int): Int {
-        if(intent?.action==STOP) {PortForwards.items.toList().filter {it.running}.forEach {PortForwards.markStopped(it.id)};stopSelf();return START_NOT_STICKY}
+        if(intent?.action==STOP) {PortForwards.all.filter {it.running}.forEach {PortForwards.markStopped(it.id)};stopSelf();return START_NOT_STICKY}
         if(intent?.action==COPY_URL) {
             val id=intent.getStringExtra("id")
             val url=PortForwards.items.firstOrNull {it.id==id && it.phase=="active" && it.address.isNotBlank()}?.url
@@ -38,7 +38,7 @@ class PortForwardService: Service() {
                         .setPrimaryClip(ClipData.newPlainText("Forwarded URL",url))
                 }
             }
-            if(workers.isEmpty() && PortForwards.items.none {it.phase=="connecting"}) stopSelf()
+            if(workers.isEmpty() && PortForwards.all.none {it.phase=="connecting"}) stopSelf()
             return START_NOT_STICKY
         }
         if(intent?.action==CLOSE) {
@@ -46,7 +46,7 @@ class PortForwardService: Service() {
             val generation=intent.getLongExtra("generation",Long.MAX_VALUE)
             workers[id]?.takeIf {it.generation<=generation}?.let {workers.remove(id);it.job.cancel();NativeBridge.forwardDestroy(it.handle)}
             PortForwards.persist()
-            if(workers.isEmpty() && PortForwards.items.none {it.phase=="connecting"}) stopSelf() else ongoing()
+            if(workers.isEmpty() && PortForwards.all.none {it.phase=="connecting"}) stopSelf() else ongoing()
             return START_NOT_STICKY
         }
         if(intent?.action!=ADD) {stopSelf();return START_NOT_STICKY}
@@ -58,14 +58,14 @@ class PortForwardService: Service() {
             if(Build.VERSION.SDK_INT>=34) startForeground(NOTIFICATION,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             else startForeground(NOTIFICATION,notification)
             val id=requireNotNull(pendingId)
-            val item=PortForwards.items.firstOrNull {it.id==id}
+            val item=PortForwards.current(id)
             if(item==null || item.phase!="connecting") {if(workers.isEmpty()) stopSelf();return START_NOT_STICKY}
             workers[id]?.let {
                 if(it.generation==item.generation) return START_NOT_STICKY
                 workers.remove(id);it.job.cancel();NativeBridge.forwardDestroy(it.handle)
             }
             val request=JSONObject().put("id","$id-${UUID.randomUUID().toString().replace("-", "").take(16)}").put("endpoint",item.endpoint)
-                .put("session",item.session).put("route",item.route.id).put("host",item.host).put("port",item.port).put("local_port",item.localPort)
+                .put("session",item.session).put("route",item.route.id).put("host",item.host).put("port",item.port).put("local_port",item.localPort).put("lifetime",item.lifetime.wire)
             val handle=NativeBridge.forwardCreate(request.toString())
             check(handle!=0L) {"Could not start forward"}
             val job=scope.launch {
@@ -73,18 +73,32 @@ class PortForwardService: Service() {
                 while(isActive) {
                     val state=withContext(waits) {JSONObject(NativeBridge.forwardAwait(handle,revision))}
                     revision=state.optLong("revision")
-                    val current=PortForwards.items.firstOrNull {it.id==id} ?: break
+                    val current=PortForwards.current(id) ?: break
                     if(current.generation!=item.generation) break
                     val next=current.copy(phase=state.optString("phase","failed"),address=state.optString("address"),error=state.optString("error"))
+                    if(item.temporary && next.phase !in listOf("connecting","active")) {
+                        workers.remove(id)
+                        NativeBridge.forwardDestroy(handle)
+                        val error=when {
+                            next.phase=="completed" -> null
+                            next.phase=="expired" && item.lifetime==ForwardLifetime.CALLBACK -> "The sign-in callback timed out."
+                            next.phase=="expired" -> null
+                            state.optBoolean("port_unavailable") -> "Phone port ${item.localPort} is unavailable. Close the app using it and try again."
+                            else -> "Couldn’t keep the temporary forward to ${item.location} open."
+                        }
+                        PortForwards.finishTemporary(item,error)
+                        if(workers.isEmpty() && PortForwards.all.none {it.phase=="connecting"}) stopSelf() else ongoing()
+                        break
+                    }
                     if(next!=current) {PortForwards.update(next);ongoing()}
                     if(next.phase=="active") {
-                        if(next.localPort!=next.boundPort) {PortForwards.update(next.copy(localPort=next.boundPort));PortForwards.persist()};PortForwards.ready(next)
+                        if(!next.temporary && next.localPort!=next.boundPort) {PortForwards.update(next.copy(localPort=next.boundPort));PortForwards.persist()};PortForwards.ready(next)
                     }
                     if(next.phase=="failed") {
                         workers.remove(id);NativeBridge.forwardDestroy(handle)
                         if(state.optBoolean("port_unavailable") && current.localPort>0) PortForwards.portBusy(this@PortForwardService,id)
                         else PortForwards.failed(next)
-                        if(workers.isEmpty() && PortForwards.items.none {it.phase=="connecting"}) stopSelf()
+                        if(workers.isEmpty() && PortForwards.all.none {it.phase=="connecting"}) stopSelf()
                         else ongoing()
                         break
                     }
@@ -93,9 +107,14 @@ class PortForwardService: Service() {
             workers[id]=Worker(handle,job,item.generation)
             ongoing()
         } catch(e: Exception) {
-            PortForwards.notice=e.message ?: "Could not start port forwarding"
-            PortForwards.items.firstOrNull {it.id==intent.getStringExtra("id")}?.let {
-                val failed=it.copy(phase="failed",error=PortForwards.notice.orEmpty());PortForwards.update(failed);PortForwards.failed(failed)
+            val item=PortForwards.current(intent.getStringExtra("id"))
+            if(item?.temporary==true) PortForwards.finishTemporary(item,"Couldn’t start temporary port forwarding.")
+            else {
+                PortForwards.notice=e.message ?: "Could not start port forwarding"
+                item?.let {
+                    val failed=it.copy(phase="failed",error=PortForwards.notice.orEmpty())
+                    PortForwards.update(failed);PortForwards.failed(failed)
+                }
             }
             if(workers.isEmpty()) stopSelf()
         }
@@ -103,7 +122,7 @@ class PortForwardService: Service() {
     }
     private fun currentSpec(pendingId: String?=null): PortForwardNotificationSpec {
         val ids=workers.keys.toMutableSet().apply {if(pendingId!=null) add(pendingId)}
-        val running=PortForwards.items.filter {it.running && (it.id in ids || it.phase=="connecting")}
+        val running=PortForwards.all.filter {it.running && (it.id in ids || it.phase=="connecting")}
         return PortForwardNotificationSpec.from(running)
     }
     private fun notification(spec: PortForwardNotificationSpec): Notification {
@@ -154,13 +173,14 @@ class PortForwardService: Service() {
         val spec=currentSpec()
         if(spec!=lastSpec) {lastSpec=spec;notifications.notify(NOTIFICATION,notification(spec))}
     }
-    override fun onTaskRemoved(rootIntent: Intent?) {PortForwards.items.toList().filter {it.running}.forEach {PortForwards.markStopped(it.id)};stopSelf()}
+    override fun onTaskRemoved(rootIntent: Intent?) {PortForwards.all.filter {it.running}.forEach {PortForwards.markStopped(it.id)};stopSelf()}
     override fun onDestroy() {
         val owned=workers.toMap()
         owned.values.forEach {it.job.cancel();NativeBridge.forwardDestroy(it.handle)}
         workers.clear()
-        PortForwards.items.toList().filter {it.running && owned[it.id]?.generation==it.generation}.forEach {
-            PortForwards.update(it.copy(phase="stopped",address=""));PortForwards.failed(it.copy(error="Forward stopped."))
+        PortForwards.all.filter {it.running && owned[it.id]?.generation==it.generation}.forEach {
+            if(it.temporary) PortForwards.finishTemporary(it,"The temporary forward stopped.")
+            else {PortForwards.update(it.copy(phase="stopped",address=""));PortForwards.failed(it.copy(error="Forward stopped."))}
         }
         PortForwards.persist();scope.cancel();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()
     }

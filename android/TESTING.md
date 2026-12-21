@@ -115,3 +115,7 @@ rex.action {
 ```
 
 For the Android round trip, pass `prompt_server` to `PromptDeviceTest` with the same isolated server and action. Allow enough time for the test to run by setting `timeout = 300` on each prompt. Once Concertina appears as a connected app in `client.list`, issue `rex do ask` on that server. Expect `"  dev  "`, the IDs `["a","b"]` and the custom answer `{"text":" custom "}`. The test closes a draft locally and resumes it from Activity.
+
+### Temporary sign-in forwards on Android
+
+`TemporaryForwardDeviceTest` takes `callback_server`, `callback_session`, `callback_port` and optionally `callback_route` (a host record ID). Use a disposable session with a desktop-owned terminal. Run an HTTP listener on the destination machine’s IPv4 loopback at the specified port. Allow empty preconnections. Return the two bytes `ok` with a content length and HTTP keep-alive for `GET /callback`. The phone first checks an occupied port, then reserves it and makes the request. Check that the original owner remains, the tunnel disappears and the saved forwards stay unchanged.

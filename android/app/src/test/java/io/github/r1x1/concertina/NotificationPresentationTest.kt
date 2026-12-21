@@ -200,6 +200,20 @@ class NotificationPresentationTest {
         assertNull(feed.copy(phase = "connected").recovery(0))
     }
 
+    @Test fun temporaryLinksCannotBePersistedOrLaunchedFromANotification() {
+        for (lifetime in listOf(ForwardLifetime.BROWSER,ForwardLifetime.CALLBACK)) {
+            val item = PortForward("1","Studio","localhost",4567,phase = "active",address = "127.0.0.1:4567",
+                route = RexHost("vm","Build"),lifetime = lifetime)
+            val notice = PortForwardNotificationSpec.from(listOf(item))
+            assertNull(notice.singleActive)
+            assertEquals(lifetime.label,notice.subText)
+            assertEquals(lifetime.limit,notice.collapsedText)
+            assertTrue("Build" in notice.title)
+            assertEquals("Stop",notice.stopLabel)
+            assertThrows(IllegalStateException::class.java) { item.saved() }
+        }
+    }
+
     @Test fun portForwardSpecFixesPluralizationAndSurfacesActiveMappings() {
         val starting = PortForwardNotificationSpec.from(emptyList())
         assertEquals("Starting port forward…", starting.title)

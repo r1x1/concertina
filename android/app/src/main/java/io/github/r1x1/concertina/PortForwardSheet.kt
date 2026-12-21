@@ -38,13 +38,14 @@ import androidx.compose.ui.unit.dp
     var expanded by rememberSaveable(selectedServer) { mutableStateOf(false) }
     val source = servers.firstOrNull { it.profile.id == selectedServer && it.connected && it.session.isNotBlank() }
     val listState=rememberLazyListState()
+    val temporary=PortForwards.all.filter {it.temporary}
     val canAdd=servers.any {it.connected && it.session.isNotBlank()} && PortForwards.items.size<64
     if(editor == null) SettingsDrawer("Port forwarding","Close port forwarding",onClose,
-        subtitle="${PortForwards.items.size} saved · ${PortForwards.items.count {it.running}} running",
+        subtitle="${PortForwards.items.size} saved · ${PortForwards.all.count {it.running}} running",
         surfaceColor=MaterialTheme.colorScheme.surface,headerActions={
             ChromeButton(ChromeIcon.ADD,"Add port forward",enabled=canAdd) {editor="127.0.0.1" to ""}
         }) {
-            if(PortForwards.items.isEmpty() && (discovery == null || source == null)) {
+            if(PortForwards.all.isEmpty() && (discovery == null || source == null)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=28.dp),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text("No forwarded ports",style=SettingsType.row)
@@ -55,6 +56,9 @@ import androidx.compose.ui.unit.dp
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f),state=listState,
                 contentPadding=PaddingValues(bottom=20.dp)) {
+                items(temporary,key={it.id}) { item ->
+                    TemporaryForwardRow(item) {PortForwards.stop(context,item.id)}
+                }
                 if (discovery != null && source != null) {
                     detectedPorts(discovery, source.profile, PortForwards.items, expanded,
                         onExpand = { expanded = !expanded }, onRefresh = onRefresh, route = source.route,
@@ -327,4 +331,20 @@ internal fun LazyListScope.detectedPorts(
         }
     }
     if (saved.isNotEmpty()) item(key = "savedForwards") { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
+}
+
+@Composable internal fun TemporaryForwardRow(item: PortForward,stop: () -> Unit) {
+    val colors=MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(start=16.dp,end=8.dp,top=10.dp,bottom=10.dp),
+        horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            Text(item.lifetime.label,style=SettingsType.row,color=colors.primary)
+            Text(item.location,style=SettingsType.detail)
+            Text("Phone ${item.boundPort.takeIf { it>0 } ?: "…"} → ${item.target}",
+                style=SettingsType.detail.copy(fontFamily=MonoUi),color=colors.onSurfaceVariant)
+            Text(item.lifetime.limit,style=SettingsType.detail,color=colors.onSurfaceVariant)
+        }
+        TextButton(stop) { Text("Stop") }
+    }
+    HorizontalDivider(color=colors.outlineVariant)
 }
