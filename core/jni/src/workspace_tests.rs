@@ -322,3 +322,121 @@ fn live_hosted_terminal_download_and_attachment_use_the_proxy() {
     assert_eq!(text.trim(), "remote archive fixture");
     assert_eq!(upload, (Phase::Done, String::new()));
 }
+
+#[test]
+#[ignore = "requires a disposable Rex server running Linux"]
+fn live_inspection_leaves_desktop_owner_focus_and_both_grids_alone() {
+    let mut workspace = Workspace::new();
+    let route = std::env::var("REX_TEST_HOST").unwrap_or_default();
+    let mut spec = json!({"flavor":"com.superlogical.terminal.shell","options":{
+        "shell":"none","command":["/bin/sh","-c",
+        "sleep .3; i=0; while [ $i -lt 6000 ]; do echo line-$i-♥♥♥-ABCDEFGHIJKLMNOPQRSTUVWXYZ; i=$((i+1)); done; echo FINAL-MARKER; sleep 45"]}});
+    if !route.is_empty() {
+        spec["host"] = json!(route);
+    }
+    let (session, tab, id) = workspace.session(spec);
+    let writer = &mut workspace.writer;
+    let rt = &workspace.runtime;
+    let other = rt
+        .block_on(writer.create(
+            "session.new_split",
+            json!({"session_id":session,"anchor_id":id,
+        "direction":"horizontal","side":"after","focus":true,
+        "layout":{"block":{"flavor":"com.superlogical.terminal.shell"}}}),
+        ))
+        .unwrap()["block_ids"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    rt.block_on(writer.call(
+        "session.own_block",
+        json!({"session_id":session,"block_ids":[id,other],"mode":"take"}),
+    ))
+    .unwrap();
+    for (target, columns) in [(&id, 94), (&other, 68)] {
+        rt.block_on(writer.terminal(
+            &session,
+            target,
+            "resize",
+            json!({"columns":columns,"rows":23}),
+        ))
+        .unwrap();
+    }
+    for _ in 0..40 {
+        std::thread::sleep(Duration::from_millis(80));
+        let check = rt
+            .block_on(writer.terminal(
+                &session,
+                &id,
+                "format",
+                json!({"format":"text","trim":true}),
+            ))
+            .unwrap();
+        if check["content"].as_str().unwrap().contains("FINAL-MARKER") {
+            break;
+        }
+    }
+    let before = rt
+        .block_on(writer.call("session.view", json!({"session_id":session})))
+        .unwrap();
+    let mut request = json!({"endpoint":workspace.server,"session":session,"block":id,"format":"text","scope":"recent"});
+    let read = |request: &Value| rt.block_on(crate::inspection::inspect(request)).unwrap();
+    let recent = read(&request);
+    assert_eq!(recent["status"], "ok");
+    assert_eq!(recent["owner"].as_str(), writer.client_id());
+    assert_eq!(recent["window"], tab);
+    assert_eq!(recent["columns"], 94);
+    assert_eq!(recent["host"].as_str().unwrap_or_default(), route);
+    assert_eq!(recent["partial"], true);
+    let text = recent["content"].as_str().unwrap();
+    assert!(text.contains("FINAL-MARKER") && !text.contains('�') && text.len() <= 48 * 1024);
+    request["scope"] = json!("all");
+    let full = read(&request);
+    let text = full["content"].as_str().unwrap();
+    assert!(text.contains("FINAL-MARKER") && !text.contains('�') && text.len() > 192 * 1024);
+    request["scope"] = json!("rectangle");
+    request["firstColumn"] = json!(1);
+    request["lastColumn"] = json!(2);
+    request["firstRow"] = json!(1);
+    request["lastRow"] = json!(1);
+    let selected = read(&request);
+    if writer.revision() >= 37 && route.is_empty() {
+        assert_eq!(selected["status"], "ok");
+        assert_eq!(selected["content"].as_str().unwrap().len(), 2);
+        request["scope"] = json!("history");
+        let history = read(&request);
+        assert!(history["content"].as_str().unwrap().starts_with("line-"));
+        request["scope"] = json!("screen");
+        for format in ["html", "vt", "text"] {
+            request["format"] = json!(format);
+            let capture = read(&request);
+            assert!(
+                capture["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains("FINAL-MARKER")
+            );
+        }
+    } else if writer.revision() < 37 || std::env::var_os("REX_TEST_LEGACY_HOST").is_some() {
+        assert_eq!(selected["status"], "noArea");
+        assert!(selected["content"].is_null());
+    }
+    let after = rt
+        .block_on(writer.call("session.view", json!({"session_id":session})))
+        .unwrap();
+    assert_eq!(
+        before["windows"][0]["focused_block_id"],
+        after["windows"][0]["focused_block_id"]
+    );
+    for (target, columns) in [(&id, 94), (&other, 68)] {
+        let size = rt
+            .block_on(writer.terminal(&session, target, "size", json!({})))
+            .unwrap();
+        assert_eq!(size["columns"], columns);
+        assert_eq!(size["rows"], 23);
+        let pane = rt
+            .block_on(writer.describe_block(&session, target))
+            .unwrap();
+        assert_eq!(pane["owner"].as_str(), writer.client_id());
+    }
+}

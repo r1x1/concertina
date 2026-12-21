@@ -1,4 +1,5 @@
 mod activity;
+mod inspection;
 mod blocks;
 mod discovery;
 mod metadata;
