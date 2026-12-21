@@ -54,4 +54,34 @@ class TerminalSelectionTest {
         selection.move(1,1,true);assertEquals("i 🦖\nok",selection.text())
         selection.move(-50,-50,true);selection.move(100,100);assertEquals("hi 🦖\nok",selection.text())
     }
+
+    private fun history(offset: Long,total: Long=20)=TerminalScreen(4,3,null,null,-1,0,
+        (0 until 3).flatMap {row->"r%02d".format(offset+row).mapIndexed {x,c->TerminalCell(x,row,c.toString(),-1,0,0,1)}},TerminalScroll(total,offset,3))
+    @Test fun selectionKeepsItsTextWhileTheViewScrollsPastIt() {
+        val selection=TerminalSelection(history(10),1,1);selection.move(2,2)
+        assertFalse(selection.extendsOffScreen)
+        assertTrue(selection.follow(history(14)));selection.move(2,2)
+        assertTrue(selection.extendsOffScreen);assertEquals(6,selection.lineCount)
+        assertEquals("r11" to "r16",selection.firstText to selection.lastText)
+        assertEquals(11L to 16L,selection.frame.scroll.offset+selection.first.row to selection.frame.scroll.offset+selection.last.row)
+        assertTrue(selection.follow(history(11,total=30)))
+        assertEquals("r11" to "r16",selection.firstText to selection.lastText)
+        assertFalse(selection.follow(TerminalScreen(9,3,null,null,-1,0,emptyList())))
+    }
+    @Test fun selectAllCoversHistoryUntilAnEndIsMoved() {
+        val selection=TerminalSelection(history(10),0,0);selection.all()
+        assertTrue(selection.whole);assertEquals(20,selection.lineCount);assertNull(selection.firstText)
+        assertEquals("r10\nr11\nr12",selection.text())
+        selection.move(2,1);assertFalse(selection.whole);assertEquals(12,selection.lineCount)
+    }
+    @Test fun holdingAHandleAtTheEdgeScrollsFasterFartherOut() {
+        assertEquals(0,selectionEdgeScroll(200f,0f,400f,20f))
+        assertEquals(1,selectionEdgeScroll(390f,0f,400f,20f));assertEquals(-1,selectionEdgeScroll(5f,0f,400f,20f))
+        assertEquals(3,selectionEdgeScroll(430f,0f,400f,20f));assertEquals(6,selectionEdgeScroll(4000f,0f,400f,20f))
+        assertEquals(0,selectionEdgeScroll(5f,0f,40f,20f))
+    }
+    @Test fun findSummaryNamesThePosition() {
+        fun find(total: Long,position: Long=0,complete: Boolean=true)=TerminalFind("x",total,position,complete,emptyList()).summary()
+        assertEquals(listOf("No matches","9 of 31","Searching"),listOf(find(0),find(31,9),find(3,complete=false)))
+    }
 }

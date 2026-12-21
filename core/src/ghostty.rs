@@ -58,6 +58,11 @@ unsafe extern "C" {
     fn rp_bytes_free(bytes: *mut u8, len: usize);
     fn rp_scroll(term: *mut c_void, lines: i32, bottom: i32);
     fn rp_scroll_prompts(term: *mut c_void,prompts: i32);
+    fn rp_range_text(term: *mut c_void,x0:u16,y0:u32,x1:u16,y1:u32,out:*mut *mut u8,len:*mut usize)->i32;
+    fn rp_find_set(term: *mut c_void,bytes:*const u8,len:usize)->i32;
+    fn rp_find_work(term: *mut c_void,complete:*mut u8)->i32;
+    fn rp_find_step(term: *mut c_void,older:i32)->i32;
+    fn rp_find_state(term: *mut c_void,total:*mut u64,selected:*mut i64,matches:*mut FoundMatch,capacity:usize,len:*mut usize)->i32;
     fn rp_input_flags(term: *mut c_void, flags: *mut u8) -> i32;
     fn rp_render_hold_state(term: *mut c_void,held: *mut u8,generation: *mut u64) -> i32;
     fn rp_wheel(term: *mut c_void, down: i32, col: i32, row: i32, cw: u32, ch: u32, out: *mut u8, capacity: usize, len: *mut usize) -> i32;
@@ -72,6 +77,25 @@ unsafe extern "C" {
 pub(crate) fn check(code: i32, action: &str) -> Result<()> {
     ensure!(code == 0, "libghostty {action} failed (result {code})");
     Ok(())
+}
+
+/// A match near the viewport. Rows count from the oldest line of history, and both ends are included.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FoundMatch {
+    pub start_row: u32,
+    pub end_row: u32,
+    pub start_col: u16,
+    pub end_col: u16,
+    pub selected: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    pub total: u64,
+    /// Position from the oldest match, starting at 1. Zero when none is selected.
+    pub position: u64,
+    pub complete: bool,
+    pub matches: Vec<FoundMatch>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -334,16 +358,48 @@ impl Terminal {
         let code=unsafe {rp_command_text(self.handle.as_ptr(),col,row,output as i32,&mut bytes,&mut len)};
         // GHOSTTY_NO_VALUE means this location has no matching command/output.
         if code== -4 {return Ok(None);}
+        Self::copied(code,bytes,len,"select semantic command").map(Some)
+    }
+    fn copied(code:i32,bytes:*mut u8,len:usize,action:&str)->Result<String> {
         ensure!(code != -6,"Selection exceeds the 1 MiB terminal copy budget");
-        check(code,"select semantic command")?;
+        check(code,action)?;
         if len>1024*1024 {
             unsafe {rp_bytes_free(bytes,len)};
             anyhow::bail!("Selection exceeds the 1 MiB terminal copy budget");
         }
         let data=if len==0 {Vec::new()} else {unsafe {std::slice::from_raw_parts(bytes,len)}.to_vec()};
         unsafe {rp_bytes_free(bytes,len)};
-        let text=String::from_utf8(data)?;
-        Ok(Some(text))
+        Ok(String::from_utf8(data)?)
+    }
+    /// Text between two cells, both included. Rows count from the oldest line of history.
+    pub fn range_text(&mut self,start:(u16,u32),end:(u16,u32))->Result<String> {
+        let mut bytes=ptr::null_mut();let mut len=0;
+        let code=unsafe {rp_range_text(self.handle.as_ptr(),start.0,start.1,end.0,end.1,&mut bytes,&mut len)};
+        Self::copied(code,bytes,len,"copy terminal range")
+    }
+    /// Search the screen and its history. An empty query ends the search.
+    pub fn find(&mut self,query:&str)->Result<()> {
+        check(unsafe {rp_find_set(self.handle.as_ptr(),query.as_ptr(),query.len())},"start search")
+    }
+    /// Select the next match toward older or newer text and scroll it into view.
+    pub fn find_step(&mut self,older:bool)->Result<bool> {
+        let code=unsafe {rp_find_step(self.handle.as_ptr(),older.into())};
+        if code== -4 {return Ok(false);}
+        check(code,"select match")?;Ok(true)
+    }
+    /// Catch up with the terminal for at most `budget`, so a long history never delays typing.
+    pub fn found(&mut self,budget:std::time::Duration)->Result<Found> {
+        let started=std::time::Instant::now();let mut complete=0;
+        loop {
+            check(unsafe {rp_find_work(self.handle.as_ptr(),&mut complete)},"search terminal")?;
+            if complete!=0 || started.elapsed()>=budget {break;}
+        }
+        let mut matches=vec![FoundMatch::default();512];
+        let (mut total,mut selected,mut len)=(0,0,0);
+        check(unsafe {rp_find_state(self.handle.as_ptr(),&mut total,&mut selected,matches.as_mut_ptr(),matches.len(),&mut len)},"read matches")?;
+        matches.truncate(len);
+        let position=u64::try_from(selected).ok().and_then(|newest|total.checked_sub(newest)).unwrap_or(0);
+        Ok(Found {total,position,complete:complete!=0,matches})
     }
     pub fn scroll_prompts(&mut self,prompts: i32) {
         unsafe {rp_scroll_prompts(self.handle.as_ptr(),prompts)};
@@ -610,6 +666,44 @@ impl Replica {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn numbered(count:usize)->Terminal {
+        let mut terminal=Terminal::new(20,4).unwrap();
+        for i in 0..count {terminal.write(format!("row {i:03} apple\r\n").as_bytes()).unwrap();}
+        terminal
+    }
+
+    #[test]
+    fn range_text_reaches_through_history_and_joins_wrapped_rows() {
+        let mut terminal=numbered(50);
+        assert_eq!(terminal.range_text((4,2),(6,4)).unwrap(),"002 apple\nrow 003 apple\nrow 004");
+        assert_eq!(terminal.range_text((0,7),(19,7)).unwrap(),"row 007 apple");
+        let mut wrapped=Terminal::new(5,3).unwrap();wrapped.write(b"abcdefgh\r\nxy").unwrap();
+        assert_eq!(wrapped.range_text((0,0),(4,2)).unwrap(),"abcdefgh\nxy");
+        assert!(terminal.range_text((0,0),(0,9999)).is_err());
+    }
+
+    #[test]
+    fn find_counts_history_and_steps_between_matches() {
+        let slow=std::time::Duration::from_secs(5);
+        let mut terminal=numbered(40);
+        terminal.find("APPLE").unwrap();
+        let found=terminal.found(slow).unwrap();
+        assert!(found.complete);assert_eq!((found.total,found.position),(40,0));
+        assert!(terminal.find_step(true).unwrap());
+        let newest=terminal.found(slow).unwrap();assert_eq!(newest.position,40);
+        let selected=newest.matches.iter().find(|m|m.selected).unwrap();
+        assert_eq!((selected.start_row,selected.end_row,selected.start_col,selected.end_col),(39,39,8,12));
+        // Newer from the newest wraps to the oldest and scrolls it into view.
+        assert!(terminal.find_step(false).unwrap());
+        let oldest=terminal.found(slow).unwrap();assert_eq!(oldest.position,1);
+        assert!(oldest.matches.iter().any(|m|m.selected && m.start_row==0));
+        assert_eq!(terminal.frame().unwrap().scroll_offset,0);
+        terminal.write(b"apple again").unwrap();
+        assert_eq!(terminal.found(slow).unwrap().total,41);
+        terminal.find("absent").unwrap();assert!(!terminal.find_step(true).unwrap());
+        terminal.find("").unwrap();assert_eq!(terminal.found(slow).unwrap(),Found {complete:true,..Default::default()});
+    }
     fn snapshot_records(bytes:&[u8])->Vec<(u16,usize,usize)> {
         let mut records=Vec::new();let mut start=10;
         while start+10<=bytes.len() {

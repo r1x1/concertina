@@ -25,7 +25,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         private set
     var hasSemanticPrompts by mutableStateOf(false)
         private set
-    private val clipboardDelivery=TerminalClipboardDelivery {text->application.copyPreviewText("Terminal",text)}
+    private val clipboardDelivery=TerminalClipboardDelivery({text->TextClipProvider.share(application,"Share terminal text",text)}) {text->application.copyPreviewText("Terminal",text)}
     private var tabMoveSerial=0L
     private var pendingTabOrder by mutableStateOf<PendingTabOrder?>(null)
     private var paneMoveSerial=0L
@@ -161,6 +161,15 @@ internal class RexConnection(application: Application, private val scope: Corout
                 "navigationId" to active.navigationId,"connectionEpoch" to active.connectionEpoch,
                 "columns" to frame.columns,"rows" to frame.rows,"scrollTotal" to frame.scroll.total,
                 "scrollOffset" to frame.scroll.offset,"viewport" to frame.plainText(),"col" to col,"row" to row,"output" to output)
+        }
+        view.onLongSelection={selected,share->
+            val active=state.value
+            fun end(point: TerminalSelection.Point,text: String?)=org.json.JSONObject().put("row",selected.frame.scroll.offset+point.row)
+                .put("col",point.column).putOpt("text",text)
+            if(!visible || !foreground || navigationRequest.pending || active.selectedBlock!=block) false
+            else command("select_text","session" to active.selectedSession,"block" to block,
+                "navigationId" to active.navigationId,"connectionEpoch" to active.connectionEpoch,"columns" to selected.frame.columns,
+                "all" to selected.whole,"from" to end(selected.first,selected.firstText),"to" to end(selected.last,selected.lastText),"share" to share)
         }
         view.allowPictureTaps=current.programs[block]?.kind==ProgramKind.CODEX
         view.allowHiddenCursorInput=current.programs[block]?.supportsHiddenCursorInput==true
@@ -851,6 +860,13 @@ internal class RexConnection(application: Application, private val scope: Corout
             "session" to current.selectedSession,"block" to current.selectedBlock,"navigationId" to current.navigationId,
             "connectionEpoch" to current.connectionEpoch,"direction" to direction.coerceIn(-1,1))
     }
+    private fun findCommand(type: String,vararg args: Pair<String,Any>) {
+        val current=state.value
+        if(visible && !navigationRequest.pending && current.selectedBlock.isNotBlank()) command(type,"session" to current.selectedSession,
+            "block" to current.selectedBlock,"navigationId" to current.navigationId,"connectionEpoch" to current.connectionEpoch,*args)
+    }
+    internal fun find(query: String)=findCommand("find","query" to query)
+    internal fun findStep(older: Boolean)=findCommand("find_step","older" to older)
     fun scroll(lines: Int) {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"lines" to lines)}
     fun scrollToBottom() {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"bottom" to true)}
     fun paste(text: String) {

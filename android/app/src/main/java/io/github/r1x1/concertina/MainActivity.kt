@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -469,7 +470,17 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     LaunchedEffect(draft, pasteRefused) {
         if (pasteRefused) draft?.restoreRejected(android.os.SystemClock.elapsedRealtime())
     }
-    BackHandler(enabled = composer != null && workspaceVisible && !browsing && !keyboardShown && !overviewOpen) { composer?.open = false }
+    var finding by remember(client, draftKey) { mutableStateOf<FindText?>(null) }
+    val find = finding?.takeIf { recovery == null && !restoring && block?.details?.renderable != false }
+    if (find != null) {
+        LaunchedEffect(find, find.query, state.connectionEpoch, state.navigationId) {
+            if (find.query.isNotEmpty()) delay(120)
+            client.find(find.query)
+        }
+        DisposableEffect(find) { onDispose { client.find("") } }
+    }
+    BackHandler(enabled = find != null && workspaceVisible && !browsing && !keyboardShown && !overviewOpen) { finding = null }
+    BackHandler(enabled = find == null && composer != null && workspaceVisible && !browsing && !keyboardShown && !overviewOpen) { composer?.open = false }
     val motionScope = rememberCoroutineScope()
     val motion = remember(client, terminalInteractive, state.connectionEpoch) { PaneSwipe(motionScope) }
     val tabOrder = remember(windows) { windows.map { it.id } }
@@ -660,6 +671,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         onImage = ::attachImageFromPane,
                                         onFile = ::attachFileFromPane,
                                         onCopy = ::copyViewport,
+                                        onFind = { finding = FindText() },
                                         onForwards = { go(Page.FORWARDS) },
                                         onFiles = {
                                             val server = model.activeServer
@@ -707,7 +719,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 },
                                 onNotice = { if (showingPane) model.terminalNotice = it },
                                 motion = motion, transition = transition,
-                                pendingTab = pendingTab, composer = composer,
+                                pendingTab = pendingTab,
+                                onTextEntry = find?.let { text -> { text.wantsFocus = true } } ?: composer?.let { it::show },
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
                                 onOpenPane = ::focusPaneTarget,
                                 swipeSession = currentSwipeSession,
@@ -752,7 +765,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 }
                             }
                         }, toolbar = {
-                            if (composer != null && draftKey != null) PromptComposer(
+                            if (find != null) FindBar(find, state.find, client::findStep, onClose = { finding = null })
+                            else if (composer != null && draftKey != null) PromptComposer(
                                 composer, state.programs[selected] ?: ProgramIdentity.Terminal, enabled = paneControlled,
                                 canAttach = state.serverInfo.paneHostsKnown && block?.details?.shell == true,
                                 onKey = { client.type(it.input) },

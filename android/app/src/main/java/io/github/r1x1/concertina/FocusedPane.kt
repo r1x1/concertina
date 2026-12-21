@@ -102,9 +102,9 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     motion: PaneSwipe? = null,
     transition: TerminalTransition? = null,
     pendingTab: SwipePane? = null,
-    composer: ComposerDraft? = null,
+    onTextEntry: (() -> Unit)? = null,
 ) {
-    val composing = composer != null
+    val composing = onTextEntry != null
     val layout by client.displayLayout.collectAsState()
     val palette = LocalTerminalPalette.current
     val colors = MaterialTheme.colorScheme
@@ -311,7 +311,8 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                             view.controlled = controlled && acceptInput
                             view.imeEnterSubmits = imeEnterSubmits
                             view.imageInputTarget = client::imageInputTarget
-                            view.onKeyboard = { composer?.show(); composer != null }
+                            view.onKeyboard = { onTextEntry?.invoke(); onTextEntry != null }
+                            view.find = state.find
                             view.onImage = onImage
                             view.onPaste = onPaste
                             view.onNotice = onNotice

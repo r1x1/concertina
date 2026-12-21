@@ -23,9 +23,9 @@ data class TerminalScreen(val columns: Int, val rows: Int, val cursorX: Int?, va
     val mouseTracking: Boolean get()=inputFlags and 1!=0
     val alternateScreen: Boolean get()=inputFlags and 2!=0
     val applicationScroll: Boolean get()=inputFlags and 1!=0 || inputFlags and 6==6
-    fun plainText(): String = lines.joinToString("\n") { row ->
-        buildString { for (cell in row) if (cell.width > 0) append(cell.text.ifEmpty { " " }) }.trimEnd()
-    }.trimEnd()
+    fun plainText(): String = lines.indices.joinToString("\n", transform = ::rowText).trimEnd()
+    internal fun rowText(row: Int): String =
+        buildString { for (cell in lines[row]) if (cell.width > 0) append(cell.text.ifEmpty { " " }) }.trimEnd()
     companion object {
         fun parse(value: JSONObject): TerminalScreen {
             val columns = value.getInt("columns").coerceIn(1, 65535)
@@ -42,7 +42,11 @@ data class TerminalScreen(val columns: Int, val rows: Int, val cursorX: Int?, va
         }
     }
 }
-data class TerminalClipboardWrite(val serial: Long,val text: String,val block: String,val connection: Long,val navigation: Long,val local: Boolean=false)
+data class TerminalClipboardWrite(val serial: Long,val text: String,val block: String,val connection: Long,val navigation: Long,val local: Boolean=false,val share: Boolean=false)
+/** Rows count from the oldest line of history. Both ends are included. */
+data class FoundText(val row: Long,val column: Int,val endRow: Long,val endColumn: Int,val selected: Boolean)
+/** [position] counts from the oldest match, starting at 1. */
+data class TerminalFind(val query: String,val total: Long,val position: Long,val complete: Boolean,val matches: List<FoundText>)
 data class ProgramResumeStatus(val state: String,val program: String,val reason: String)
 
 data class UndoTerminalClose(val serial: Long,val tab: Boolean)
@@ -61,6 +65,7 @@ data class AppState(
     internal val paneCatalog: PaneCatalogSnapshot? = null, internal val paneCatalogLoading: Boolean = false,
     val revision: Long = 0, val phase: String = "disconnected", val endpoint: String = "",
     internal val clipboardWrite: TerminalClipboardWrite?=null,
+    internal val find: TerminalFind?=null,
     val identity: String = "", val serverInfo: RexServerInfo = RexServerInfo(), val error: String = "", val notice: String = "",
     internal val ports: PortDiscovery? = null,
     val supportsTabTransfer: Boolean=false,
@@ -118,7 +123,9 @@ data class AppState(
                     val d=details.getJSONObject(key);SessionDetail(d.optString("attachment"),d.optInt("tabs"),d.optInt("panes")) } } ?: emptyMap(),
                 paneCatalog=root.optJSONObject("paneCatalog")?.let { PaneCatalogSnapshot.parse(it, catalog) },paneCatalogLoading=root.optBoolean("paneCatalogLoading"),
                 revision = root.optLong("revision"), navigationId = root.optLong("navigationId"),tabMoveId=root.optLong("tabMoveId"),paneMoveId=root.optLong("paneMoveId"),connectionEpoch=root.optLong("connectionEpoch"),otherOwner=root.optBoolean("otherOwner"),attentionCount=root.optInt("attentionCount").coerceIn(0,1024), phase = root.optString("phase", "disconnected"),
-                clipboardWrite=root.optJSONObject("clipboard")?.let {TerminalClipboardWrite(it.optLong("serial"),it.optString("text"),it.optString("block"),it.optLong("connection"),it.optLong("navigation"),it.optBoolean("local"))},
+                clipboardWrite=root.optJSONObject("clipboard")?.let {TerminalClipboardWrite(it.optLong("serial"),it.optString("text"),it.optString("block"),it.optLong("connection"),it.optLong("navigation"),it.optBoolean("local"),it.optBoolean("share"))},
+                find=root.optJSONObject("find")?.let {found->TerminalFind(found.optString("query"),found.optLong("total"),found.optLong("position"),found.optBoolean("complete"),
+                    found.optJSONArray("matches").objects {it as? JSONArray}.filterNotNull().map {FoundText(it.getLong(0),it.getInt(1),it.getLong(2),it.getInt(3),it.optBoolean(4))})},
                 endpoint = root.optString("endpoint"), identity = root.optString("identity"),
                 serverInfo=root.optJSONObject("serverInfo")?.let(RexServerInfo::parse)
                     ?: RexServerInfo(version = root.optString("serverVersion")),

@@ -67,6 +67,20 @@ class TerminalView(context: Context) : View(context) {
     private var selectionInputTarget: String?=null
     private var selectionTouch=false
     private var moveSelectionAnchor=false
+    private var selectionX=0f
+    private var selectionY=0f
+    /** Lines to scroll on each step while a selection handle is held at the edge. */
+    private var selectionScroll=0
+    private val selectionScroller=object: Runnable {
+        override fun run() {
+            val scroll=screen?.scroll
+            if(selection==null || selectionScroll==0 || scroll==null) return
+            if(if(selectionScroll<0) scroll.offset>0 else scroll.below>0) onScroll(selectionScroll)
+            postDelayed(this,60)
+        }
+    }
+    internal var find: TerminalFind?=null
+        set(value) {if(field!=value) {field=value;invalidate()}}
     private var pressedLink: TerminalLink?=null
     private var pressedImageId: Long?=null
     private var pressedGeneration=0L
@@ -105,6 +119,7 @@ class TerminalView(context: Context) : View(context) {
     var onActivate: (Boolean) -> Unit = {}
     var onMouseClick: (Int,Int,Int,Int) -> Unit = {_,_,_,_->}
     internal var onSemanticCopy: ((TerminalScreen,Int,Int,Boolean)->Boolean)?=null
+    internal var onLongSelection: ((TerminalSelection,Boolean)->Boolean)?=null
     internal var onCursorTap: ()->Unit = {}
     var mouseTarget: ()->String={""}
     private var pressedMouseTarget=""
@@ -135,6 +150,9 @@ class TerminalView(context: Context) : View(context) {
         val resetCursor=currentScreen?.let {it.cursorX!=value?.cursorX || it.cursorY!=value?.cursorY || it.cursorStyle!=value?.cursorStyle || it.cursorBlinking!=value?.cursorBlinking || it.scroll.below!=value?.scroll?.below} ?: true
         val columns=currentScreen?.columns;val rows=currentScreen?.rows;currentScreen=value;frameTraceToken=null
         if(columns!=value?.columns || rows!=value?.rows) scrollMotion.reset()
+        if(selectionScroll!=0) {
+            if(value==null || selection?.follow(value)!=true) clearSelection() else extendSelection()
+        }
         if(resetCursor) refreshCursorBlink()
         if(onDisplayFrame) invalidate() else postInvalidateOnAnimation()
     }
@@ -450,6 +468,7 @@ class TerminalView(context: Context) : View(context) {
         canvas.save()
         canvas.clipRect(insetHorizontal,insetTop,width-insetHorizontal,height-insetBottom)
         canvas.translate(insetHorizontal,insetTop-slide)
+        if(selection==null) drawFound(canvas,frame)
         if (selection==null && frame.cursorX != null && frame.cursorY != null) {
             val cell=frame.lines.getOrNull(frame.cursorY)?.firstOrNull {it.x==frame.cursorX && it.width>0}
             val x = frame.cursorX * cellWidth; val y = frame.cursorY * cellHeight
@@ -898,12 +917,37 @@ class TerminalView(context: Context) : View(context) {
     }
     internal fun copySemanticSelection(output: Boolean): Boolean {
         val selected=selection ?: return false
-        if(!selected.frame.hasSemanticPrompt || selectionInputTarget!=imageInputTarget()) return false
+        if(!selected.frame.hasSemanticPrompt || selected.first.row<0 || selectionInputTarget!=imageInputTarget()) return false
         if(onSemanticCopy?.invoke(selected.frame,selected.first.column,selected.first.row,output)!=true) return false
         selectionMode?.finish();return true
     }
+    internal fun copySelection(share: Boolean): Boolean {
+        val selected=selection ?: return false
+        if(selected.extendsOffScreen) {
+            if(selectionInputTarget!=imageInputTarget() || onLongSelection?.invoke(selected,share)!=true) {
+                onNotice("Terminal changed. Select the text again.")
+                return false
+            }
+        } else if(share) {
+            runCatching {TextClipProvider.share(context,"Share terminal text",selected.text())}
+                .onFailure {onNotice("No app can share this text")}
+        } else (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+            .setPrimaryClip(ClipData.newPlainText("Terminal selection",selected.text()))
+        clearSelection();return true
+    }
+    private fun extendSelection() {
+        val current=selection ?: return
+        current.move(((selectionX-insetHorizontal)/cellWidth).toInt(),((selectionY-insetTop)/cellHeight).toInt(),moveSelectionAnchor)
+        selectionMode?.invalidateContentRect();invalidate()
+    }
+    private fun scrollSelection(lines: Int) {
+        val started=selectionScroll==0 && lines!=0
+        selectionScroll=lines
+        if(started) selectionScroller.run() else if(lines==0) removeCallbacks(selectionScroller)
+    }
     private fun clearSelection() {
         removeCallbacks(longPress)
+        scrollSelection(0)
         selection=null;selectionLink=null;selectionInputTarget=null;selectionTouch=false
         val mode=selectionMode;selectionMode=null;mode?.finish();invalidate()
     }
@@ -924,14 +968,15 @@ class TerminalView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_MOVE -> if(current!=null && event.pointerCount==1) {
-                current.move(((event.x-insetHorizontal)/cellWidth).toInt(),((event.y-insetTop)/cellHeight).toInt(),moveSelectionAnchor)
+                selectionX=event.x;selectionY=event.y
+                extendSelection()
                 val link=selectionLink
                 if(link!=null && (current.first>TerminalSelection.Point(link.end-1,link.row) || current.last<TerminalSelection.Point(link.start,link.row))) {
                     selectionLink=null;selectionMode?.invalidate()
                 }
-                selectionMode?.invalidateContentRect();invalidate()
+                scrollSelection(selectionEdgeScroll(event.y,insetTop,height-insetBottom,cellHeight))
             }
-            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> {selectionTouch=false;touchVelocity?.recycle();touchVelocity=null}
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> {scrollSelection(0);selectionMode?.invalidate();selectionTouch=false;touchVelocity?.recycle();touchVelocity=null}
         }
         return true
     }
@@ -957,6 +1002,7 @@ class TerminalView(context: Context) : View(context) {
                 menu.add(0,android.R.id.copy,0,"Copy").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 menu.add(0,android.R.id.paste,2,"Paste").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 menu.findItem(android.R.id.paste).isVisible=canPasteSelection()
+                menu.add(0,android.R.id.shareText,3,"Share").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 menu.add(0,android.R.id.selectAll,3,"Select all").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 if(frame.hasSemanticPrompt && onSemanticCopy!=null) {
                     menu.add(0,0x524504,6,"Copy command").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
@@ -974,14 +1020,16 @@ class TerminalView(context: Context) : View(context) {
             }
             override fun onPrepareActionMode(mode: ActionMode,menu: Menu): Boolean {
                 menu.findItem(android.R.id.paste)?.isVisible=canPasteSelection()
+                val lines=selection?.lineCount ?: 1
+                menu.findItem(android.R.id.copy)?.title=if(lines>1) "Copy %,d lines".format(lines) else "Copy"
+                menu.findItem(android.R.id.shareText)?.isVisible=selectionLink==null
+                for(id in listOf(0x524504,0x524505)) menu.findItem(id)?.isVisible=(selection?.first?.row ?: 0)>=0
                 for(id in listOf(0x524501,0x524502,0x524503,0x524506)) menu.findItem(id)?.isVisible=selectionLink!=null
                 return true
             }
             override fun onActionItemClicked(mode: ActionMode,item: MenuItem): Boolean = when(item.itemId) {
-                android.R.id.copy -> {
-                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Terminal selection",selection?.text().orEmpty()))
-                    mode.finish();true
-                }
+                android.R.id.copy -> copySelection(share=false)
+                android.R.id.shareText -> copySelection(share=true)
                 android.R.id.paste -> pasteSelection()
                 android.R.id.selectAll -> {selection?.all();selectionLink=null;invalidate();mode.invalidate();mode.invalidateContentRect();true}
                 0x524504,0x524505 -> copySemanticSelection(item.itemId==0x524505)
@@ -991,22 +1039,35 @@ class TerminalView(context: Context) : View(context) {
                 0x524503 -> selectedLinkAction(TerminalLinkAction.SHARE)
                 else -> false
             }
-            override fun onDestroyActionMode(mode: ActionMode) {if(selectionMode===mode) {selectionMode=null;selection=null;selectionLink=null;selectionInputTarget=null;invalidate()}}
+            override fun onDestroyActionMode(mode: ActionMode) {if(selectionMode===mode) {scrollSelection(0);selectionMode=null;selection=null;selectionLink=null;selectionInputTarget=null;invalidate()}}
             override fun onGetContentRect(mode: ActionMode,view: View,outRect: android.graphics.Rect) {
                 val selected=selection ?: return super.onGetContentRect(mode,view,outRect)
                 val multiLine=selected.first.row!=selected.last.row
                 val left=if(multiLine) insetHorizontal else insetHorizontal+selected.first.column*cellWidth
                 val right=if(multiLine) width-insetHorizontal else insetHorizontal+selected.endColumn(selected.last)*cellWidth
-                outRect.set(left.toInt(),(insetTop+selected.first.row*cellHeight).toInt(),right.toInt().coerceAtMost(width),
-                    (insetTop+(selected.last.row+1)*cellHeight).toInt().coerceAtMost(height))
+                val top=selected.first.row.coerceIn(0,selected.frame.rows-1);val bottom=selected.last.row.coerceIn(0,selected.frame.rows-1)
+                outRect.set(left.toInt(),(insetTop+top*cellHeight).toInt(),right.toInt().coerceAtMost(width),
+                    (insetTop+(bottom+1)*cellHeight).toInt().coerceAtMost(height))
             }
         },ActionMode.TYPE_FLOATING)
         invalidate();return true
     }
+    /** Drawn in grid coordinates, so matches slide with the text while scrolling. */
+    private fun drawFound(canvas: Canvas,frame: TerminalScreen) {
+        for(match in find?.matches ?: return) {
+            backgroundPaint.color=(palette.accent and 0xffffff) or ((if(match.selected) 0x8c else 0x3a) shl 24)
+            val top=match.row-frame.scroll.offset;val bottom=match.endRow-frame.scroll.offset
+            for(row in maxOf(top,0L)..minOf(bottom,frame.rows-1L)) {
+                val left=if(row==top) match.column else 0
+                val right=if(row==bottom) match.endColumn+1 else frame.columns
+                canvas.drawRect(left*cellWidth,row*cellHeight,right*cellWidth,(row+1)*cellHeight,backgroundPaint)
+            }
+        }
+    }
     private fun drawSelection(canvas: Canvas) {
         val selected=selection ?: return
         backgroundPaint.color=(palette.accent and 0xffffff) or (0x55 shl 24)
-        for(row in selected.first.row..selected.last.row) {
+        for(row in maxOf(selected.first.row,0)..minOf(selected.last.row,selected.frame.rows-1)) {
             val left=if(row==selected.first.row) selected.first.column else 0
             val right=if(row==selected.last.row) selected.endColumn(selected.last) else selected.frame.columns
             canvas.drawRect(insetHorizontal+left*cellWidth,insetTop+row*cellHeight,
@@ -1014,6 +1075,7 @@ class TerminalView(context: Context) : View(context) {
         }
         backgroundPaint.color=palette.accent
         for((point,end) in listOf(selected.first to false,selected.last to true)) {
+            if(point.row !in 0 until selected.frame.rows) continue
             val x=insetHorizontal+(if(end) selected.endColumn(point) else point.column)*cellWidth
             val y=insetTop+(point.row+1)*cellHeight
             canvas.drawCircle(x,y,5*resources.displayMetrics.density,backgroundPaint)

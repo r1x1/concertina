@@ -37,10 +37,12 @@ typedef struct {
   void *userdata;
   uint64_t render_hold_generation;
   bool semantic_seen, semantic_accepting, semantic_scanned, semantic_metadata;
+  GhosttySearch search;
 } RpTerminal;
 
 void rp_free(RpTerminal *t) {
   if (!t) return;
+  ghostty_search_free(t->search);
   ghostty_render_state_row_cells_free(t->cells);
   ghostty_render_state_row_iterator_free(t->rows);
   ghostty_render_state_free(t->render);
@@ -378,6 +380,69 @@ int rp_encode(RpTerminal *t, uint8_t **out, size_t *len) {
 }
 void rp_bytes_free(uint8_t *bytes, size_t len) { ghostty_free(NULL, bytes, len); }
 
+/* Inclusive cells, with rows counted from the oldest line of history. */
+int rp_range_text(RpTerminal *t,uint16_t x0,uint32_t y0,uint16_t x1,uint32_t y1,uint8_t **out,size_t *len) {
+  *out=NULL;*len=0;
+  GhosttySelection selection={0};
+  int r=screen_ref(t,x0,y0,&selection.start);
+  if(r==0)r=screen_ref(t,x1,y1,&selection.end);
+  if(r==0)r=format_selection(t,&selection,true,out,len);
+  return r;
+}
+int rp_find_set(RpTerminal *t,const uint8_t *bytes,size_t len) {
+  if(!len) {ghostty_search_free(t->search);t->search=NULL;return 0;}
+  int r=t->search ? 0 : ghostty_search_new(NULL,&t->search,t->terminal);
+  GhosttyString needle={.ptr=bytes,.len=len};
+  if(r==0)r=ghostty_search_set(t->search,GHOSTTY_SEARCH_OPT_NEEDLE,&needle);
+  return r;
+}
+/* One bounded slice. The caller decides how much time a long history gets. */
+int rp_find_work(RpTerminal *t,uint8_t *complete) {
+  *complete=1;if(!t->search)return 0;
+  GhosttySearchStatus status=GHOSTTY_SEARCH_STATUS_RUNNING;
+  int r=ghostty_search_feed(t->search);
+  for(int i=0;r==0 && i<64;i++) {
+    r=ghostty_search_tick(t->search,&status);
+    if(status!=GHOSTTY_SEARCH_STATUS_RUNNING)break;
+  }
+  *complete=status==GHOSTTY_SEARCH_STATUS_COMPLETE;return r;
+}
+int rp_find_step(RpTerminal *t,int older) {
+  if(!t->search)return GHOSTTY_NO_VALUE;
+  return older ? ghostty_search_select_next(t->search) : ghostty_search_select_prev(t->search);
+}
+typedef struct {uint32_t start_row,end_row;uint16_t start_col,end_col;uint8_t selected;} RpMatch;
+static int match_cells(RpTerminal *t,const GhosttySelection *selection,RpMatch *out) {
+  GhosttyPointCoordinate a={0},b={0};
+  int r=ghostty_terminal_point_from_grid_ref(t->terminal,&selection->start,GHOSTTY_POINT_TAG_SCREEN,&a);
+  if(r==0)r=ghostty_terminal_point_from_grid_ref(t->terminal,&selection->end,GHOSTTY_POINT_TAG_SCREEN,&b);
+  if(r==0 && (b.y<a.y || (b.y==a.y && b.x<a.x))) {GhosttyPointCoordinate swap=a;a=b;b=swap;}
+  *out=(RpMatch){.start_row=a.y,.end_row=b.y,.start_col=a.x,.end_col=b.x};return r;
+}
+/* selected counts from the newest match and is -1 when none is. */
+int rp_find_state(RpTerminal *t,uint64_t *total,int64_t *selected,RpMatch *matches,size_t capacity,size_t *len) {
+  *total=0;*selected=-1;*len=0;if(!t->search)return 0;
+  size_t count=0,index=0;
+  int r=ghostty_search_get(t->search,GHOSTTY_SEARCH_DATA_TOTAL_MATCHES,&count);if(r!=0)return r;
+  *total=count;
+  RpMatch current={0};bool has_current=false;
+  if(ghostty_search_get(t->search,GHOSTTY_SEARCH_DATA_SELECTED_INDEX,&index)==0) {
+    GhosttySelection match={0};*selected=(int64_t)index;
+    if(ghostty_search_get(t->search,GHOSTTY_SEARCH_DATA_SELECTED_MATCH,&match)==0)has_current=match_cells(t,&match,&current)==0;
+  }
+  GhosttySelectionBuffer found={0};
+  r=ghostty_search_get(t->search,GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES,&found);
+  if(r==GHOSTTY_OUT_OF_SPACE && found.len) {
+    found.cap=found.len;found.ptr=calloc(found.cap,sizeof(*found.ptr));if(!found.ptr)return GHOSTTY_OUT_OF_MEMORY;
+    r=ghostty_search_get(t->search,GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES,&found);
+  }
+  for(size_t i=0;r==0 && i<found.len && *len<capacity;i++) {
+    RpMatch match;if(match_cells(t,&found.ptr[i],&match)!=0)continue;
+    match.selected=has_current && match.start_row==current.start_row && match.start_col==current.start_col;
+    matches[(*len)++]=match;
+  }
+  free(found.ptr);return r;
+}
 void rp_scroll(RpTerminal *t, int32_t lines, int bottom) {
   GhosttyTerminalScrollViewport behavior = {0};
   behavior.tag = bottom ? GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM : GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA;

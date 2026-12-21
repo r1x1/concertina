@@ -535,6 +535,16 @@ mod stream_recovery;
 
 const RETRY_DELAYS_SECS: [u64; 5] = [1, 2, 4, 8, 15];
 
+/// Long histories are searched in slices between frames.
+const FIND_SLICE: Duration = Duration::from_millis(5);
+struct Find {
+    target: Target,
+    query: String,
+    step: Option<bool>,
+    started: bool,
+    found: concertina_core::ghostty::Found,
+}
+
 struct Actor {
     latest_navigation: Arc<AtomicU64>,
     shared: Arc<Mutex<Shared>>,
@@ -603,6 +613,7 @@ struct Actor {
     retry: Option<tokio::time::Instant>,
     uncertain_input: Option<Target>,
     rejected_paste: Option<Target>,
+    find: Option<Find>,
     creation_id: u64,
     retries: usize,
     dirty: bool,
@@ -712,6 +723,7 @@ impl Actor {
             retry: None,
             uncertain_input: None,
             rejected_paste: None,
+            find: None,
             creation_id: 0,
             retries: 0,
             dirty: false,
@@ -818,6 +830,11 @@ impl Actor {
             if self.retries > 0 { metadata["retryCount"] = json!(self.retries); }
             metadata["uncertainInput"] = json!(uncertain);
             metadata["pasteRejected"] = json!(self.rejected_paste.is_some());
+            if let Some(find) = self.find.as_ref().filter(|find| find.target == self.input_target()) {
+                let found = &find.found;
+                metadata["find"] = json!({"query":find.query,"total":found.total,"position":found.position,"complete":found.complete,
+                    "matches":found.matches.iter().map(|m| json!([m.start_row,m.start_col,m.end_row,m.end_col,m.selected])).collect::<Vec<_>>()});
+            }
             metadata["creationId"] = json!(self.creation_id);
             shared.json = metadata.to_string();
             shared
@@ -1290,15 +1307,19 @@ impl Actor {
                     if self.visible && (self.dirty || animation_at.is_some_and(|at|at<=now)) {
                         render_at=now+Duration::from_millis(16);
                         self.dirty=false;animation_at=None;
+                        let found=match self.update_find() {
+                            Ok(changed)=>changed,
+                            Err(e)=>{self.find=None;self.set_error(e.to_string(), "");true}
+                        };
                         if let Some(replica)=self.replica.as_mut().filter(|r|r.ready()) {
                             match replica.terminal().and_then(|t|if t.render_ready()? {t.frame().map(Some)} else {Ok(None)}) {
                                 Ok(Some(frame))=>{
                                     animation_at=frame.next_image_delay_ms.map(|ms|now+Duration::from_millis(ms));
                                     self.screen=Some(Arc::new(frame));
-                                    if std::mem::take(&mut self.awaiting_snapshot) {self.publish();}
+                                    if std::mem::take(&mut self.awaiting_snapshot) || found {self.publish();}
                                     else {self.publish_frame();}
                                 }
-                                Ok(None)=>{self.dirty=true;}
+                                Ok(None)=>{self.dirty=true;if found {self.publish();}}
                                 Err(e)=>{self.set_error(e.to_string(), "");self.publish();}
                             }
                         }
@@ -2259,6 +2280,26 @@ impl Actor {
         if changed {self.publish();}
     }
 
+    /// Catch the search up with the terminal. Returns true when Android has something new to show.
+    fn update_find(&mut self) -> Result<bool> {
+        let target=self.input_target();
+        if self.find.as_ref().is_some_and(|find|find.target!=target) {self.find=None;}
+        let Some(find)=self.find.as_mut() else {return Ok(false);};
+        let Some(replica)=self.replica.as_mut().filter(|r|r.ready()) else {return Ok(false);};
+        let terminal=replica.terminal()?;
+        // Setting the same query again keeps its results, and a replaced terminal starts over.
+        terminal.find(&find.query)?;
+        let mut found=terminal.found(FIND_SLICE)?;
+        let step=match find.step.take() {
+            // The nearest match to the prompt is the one a new search usually wants.
+            None if found.complete && !std::mem::replace(&mut find.started,true) => Some(true),
+            step => step,
+        };
+        if let Some(older)=step && terminal.find_step(older)? {found=terminal.found(FIND_SLICE)?;}
+        if !found.complete {self.dirty=true;}
+        let changed=found!=find.found;find.found=found;
+        Ok(changed)
+    }
     fn reject_paste(&mut self) {
         self.rejected_paste = Some(self.input_target());
         self.publish();
@@ -3180,6 +3221,52 @@ impl Actor {
                         "connection":self.connection_epoch,"navigation":self.navigation_id,"local":true});
                 } else {self.notice="Command boundaries are not available for this selection".into();}
                 self.publish();
+            }
+            // Rows count from the oldest line of history, so a selection can be longer than the screen.
+            "select_text" => {
+                if !self.visible || self.paused || !self.input_target().matches(&value) {return Ok(());}
+                let Some(replica)=self.replica.as_mut().filter(|r|r.ready()) else{return Ok(());};
+                let terminal=replica.terminal()?;let frame=terminal.frame()?;
+                ensure!(value["columns"].as_u64()==Some(frame.columns as u64),"Terminal changed. Select the text again.");
+                let last=(frame.columns-1,u32::try_from(frame.scroll_total)?.saturating_sub(1));
+                let (start,end)=if value["all"]==true {((0,0),last)} else {
+                    let mut point=|name:&str|->Result<(u16,u32)> {
+                        let end=&value[name];
+                        let col=u16::try_from(end["col"].as_u64().context("selection column missing")?)?;
+                        let row=u32::try_from(end["row"].as_u64().context("selection row missing")?)?;
+                        ensure!(col<=last.0 && row<=last.1,"Terminal changed. Select the text again.");
+                        // Dropping old history renumbers rows. Both ends must still show what was selected.
+                        if let Some(expected)=end["text"].as_str() {
+                            let shown=terminal.range_text((0,row),(last.0,row))?;
+                            ensure!(expected.trim_end()==shown.trim_end(),"Terminal changed. Select the text again.");
+                        }
+                        Ok((col,row))
+                    };
+                    (point("from")?,point("to")?)
+                };
+                let text=terminal.range_text(start,end)?;
+                if !text.is_empty() {
+                    self.clipboard_serial+=1;
+                    self.clipboard=json!({"serial":self.clipboard_serial,"text":text,"block":self.selected_block,
+                        "connection":self.connection_epoch,"navigation":self.navigation_id,"local":true,"share":value["share"]==true});
+                }
+                self.publish();
+            }
+            "find" => {
+                if !self.input_target().matches(&value) {return Ok(());}
+                let query=value["query"].as_str().unwrap_or("").chars().filter(|c|!c.is_control()).take(256).collect::<String>();
+                if query.is_empty() {
+                    self.find=None;
+                    if let Some(replica)=self.replica.as_mut().filter(|r|r.ready()) {replica.terminal()?.find("")?;}
+                    self.publish();
+                } else if self.find.as_ref().is_none_or(|find|find.query!=query || find.target!=self.input_target()) {
+                    self.find=Some(Find {target:self.input_target(),query,step:None,started:false,found:Default::default()});
+                    self.dirty=true;
+                }
+            }
+            "find_step" => {
+                if !self.input_target().matches(&value) {return Ok(());}
+                if let Some(find)=self.find.as_mut() {find.step=Some(value["older"]==true);find.started=true;self.dirty=true;}
             }
             "scroll_prompt" => {
                 if !self.visible || self.paused || value["block"].as_str()!=Some(self.selected_block.as_str()) ||
@@ -5660,6 +5747,39 @@ while True:
         assert_eq!(actor.clipboard,clipboard);
         runtime.block_on(actor.command(json!({"type":"clipboard_consumed","serial":2}))).unwrap();
         assert!(actor.clipboard.is_null());
+    }
+
+    #[test] fn long_selections_and_find_read_history_and_reject_stale_rows() {
+        let shared=Arc::new(Mutex::new(Shared::default()));
+        let mut actor=Actor::new(shared.clone(),Arc::new(crate::updates::Updates::default()));
+        actor.visible=true;actor.paused=false;actor.phase="preview".into();actor.selected_session="s".into();actor.selected_block="b".into();actor.connection_epoch=2;actor.navigation_id=3;
+        let mut terminal=concertina_core::ghostty::Terminal::new(20,4).unwrap();
+        for i in 0..30 {terminal.write(format!("row {i:02} apple\r\n").as_bytes()).unwrap();}
+        let mut replica=Replica::new(42);replica.feed(&terminal.encode().unwrap()).unwrap();actor.replica=Some(replica);
+        let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let base=json!({"session":"s","block":"b","connectionEpoch":2,"navigationId":3,"columns":20});
+        let with=|extra:Value|{let mut value=base.clone();for (k,v) in extra.as_object().unwrap() {value[k]=v.clone();}value};
+        let copy=with(json!({"type":"select_text","from":{"row":1,"col":4,"text":"row 01 apple"},"to":{"row":9,"col":5,"text":"row 09 apple"},"share":true}));
+        runtime.block_on(actor.command(copy.clone())).unwrap();
+        let text=actor.clipboard["text"].as_str().unwrap().to_owned();
+        assert!(text.starts_with("01 apple\nrow 02") && text.ends_with("row 08 apple\nrow 09"),"{text}");
+        assert_eq!(actor.clipboard["share"],true);
+        let mut moved=copy.clone();moved["to"]["text"]=json!("something else");
+        assert!(runtime.block_on(actor.command(moved)).unwrap_err().to_string().contains("Select the text again"));
+        let mut other=copy;other["block"]=json!("other");runtime.block_on(actor.command(other)).unwrap();
+        assert_eq!(actor.clipboard["serial"],1);
+        runtime.block_on(actor.command(with(json!({"type":"select_text","all":true})))).unwrap();
+        assert_eq!(actor.clipboard["text"].as_str().unwrap().lines().count(),30);
+
+        runtime.block_on(actor.command(with(json!({"type":"find","query":"APPLE"})))).unwrap();
+        while !actor.find.as_ref().unwrap().started {actor.update_find().unwrap();}
+        assert!(!actor.update_find().unwrap());actor.publish();
+        let find=serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap()["find"].clone();
+        assert_eq!((&find["query"],&find["total"],&find["position"],&find["complete"]),(&json!("APPLE"),&json!(30),&json!(30),&json!(true)));
+        assert!(find["matches"].as_array().unwrap().contains(&json!([29,7,29,11,true])));
+        runtime.block_on(actor.command(with(json!({"type":"find_step","older":true})))).unwrap();
+        assert!(actor.update_find().unwrap());assert_eq!(actor.find.as_ref().unwrap().found.position,29);
+        actor.navigation_id=4;assert!(!actor.update_find().unwrap());assert!(actor.find.is_none());
     }
 
     #[test] fn prompt_navigation_is_local_and_rejects_stale_targets_while_disconnected() {

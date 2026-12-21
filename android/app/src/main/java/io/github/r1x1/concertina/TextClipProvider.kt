@@ -14,12 +14,28 @@ import java.util.concurrent.Semaphore
 // Keep ordinary text directly pasteable. Leave headroom for other Binder traffic
 // and stream larger clips through a grant for a single, unguessable URI.
 internal const val INLINE_CLIP_CHARS=256*1024
+private const val INLINE_SHARE_CHARS=64*1024
 internal const val MAX_CLIP_CHARS=PREVIEW_TEXT_BYTES
 
 class TextClipProvider: ContentProvider() {
     private data class Clip(val uri: Uri,val text: String)
     companion object {
         @Volatile private var current: Clip?=null
+        @Volatile private var shared: Clip?=null
+        private fun find(uri: Uri)=current?.takeIf {it.uri==uri} ?: shared?.takeIf {it.uri==uri}
+        /** Offer text to another app without replacing what is on the clipboard. */
+        internal fun share(context: Context,title: String,text: String) {
+            val send=Intent(Intent.ACTION_SEND).setType("text/plain")
+            if(text.length<=INLINE_SHARE_CHARS) send.putExtra(Intent.EXTRA_TEXT,text)
+            else {
+                val clip=Clip(Uri.parse("content://${context.packageName}.clipboard/${UUID.randomUUID()}"),text)
+                shared=clip
+                send.putExtra(Intent.EXTRA_STREAM,clip.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData=ClipData(title,arrayOf("text/plain"),ClipData.Item(clip.uri))
+                Handler(Looper.getMainLooper()).postDelayed({if(shared===clip) shared=null},60*60*1000L)
+            }
+            context.startActivity(Intent.createChooser(send,title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
         private val readers=Semaphore(2)
         internal fun publish(context: Context,label: String,text: String) {
             require(text.length<=MAX_CLIP_CHARS)
@@ -46,9 +62,9 @@ class TextClipProvider: ContentProvider() {
     }
 
     override fun onCreate()=true
-    override fun getType(uri: Uri)=if(current?.uri==uri) "text/plain" else null
+    override fun getType(uri: Uri)=if(find(uri)!=null) "text/plain" else null
     override fun openFile(uri: Uri,mode: String): ParcelFileDescriptor {
-        val clip=current?.takeIf {it.uri==uri && mode=="r"} ?: throw FileNotFoundException()
+        val clip=find(uri)?.takeIf {mode=="r"} ?: throw FileNotFoundException()
         if(!readers.tryAcquire()) throw FileNotFoundException("Clipboard busy")
         try {
             return openPipeHelper(uri,"text/plain",null,clip) {pipe,_,_,_,_->
