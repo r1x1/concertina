@@ -440,3 +440,180 @@ fn live_inspection_leaves_desktop_owner_focus_and_both_grids_alone() {
         assert_eq!(pane["owner"].as_str(), writer.client_id());
     }
 }
+
+fn wait_for_request(app: &Session, accept: impl Fn(&Value) -> bool) -> Value {
+    let deadline = std::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        let requests = app.shared.lock().unwrap().requests.clone();
+        if accept(&requests) {
+            return requests.as_ref().clone();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Client request state did not change"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+#[ignore = "requires an isolated Rex server with client.perform"]
+fn live_client_open_rechecks_placement_and_writes_only_to_the_original_caller() {
+    let mut workspace = Workspace::new();
+    let host = std::env::var("REX_TEST_HOST").unwrap_or_default();
+    let mut shell = json!({"flavor":"com.superlogical.terminal.shell"});
+    if !host.is_empty() {
+        shell["host"] = json!(host);
+    }
+    let (session, _, pane) = workspace.session(shell);
+    let app = workspace.restore(&session, &pane);
+    let state = wait(&app, |v| {
+        v["selectedBlock"] == pane && !v["screen"].is_null()
+    });
+    let epoch = state["connectionEpoch"].as_u64().unwrap();
+    let rt = &workspace.runtime;
+    let writer = &mut workspace.writer;
+    let clients = rt.block_on(writer.call("client.list", json!({}))).unwrap();
+    let apps = clients["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| {
+            c["info"]["kind"] == "app"
+                && c["info"]["name"] == "concertina"
+                && c["client_id"].as_str() != writer.client_id()
+                && c["session_ids"]
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().any(|s| s == &session))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(apps.len(), 1);
+    let phone = &apps[0]["client_id"];
+    let request = json!({"action":"client.url.open","client_id":phone,"session_id":session,
+        "block_id":pane,"args":{"url":"https://example.test/consent?code=test-value"}});
+    let pending = rt
+        .block_on(writer.start_call("client.perform", request.clone()))
+        .unwrap();
+    let item = &wait_for_request(&app, |v| v[0]["kind"] == "open")[0];
+    let id = &item["callId"];
+    assert_eq!(item["source"]["block"], pane);
+    assert_eq!(item["source"]["host"].as_str().unwrap_or_default(), host);
+    assert_eq!(item["source"]["requester"].as_str(), writer.client_id());
+    assert!(!app.poll(0).unwrap().contains("test-value"));
+    let reply = |epoch, code| json!({"type":"client_reply","connectionEpoch":epoch,"callId":id,"error":code});
+    app.command(reply(epoch + 1, "refused")).unwrap();
+    app.command(json!({"type":"client_reply","connectionEpoch":epoch,"callId":id,"nonce":42}))
+        .unwrap();
+    app.command(json!({"type":"client_check","connectionEpoch":epoch,"callId":id,"nonce":42}))
+        .unwrap();
+    wait_for_request(&app, |v| v[0]["verified"] == 42);
+    app.command(json!({"type":"client_reply","connectionEpoch":epoch,"callId":id,"nonce":42}))
+        .unwrap();
+    app.command(reply(epoch, "refused")).unwrap();
+    rt.block_on(writer.finish_call(pending)).unwrap();
+    wait_for_request(&app, |v| v[0].is_null());
+
+    let mut stale = request.clone();
+    stale["block_id"] = json!("block:00000000-0000-0000-0000-000000000001");
+    let error = rt
+        .block_on(writer.call("client.perform", stale))
+        .unwrap_err();
+    assert_eq!(error.downcast_ref::<RpcError>().unwrap().code, "refused");
+    let mut timed = request.clone();
+    timed["timeout_ms"] = json!(500);
+    let pending = rt
+        .block_on(writer.start_call("client.perform", timed))
+        .unwrap();
+    wait_for_request(&app, |v| v[0]["kind"] == "open");
+    let error = rt.block_on(writer.finish_call(pending)).unwrap_err();
+    assert_eq!(error.downcast_ref::<RpcError>().unwrap().code, "timeout");
+    wait_for_request(&app, |v| v[0].is_null());
+
+    let pending = rt
+        .block_on(writer.start_call("client.perform", request))
+        .unwrap();
+    let id = &wait_for_request(&app, |v| v[0]["kind"] == "open")[0]["callId"];
+    rt.block_on(writer.call("session.destroy", json!({"session_id":session})))
+        .unwrap();
+    app.command(json!({"type":"client_check","connectionEpoch":epoch,"callId":id,"nonce":72}))
+        .unwrap();
+    let error = rt.block_on(writer.finish_call(pending)).unwrap_err();
+    assert_eq!(error.downcast_ref::<RpcError>().unwrap().code, "refused");
+    wait_for_request(&app, |v| v[0].is_null());
+}
+
+#[test]
+#[ignore = "requires a disposable server configured with the three-prompt test action"]
+fn live_client_prompt_replies_in_order_and_dismisses_when_another_app_answers() {
+    let action = std::env::var("REX_TEST_PROMPT_ACTION").expect("set REX_TEST_PROMPT_ACTION");
+    let mut workspace = Workspace::new();
+    let (session, _, pane) = workspace.session(json!({"flavor":"com.superlogical.terminal.shell"}));
+    let app = workspace.restore(&session, &pane);
+    let state = wait(&app, |v| {
+        v["selectedBlock"] == pane && !v["screen"].is_null()
+    });
+    let epoch = &state["connectionEpoch"];
+    let rt = &workspace.runtime;
+    let mut caller = rt
+        .block_on(Control::connect_reader(
+            Endpoint::new(&workspace.server, Duration::from_secs(12)).unwrap(),
+        ))
+        .unwrap();
+    rt.block_on(caller.attach(&session)).unwrap();
+    let trigger = json!({"action":action,"origin":"cli","session_id":session,"block_id":pane});
+    let pending = rt
+        .block_on(caller.start_call("client.action", trigger.clone()))
+        .unwrap();
+    let send = |id: &Value, result: Value| {
+        app.command(json!({"type":"client_reply","connectionEpoch":epoch,
+        "callId":id,"result":result}))
+            .unwrap()
+    };
+    let first = &wait_for_request(&app, |v| v[0]["prompt"]["kind"] == "input")[0]["callId"];
+    send(first, json!({"text":"  example  "}));
+    send(first, json!({"cancelled":true}));
+    let second = &wait_for_request(&app, |v| v[0]["prompt"]["multiple"] == true)[0]["callId"];
+    send(second, json!({"ids":["unknown"]}));
+    wait_for_request(&app, |v| v[0]["attempt"] == 1);
+    send(second, json!({"ids":["c","b"]}));
+    let third = &wait_for_request(&app, |v| v[0]["prompt"]["allow_other"] == true)[0]["callId"];
+    send(third, json!({"text":"  custom  "}));
+    let reply = rt.block_on(caller.finish_call(pending)).unwrap();
+    assert_eq!(
+        reply["result"],
+        json!({"name":"  example  ","picks":["b","c"],"other":{"text":"  custom  "}})
+    );
+    assert!(
+        caller
+            .events
+            .iter()
+            .all(|e| e["payload"]["type"] != "client_prompt_requested")
+    );
+    wait_for_request(&app, |v| v[0].is_null());
+
+    let desktop = &mut workspace.writer;
+    rt.block_on(desktop.call("client.list", json!({}))).unwrap();
+    desktop.drain_events();
+    let pending = rt
+        .block_on(caller.start_call("client.action", trigger))
+        .unwrap();
+    let id = &wait_for_request(&app, |v| v[0]["prompt"]["kind"] == "input")[0]["callId"];
+    rt.block_on(desktop.call("client.list", json!({}))).unwrap();
+    let call_id = desktop
+        .events
+        .iter()
+        .find(|e| e["payload"]["type"] == "client_prompt_requested")
+        .unwrap()["payload"]["payload"]["call_id"]
+        .clone();
+    rt.block_on(desktop.call(
+        "client.reply",
+        json!({"call_id":call_id,"result":{"cancelled":true}}),
+    ))
+    .unwrap();
+    assert_eq!(
+        rt.block_on(caller.finish_call(pending)).unwrap()["result"],
+        "cancelled"
+    );
+    wait_for_request(&app, |v| v[0].is_null());
+    send(id, json!({"text":"too late"}));
+}

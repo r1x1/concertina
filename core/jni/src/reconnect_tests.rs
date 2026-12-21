@@ -87,15 +87,7 @@ async fn reconnect(
     let control = Control::connect(endpoint.clone(), None, Trace::default())
         .await
         .unwrap();
-    let shared = Arc::new(Mutex::new(Shared {
-        revision: 0,
-        json: String::new(),
-        pending_previews: BTreeMap::new(),
-        frame: None,
-        key: String::new(),
-        wire: crate::updates::WireBase::default(),
-        activity: Arc::default(),
-    }));
+    let shared = Arc::new(Mutex::new(Shared::default()));
     let mut actor = Actor::new(shared.clone(), Arc::new(crate::updates::Updates::default()));
     actor.endpoint = Some(endpoint);
     actor.retries = 2;
@@ -183,15 +175,7 @@ fn closing_the_viewed_session_preserves_control_even_when_its_view_disappears_fi
 
 #[tokio::test]
 async fn startup_resume_and_validation_do_not_replace_a_pending_handshake() {
-    let shared = Arc::new(Mutex::new(Shared {
-        revision: 0,
-        json: String::new(),
-        pending_previews: BTreeMap::new(),
-        frame: None,
-        key: String::new(),
-        wire: crate::updates::WireBase::default(),
-        activity: Arc::default(),
-    }));
+    let shared = Arc::new(Mutex::new(Shared::default()));
     let mut actor = Actor::new(shared, Arc::new(crate::updates::Updates::default()));
     actor
         .command(json!({"type":"connect","server":"http://127.0.0.1:1234"}))

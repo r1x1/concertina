@@ -39,6 +39,14 @@ A separate reader uses `session.attach_all` and `session.view` to locate the exa
 
 Activity and notification routes bind to a saved server ID, endpoint, block, task key and reported version. Reading a report leaves other tasks and newer versions unread. Input stays detached during review. The switch to interactive mode requires explicit user action and a matching navigation response from the selected workspace.
 
+## Client requests
+
+Interactive requests belong to a specific control connection. A bootstrap view can supersede layout events but cannot replace a prompt or a pending call. The workspace retains those events, removes pending requests on disconnect and excludes request contents from status polling and traces. Android receives a bounded list of requests when the list changes or the frame baseline resets.
+
+Only live `client_prompt_requested` events at revision 17+ can accept text, item IDs or an explicit cancellation. The first response ends the prompt on other devices through `client_prompt_ended`. A refusal to display an unsupported prompt is separate from cancelling it for everyone. Unsupported cross-server calls and unknown actions receive `not_supported`.
+
+For `client_perform_requested`, the server identifies the requester but passes through the supplied session and block IDs. Concertina verifies the caller in `client.list` and checks the exact pane and host in `session.view` without focusing the pane. It repeats the check after consent. Rex serializes actions per client. The outcome event `client_performed` includes the recipient, requester and action but no call ID. It retires a timed-out request even when the requester chose a shorter timeout than the default ten seconds.
+
 ## Native display updates
 
 The [Rust encoder](../core/jni/src/updates.rs) sends `RXT8` packets over JNI to the [Kotlin decoder](app/src/main/java/io/github/r1x1/concertina/TerminalUpdates.kt). Each packet carries a revision, optional metadata, a main frame update and any pane previews.

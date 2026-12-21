@@ -22,10 +22,12 @@ use crate::metadata_reader::ReaderCache;
 use crate::input_queue::{Commands,Target,is_input};
 use crate::shell_directory::{Directory, WslDirectories, is_wsl, shell_prompt};
 
+#[derive(Default)]
 pub struct Shared {
     pub revision: u64,
     pub json: String,
     pub activity: Arc<Value>,
+    pub requests: Arc<Value>,
     pub pending_previews: BTreeMap<String, Arc<Frame>>,
     pub frame: Option<Arc<Frame>>,
     pub key: String,
@@ -40,14 +42,7 @@ pub struct Session {
 impl Session {
     pub fn spawn() -> Result<Self> {
         let (tx, rx) = mpsc::channel(128);
-        let shared = Arc::new(Mutex::new(Shared {
-            revision: 0,
-            json: String::new(),
-            pending_previews: BTreeMap::new(),
-            frame: None,
-            key: String::new(),
-            wire: crate::updates::WireBase::default(),activity:Arc::default(),
-        }));
+        let shared = Arc::new(Mutex::new(Shared::default()));
         let latest_navigation=Arc::new(AtomicU64::new(0));
         let worker_navigation=latest_navigation.clone();
         let worker = shared.clone();
@@ -618,6 +613,7 @@ struct Actor {
     pane_catalog: Value,
     pane_catalog_open: bool,
     pane_catalog_stale: bool,
+    requests: crate::client_requests::Requests,
     activity_open: bool,
     monitoring: bool,
     activity_reader: ReaderCache,
@@ -727,6 +723,7 @@ impl Actor {
             pane_catalog_open: false,
             pane_catalog_stale: true,
             activity_reader:ReaderCache::default(),program_reader:ReaderCache::default(),
+            requests: Default::default(),
             activity_open:false,monitoring:false,activity_task:None,activity_refresh:tokio::time::Instant::now(),
             activity:json!([]),activity_snapshot:Arc::default(),activity_dirty:true,activity_panes:json!([]),metadata:BTreeMap::new(),metadata_serial:0,activity_started:0,program_started:0,activity_initialized:false,activity_full:false,activity_inflight_full:false,activity_pending:BTreeSet::new(),activity_inflight:BTreeSet::new(),activity_seen:json!({}),attention_count:0,activity_error:String::new(),activity_partial:false,
             program_task: None, program_pending: BTreeSet::new(), program_debounce: tokio::time::Instant::now(),
@@ -786,6 +783,7 @@ impl Actor {
         ).map(|input| input.connection);
         if let Ok(mut shared) = self.shared.lock() {
             shared.activity=self.activity_snapshot.clone();
+            shared.requests=self.requests.snapshot.clone();
             shared.revision += 1;
             shared.frame=self.screen.clone();
             shared.key=format!("{}:{}",self.selected_session,self.selected_block);
@@ -900,6 +898,7 @@ impl Actor {
             }
             let mirror_due = self.mirror.due().filter(|_| self.visible);
             let mirror_retry = self.mirror.retry_due().filter(|_| self.visible && active && self.control.is_some());
+            let request_expires = self.requests.deadline();
             let undo_expires = self.recent_close.as_ref().map(|close| close.expires);
             let activity_due = self.phase=="connected" && self.activity_task.is_none()
                 && (self.activity_full || !self.activity_views.is_empty() || !self.activity_pending.is_empty());
@@ -917,6 +916,10 @@ impl Actor {
                 animation_at.filter(|_|self.visible),
             ].into_iter().flatten().min();
             tokio::select! {
+                _ = async { if let Some(due) = request_expires { tokio::time::sleep_until(due).await; } else { pending::<()>().await; } } => {
+                    self.requests.expire();
+                    self.publish();
+                },
                 _ = async { if let Some(expires) = undo_expires { tokio::time::sleep_until(expires).await; } else { pending::<()>().await; } } => {
                     self.recent_close = None;
                     self.publish();
@@ -924,6 +927,22 @@ impl Actor {
                 value=rx.recv()=>{
                     let Some(value)=value else{break;};
                     if value["type"]=="shutdown"{break;}
+                    // An approved browser launch may immediately background the app.
+                    // Reply before a following pause can clear ordinary pane commands.
+                    if matches!(value["type"].as_str(),Some("client_reply" | "client_check")) {
+                        if !self.monitoring && !self.paused && self.phase == "connected"
+                            && value["connectionEpoch"] == self.connection_epoch
+                            && let Some(control) = self.control.as_mut() {
+                            match self.requests.respond(control,&value).await {
+                                Ok(message) => {
+                                    if let Some(text) = message { self.notice = text.into(); }
+                                    self.publish();
+                                }
+                                Err(error) => self.recover(error.context("Couldn’t send the response. Check the connection.")),
+                            }
+                        }
+                        continue;
+                    }
                     if value["type"]=="visibility" {
                         hide_pending=self.monitoring || !value["visible"].as_bool().unwrap_or(true);
                         if !hide_pending {
@@ -1302,6 +1321,7 @@ impl Actor {
         }
     }
     async fn disconnect(&mut self) {
+        self.requests = Default::default();
         self.cancel_stream_recovery();
         self.program_resume = None;
         self.ports = None;
@@ -1344,6 +1364,7 @@ impl Actor {
         self.owned_blocks.clear();
     }
     fn lose_connections(&mut self) {
+        self.requests = Default::default();
         if let Some(ack) = self.input_acks.front() {
             self.uncertain_input = Some(ack.target.clone());
         }
@@ -2097,6 +2118,14 @@ impl Actor {
     }
     async fn event(&mut self, event: Value) -> Result<()> {
         let event = &event["payload"];
+        if matches!(event["type"].as_str(), Some("client_prompt_requested" | "client_prompt_ended"
+            | "client_perform_requested" | "client_performed" | "client_call_requested")) {
+            if !self.monitoring && !self.paused && let Some(control) = self.control.as_mut()
+                && self.requests.event(control, event).await.context("Couldn’t receive a client request.")? {
+                self.publish();
+            }
+            return Ok(());
+        }
         if !self.monitoring && matches!(event["type"].as_str(), Some("hosts_changed" | "block_creators_changed"
             | "plugins_changed" | "creator_changed" | "block_availability_changed")) {
             if let Some(control) = self.control.as_mut() { self.discovery.refresh(control).await; }
@@ -4006,7 +4035,7 @@ mod split_tests {
 #[cfg(test)]
 mod tests {
     fn navigation_actor()->Actor {
-        let shared=Arc::new(Mutex::new(Shared {revision:0,json:String::new(),activity:Arc::default(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         Actor::new(shared,Arc::new(crate::updates::Updates::default()))
     }
     #[tokio::test]
@@ -4175,7 +4204,7 @@ mod tests {
     }
     #[test]
     fn pane_layout_preserves_nested_window_rects_and_floating_layers() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         let blocks=|ids:&[&str]|ids.iter().map(|id|json!({"block_id":id,"creator_name":"com.superlogical.terminal"})).collect::<Vec<_>>();
         actor.set_view(&json!({"windows":[{"window_id":"w","layers":[
@@ -4204,7 +4233,7 @@ mod tests {
     }
     #[test]
     fn layout_only_changes_keep_the_selected_pane_and_program_metadata() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         let view=|rect:Value|json!({"windows":[{"window_id":"w","layers":[{"kind":"tiled",
             "blocks":[{"block_id":"a","creator_name":"com.superlogical.terminal"}],"layout":{"block_id":"a","rect":rect}}]}]});
@@ -4307,7 +4336,7 @@ mod tests {
     }
     #[test]
     fn split_rejects_stale_targets_and_invalid_direction_before_starting_creation() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         actor.phase="connected".into();actor.selected_session="s".into();actor.selected_block="b".into();
         actor.windows=json!([{"id":"w","blocks":[{"id":"b"}]}]);
@@ -5499,7 +5528,7 @@ while True:
 
     #[test]
     fn monitor_keeps_large_topologies_and_reports_overflow() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         for i in 0..65 {
             let sid = format!("s{i}");
@@ -5515,7 +5544,7 @@ while True:
     #[test]
     #[ignore = "host metadata benchmark; run with --ignored --nocapture"]
     fn activity_metadata_publish_benchmark() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared.clone(),Arc::new(crate::updates::Updates::default()));
         actor.activity=json!((0..256).map(|n|json!({"session":format!("session:{n}"),"block":format!("block:{n}"),"id":"","state":"working","app":"codex","owner":"codex","title":"A reported task title","message":"Work is continuing on this task.","updatedAt":"2026-11-02T00:00:00Z"})).collect::<Vec<_>>());
         // Establish a delivered baseline before measuring title-only updates.
@@ -5544,7 +5573,7 @@ while True:
     }
 
     #[test] fn background_monitor_is_read_only_and_publishes_activity_without_a_terminal() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared.clone(),Arc::new(crate::updates::Updates::default()));
         let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(actor.command(json!({"type":"monitor"}))).unwrap();
@@ -5561,7 +5590,7 @@ while True:
     }
 
     #[test] fn hidden_activity_is_shared_for_focus_policy_without_recopied_snapshots() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared.clone(),Arc::new(crate::updates::Updates::default()));
         actor.activity=json!([{"title":"Cached task"}]);actor.publish();
         let published=||{let shared=shared.lock().unwrap();let mut value:Value=serde_json::from_str(&shared.json).unwrap();value["activity"]=shared.activity.as_ref().clone();value};
@@ -5573,7 +5602,7 @@ while True:
     }
 
     #[test] fn stale_or_hidden_take_and_resize_commands_cannot_target_the_new_pane() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         actor.phase="connected".into();actor.selected_session="s".into();actor.selected_block="b".into();actor.navigation_id=2;
         let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -5591,7 +5620,7 @@ while True:
     }
 
     #[test] fn server_progress_events_update_background_tabs_and_activity_and_clear_on_recovery() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared.clone(),Arc::new(crate::updates::Updates::default()));
         actor.selected_session="s".into();actor.windows=json!([{"blocks":[{"id":"a"},{"id":"b"}]}]);
         actor.activity_panes=json!([{"session":{"session_id":"s","label":"Session"},"window":{"window_id":"w","label":"Tab"},"block":{"block_id":"b","label":"cargo"}}]);
@@ -5606,7 +5635,7 @@ while True:
     }
 
     #[test] fn semantic_copy_is_local_and_uses_the_frozen_viewport_and_target() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         actor.visible=true;actor.paused=false;actor.phase="reconnecting".into();actor.selected_session="s".into();actor.selected_block="b".into();actor.connection_epoch=2;actor.navigation_id=3;
         let mut terminal=concertina_core::ghostty::Terminal::new(30,4).unwrap();
@@ -5629,7 +5658,7 @@ while True:
     }
 
     #[test] fn prompt_navigation_is_local_and_rejects_stale_targets_while_disconnected() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         actor.visible=true;actor.paused=false;actor.phase="preview".into();actor.selected_session="s".into();actor.selected_block="b".into();actor.connection_epoch=2;actor.navigation_id=3;
         let mut terminal=concertina_core::ghostty::Terminal::new(30,4).unwrap();
@@ -5648,7 +5677,7 @@ while True:
     }
 
     #[test] fn osc52_updates_publish_once_with_the_source_pane_and_epoch() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared.clone(),Arc::new(crate::updates::Updates::default()));
         actor.selected_block="pane-a".into();actor.connection_epoch=2;actor.navigation_id=3;
         let mut terminal=concertina_core::ghostty::Terminal::new(30,6).unwrap();let mut replica=Replica::new(42);
@@ -5662,7 +5691,7 @@ while True:
     }
 
     #[test] fn delayed_resize_apcs_cannot_revoke_canonical_ownership() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         actor.controlled=true;actor.replica=Some(Replica::new(1));
         actor.replica.as_mut().unwrap().events.push(json!({"type":"resize","owner":"previous-client"}));
@@ -5671,7 +5700,7 @@ while True:
         actor.update_apcs();assert!(!actor.controlled);
     }
     #[test] fn unowned_layout_resize_is_quiet_but_unowned_typing_is_rejected() {
-        let shared=Arc::new(Mutex::new(Shared{revision:0,json:String::new(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default(),activity:Arc::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(actor.command(json!({"type":"resize","columns":40,"rows":30}))).unwrap();
@@ -5741,7 +5770,7 @@ while True:
     }
 
     #[test] fn route_handoffs_preserve_live_connections_until_io_fails() {
-        let shared=Arc::new(Mutex::new(Shared {revision:0,json:String::new(),activity:Arc::default(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         actor.endpoint=Some(Endpoint::new("https://example.invalid",Duration::from_secs(10)).unwrap());
         actor.selected_session="s".into();actor.selected_block="b".into();actor.phase="connected".into();actor.controlled=true;actor.connection_epoch=7;
@@ -5759,7 +5788,7 @@ while True:
     }
 
     #[test] fn losing_network_cancels_a_pending_handshake_and_preserves_the_target() {
-        let shared=Arc::new(Mutex::new(Shared {revision:0,json:String::new(),activity:Arc::default(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         actor.endpoint=Some(Endpoint::new("https://example.invalid",Duration::from_secs(10)).unwrap());actor.selected_session="s".into();actor.selected_block="b".into();
         actor.connect_task=Some(Box::pin(pending()));actor.phase="connecting".into();
@@ -5774,7 +5803,7 @@ while True:
     }
 
     #[test] fn reordering_windows_preserves_program_metadata() {
-        let shared=Arc::new(Mutex::new(Shared {revision:0,json:String::new(),activity:Arc::default(),pending_previews:BTreeMap::new(),frame:None,key:String::new(),wire:crate::updates::WireBase::default()}));
+        let shared=Arc::new(Mutex::new(Shared::default()));
         let mut actor=Actor::new(shared,Arc::new(crate::updates::Updates::default()));
         let window=|id:&str|json!({"window_id":id,"label":id,"layers":[{"blocks":[{"block_id":id,"creator_name":"com.superlogical.terminal"}]}]});
         actor.set_view(&json!({"windows":[window("a"),window("b")]}));

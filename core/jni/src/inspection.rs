@@ -22,7 +22,7 @@ fn items(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
-fn placed<'a>(view: &'a Value, id: &str) -> Option<(&'a Value, &'a Value)> {
+pub(crate) fn placed<'a>(view: &'a Value, id: &str) -> Option<(&'a Value, &'a Value)> {
     for window in items(&view["windows"]) {
         for layer in items(&window["layers"]) {
             if let Some(block) =

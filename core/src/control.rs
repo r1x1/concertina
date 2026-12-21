@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::Message;
 
 pub const BOOTSTRAP_TICKETS_API_REVISION: u64 = 8;
+pub const PROMPT_API_REVISION: u64 = 17;
 pub const TRANSFER_WINDOW_API_REVISION: u64 = 22;
 pub const UNDO_CLOSE_API_REVISION: u64 = 23;
 pub const PROGRAM_RESUME_API_REVISION: u64 = 24;
@@ -22,9 +23,25 @@ pub const BLOCK_UI_API_REVISION: u64 = 47;
 pub const BLOCK_HOST_API_REVISION: u64 = 48;
 pub const WORKSPACE_API_REVISION: u64 = 57;
 
+// A bootstrap view covers layout changes, never an outstanding RPC directed
+// at this client. Preserve both requests and the events that withdraw them.
+fn in_snapshot(message: &Value, snapshot_seq: u64) -> bool {
+    message["seq"].as_u64().is_some_and(|seq| seq <= snapshot_seq)
+        && !matches!(message["payload"]["type"].as_str(), Some(
+            "client_prompt_requested" | "client_prompt_ended" | "client_perform_requested"
+                | "client_performed" | "client_call_requested"
+        ))
+}
+
 pub fn redact(value: &mut Value) {
     match value {
         Value::Object(map) => {
+            if matches!(map.get("method").and_then(Value::as_str), Some("client.reply" | "client.perform"))
+                || matches!(map.get("type").and_then(Value::as_str),
+                    Some("client_prompt_requested" | "client_perform_requested" | "client_call_requested"))
+            {
+                map.insert("payload".into(), json!("[REDACTED]"));
+            }
             for (k, v) in map {
                 if matches!(k.as_str(), "reconnect_token" | "ticket") {
                     *v = json!("[REDACTED]");
@@ -238,7 +255,7 @@ impl Control {
                     self.last_seq + 1
                 );
                 self.last_seq = seq;
-                if seq <= self.snapshot_seq {
+                if in_snapshot(&message, self.snapshot_seq) {
                     continue;
                 }
             }
@@ -263,7 +280,7 @@ impl Control {
                     // checking sequence continuity, even for covered events.
                     if waiting.method == "session.bootstrap" {
                         self.snapshot_seq = message["seq"].as_u64().unwrap_or_default();
-                        self.events.retain(|event| event["seq"].as_u64() > Some(self.snapshot_seq));
+                        self.events.retain(|event| !in_snapshot(event, self.snapshot_seq));
                     }
                     Ok(message.get("payload").cloned().unwrap_or(Value::Null))
                 };
@@ -480,6 +497,28 @@ impl Control {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bootstrap_preserves_client_requests_and_their_end_events() {
+        let event = |kind| json!({"seq":3,"payload":{"type":kind}});
+        for kind in ["client_prompt_requested", "client_prompt_ended", "client_perform_requested",
+            "client_performed", "client_call_requested"] {
+            assert!(!in_snapshot(&event(kind), 4));
+        }
+        assert!(in_snapshot(&event("session_event"), 3));
+        assert!(!in_snapshot(&event("session_event"), 2));
+    }
+
+    #[test]
+    fn client_requests_and_answers_are_private() {
+        let mut calls = json!([
+            {"type":"event","payload":{"type":"client_prompt_requested","payload":{"value":"secret"}}},
+            {"method":"client.reply","payload":{"result":{"text":"secret"}}},
+            {"type":"event","payload":{"type":"client_perform_requested","payload":{"args":{"url":"secret"}}}}
+        ]);
+        redact(&mut calls);
+        assert!(!calls.to_string().contains("secret"));
+    }
+
     #[test]
     fn secrets_are_removed_recursively() {
         let mut v = json!({"client":{"reconnect_token":"s"},"items":[{"ticket":"s"}],"seq":4});

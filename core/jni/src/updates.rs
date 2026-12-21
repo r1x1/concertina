@@ -41,6 +41,7 @@ pub struct WireBase {
     revision: u64,
     metadata: String,
     activity: Arc<serde_json::Value>,
+    requests: Arc<serde_json::Value>,
     key: String,
     frame: Option<Arc<Frame>>,
     pane_frames: VecDeque<(String, Arc<Frame>)>,
@@ -219,11 +220,15 @@ pub fn encode(state: &mut Shared, after: u64) -> Vec<u8> {
         .take(32)
         .collect();
     let activity_changed = reset || !Arc::ptr_eq(&base.activity, &state.activity);
-    if reset || base.metadata != state.json || activity_changed {
+    let requests_changed = reset || !Arc::ptr_eq(&base.requests, &state.requests);
+    if reset || base.metadata != state.json || activity_changed || requests_changed {
         let mut metadata: serde_json::Value =
             serde_json::from_str(&state.json).expect("internal metadata JSON");
         if activity_changed {
             metadata["activity"] = state.activity.as_ref().clone();
+        }
+        if requests_changed {
+            metadata["clientRequests"] = state.requests.as_ref().clone();
         }
         text(&mut out, &metadata.to_string());
     } else {
@@ -271,6 +276,7 @@ pub fn encode(state: &mut Shared, after: u64) -> Vec<u8> {
         revision: state.revision,
         metadata: state.json.clone(),
         activity: state.activity.clone(),
+        requests: state.requests.clone(),
         key: state.key.clone(),
         frame: state.frame.clone(),
         pane_frames,
@@ -353,6 +359,7 @@ mod wire_tests {
     #[test]
     fn packets_diff_against_delivered_frame_and_reset_on_unknown_base() {
         let mut state = Shared {
+            requests: Arc::default(),
             revision: 1,
             json: "{}".into(),
             pending_previews: BTreeMap::new(),
@@ -396,6 +403,7 @@ mod wire_tests {
     fn pane_only_updates_use_their_own_wire_baseline_without_metadata() {
         let original = Arc::new(frame());
         let mut state = Shared {
+            requests: Arc::default(),
             revision: 1,
             json: r#"{"selectedBlock":"focused","phase":"connected"}"#.into(),
             pending_previews: BTreeMap::from([
@@ -452,6 +460,7 @@ mod wire_tests {
             c.hyperlink = Some("https://example.com/one".into());
         }
         let mut state = Shared {
+            requests: Arc::default(),
             revision: 1,
             json: "{}".into(),
             pending_previews: BTreeMap::new(),
@@ -493,8 +502,32 @@ mod wire_tests {
     }
 
     #[test]
+    fn client_requests_are_sent_on_change_and_reset_only() {
+        let mut state = Shared {
+            revision: 1,
+            json: "{}".into(),
+            requests: Arc::new(serde_json::json!([{"callId":"1","prompt":{"title":"Question"}}])),
+            ..Default::default()
+        };
+        let metadata = |packet: &[u8]| -> serde_json::Value {
+            let n = u32::from_le_bytes(packet[12..16].try_into().unwrap()) as usize;
+            serde_json::from_slice(&packet[16..16+n]).unwrap()
+        };
+        assert_eq!(metadata(&encode(&mut state, 0))["clientRequests"][0]["callId"], "1");
+        state.revision += 1;
+        state.json = r#"{"phase":"connected"}"#.into();
+        assert!(metadata(&encode(&mut state, 1)).get("clientRequests").is_none());
+        state.revision += 1;
+        assert_eq!(metadata(&encode(&mut state, 0))["clientRequests"][0]["callId"], "1");
+        state.revision += 1;
+        state.requests = Arc::default();
+        assert_eq!(metadata(&encode(&mut state, 3)).get("clientRequests"), Some(&serde_json::Value::Null));
+    }
+
+    #[test]
     fn activity_catalog_is_sent_only_when_changed_and_resets_clear_it() {
         let mut state = Shared {
+            requests: Arc::default(),
             revision: 1,
             json: "{}".into(),
             activity: Arc::new(serde_json::json!([{"title":"Task"}])),
@@ -545,6 +578,7 @@ mod wire_tests {
     #[test]
     fn scrolling_sends_a_shift_and_only_the_new_rows() {
         let mut state = Shared {
+            requests: Arc::default(),
             revision: 1, json: "{}".into(), pending_previews: BTreeMap::new(),
             frame: Some(Arc::new(scrolled(100))), key: "a".into(), wire: WireBase::default(), activity: Arc::default(),
         };
@@ -581,6 +615,7 @@ mod graphics_tests {
         let frame = Arc::new(terminal.frame().unwrap());
         assert_eq!(frame.images.len(), 1);
         let mut state = Shared {
+            requests: Arc::default(),
             revision: 1,
             json: r#"{"phase":"preview","selectedBlock":"image"}"#.into(),
             activity: Arc::default(),

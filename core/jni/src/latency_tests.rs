@@ -339,15 +339,7 @@ impl Peer {
         }
     }
     async fn actor(&self, limit: usize, batch: bool) -> (Actor, Arc<Mutex<Shared>>) {
-        let shared = Arc::new(Mutex::new(Shared {
-            revision: 0,
-            json: String::new(),
-            activity: Arc::default(),
-            pending_previews: BTreeMap::new(),
-            frame: None,
-            key: String::new(),
-            wire: crate::updates::WireBase::default(),
-        }));
+        let shared = Arc::new(Mutex::new(Shared::default()));
         let mut actor = Actor::new(shared.clone(), Arc::new(crate::updates::Updates::default()));
         let mut control = Control::connect(self.endpoint.clone(), None, Trace::default())
             .await

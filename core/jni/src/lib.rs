@@ -1,4 +1,5 @@
 mod activity;
+mod client_requests;
 mod inspection;
 mod blocks;
 mod discovery;

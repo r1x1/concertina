@@ -90,3 +90,26 @@ REX_TEST_SERVER=https://your-rex-host \
 Use the same command with `live_inspection_` to exercise output capture while a second Rex client owns the terminal. The test checks grid dimensions, focus, ownership, Unicode and capture limits. To cover a mixed session, also set `REX_TEST_HOST` to a disposable host record on the test server.
 
 For the Android side, `InspectionDeviceTest` covers filtering and selection. Its live case accepts instrumentation arguments `inspection_server`, `inspection_session`, `inspection_block` and `inspection_owner`. Use a disposable desktop-owned 94 × 29 terminal with a root Program Status report, a blocked child named `worker` with message `Review this`, and the text `ACTIVITY_READY` on screen. The test follows a notification, checks the owner and unread state, searches output and takes control at the end.
+
+### Client requests on the host
+
+On an isolated server with no other clients, `live_client_open_` exercises consent, timeout and stale origins without launching a browser. Set `REX_TEST_HOST` to cover a hosted source. To also run `live_client_prompt_`, start the disposable server with this test action and set `REX_TEST_PROMPT_ACTION=ask` for the test process. Run the same host command as above with `live_client_ -- --ignored --test-threads=1`.
+
+```lua
+rex.action {
+  name = "ask", title = "Ask",
+  run = function()
+    local name, why = rex.ui.input { title = "New branch", value = "feature/ ",
+      placeholder = "Branch name", confirm = "Create" }
+    if name == nil then return why end
+    local picks, err = rex.ui.pick { title = "Select files", multiple = true,
+      placeholder = "Filter", confirm = "Stage", items = {
+        { id = "a", title = "Alpha", subtitle = "Notes", icon = "document",
+          detail = "Added", selected = true }, "b", "c" } }
+    if not picks then return err end
+    local other = rex.ui.pick { title = "What next?", allow_other = true,
+      value = "x", items = { "x", "y" } }
+    return { name = name, picks = picks, other = other }
+  end
+}
+```
