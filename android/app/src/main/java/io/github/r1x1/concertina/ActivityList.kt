@@ -27,43 +27,42 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
-internal enum class ActivityFilter(val title: String, val state: ActivityState? = null) {
-    ALL("All"), UNREAD("Unread"), NEEDS("Needs you", ActivityState.BLOCKED),
-    FAILED("Failed", ActivityState.ERROR), WORKING("Working", ActivityState.WORKING),
-    DONE("Finished", ActivityState.DONE),
-}
+internal enum class ActivityFilter(val title: String) { ALL("All"), UNREAD("Unread") }
 
-internal data class ActivityLine(val record: ActivityRecord, val unread: Boolean, val parent: String)
-internal data class ActivitySection(val source: ActivitySource, val lines: List<ActivityLine>)
+internal data class ActivityLine(
+    val server: ServerProfile, val record: ActivityRecord, val unread: Boolean, val parent: String,
+)
+internal data class ActivityGroup(val state: ActivityState, val lines: List<ActivityLine>)
 
-internal fun activitySections(
-    sources: List<ActivitySource>, filter: ActivityFilter, query: String,
-): List<ActivitySection> {
+/** Reports from every server, most urgent first. A child task keeps its parent's title as context. */
+internal fun activityGroups(sources: List<ActivitySource>, filter: ActivityFilter, query: String): List<ActivityGroup> {
     val terms = query.trim().split(Regex("\\s+")).filter(String::isNotBlank)
-    val priority = compareBy<ActivityLine> { it.record.state.priority }
-        .thenByDescending { it.unread }.thenByDescending { it.record.timestamp }
-    return sources.mapNotNull { source ->
-        val panes = source.items.distinctBy { it.key }.groupBy { it.session to it.block }
-        val groups = panes.values.mapNotNull { reports ->
+    val order = compareByDescending<ActivityLine> { it.unread }.thenByDescending { it.record.timestamp }
+    return sources.flatMap { source ->
+        source.items.distinctBy { it.key }.groupBy { it.session to it.block }.values.flatMap { reports ->
             val root = reports.firstOrNull { it.id.isEmpty() }
-            val lines = reports.mapNotNull line@{ report ->
+            reports.mapNotNull line@{ report ->
                 val unread = report.notifiable && report.key !in source.seen
-                if (filter == ActivityFilter.UNREAD && !unread || filter.state != null && filter.state != report.state)
-                    return@line null
+                if (filter == ActivityFilter.UNREAD && !unread) return@line null
                 val parent = if (report.id.isBlank()) "" else root?.title?.ifBlank { root.label }.orEmpty()
                 if (terms.isNotEmpty()) {
                     val words = listOf(source.server.label,report.title,report.label,report.context,report.id,
-                        report.blockLabel,report.message,report.stateLabel,report.program.label,parent)
+                        report.blockLabel,report.message,report.stateLabel,report.state.label,report.program.label,parent)
                     if (terms.any { term -> words.none { word -> word.contains(term,ignoreCase = true) } })
                         return@line null
                 }
-                ActivityLine(report,unread,parent)
-            }.sortedWith(priority)
-            lines.takeIf { it.isNotEmpty() }
-        }.sortedWith { a,b -> priority.compare(a.first(),b.first()) }
-        if (groups.isEmpty() && !source.partial && source.error.isBlank() && !source.loading && source.connected) null
-        else ActivitySection(source, groups.flatten())
-    }
+                ActivityLine(source.server,report,unread,parent)
+            }
+        }
+    }.groupBy { it.record.state }.map { (state, lines) -> ActivityGroup(state,lines.sortedWith(order)) }
+        .sortedBy { it.state.priority }
+}
+
+internal fun activityProblem(source: ActivitySource): String? = when {
+    !source.connected -> "Connection interrupted. Updates may be out of date."
+    source.error.isNotBlank() -> "Couldn’t refresh activity. Showing the last update."
+    source.partial -> "Some tasks may be missing."
+    else -> null
 }
 
 @Composable internal fun WorkspaceTabs(activity: Boolean, unread: Int, modifier: Modifier = Modifier, select: (Boolean) -> Unit) {
@@ -107,7 +106,8 @@ private fun age(timestamp: Long, now: Long): String {
     compact: Boolean = false, inbox: RequestInbox? = null, onOpen: (ServerProfile,ActivityRecord) -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf(ActivityFilter.ALL) }
-    val sections = remember(sources,filter,query) { activitySections(sources,filter,query) }
+    val groups = remember(sources,filter,query) { activityGroups(sources,filter,query) }
+    val problems = remember(sources) { sources.mapNotNull { source -> activityProblem(source)?.let { source.server to it } } }
     val list = rememberLazyListState()
     val colors = MaterialTheme.colorScheme
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -115,7 +115,7 @@ private fun age(timestamp: Long, now: Long): String {
         while (true) { delay(60_000); now = System.currentTimeMillis() }
     }
     LaunchedEffect(filter,query) { list.scrollToItem(0) }
-    if (!compact) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+    if (!compact) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (item in ActivityFilter.entries) FilterChip(selected = filter == item, onClick = { filter = item },
             label = { Text(item.title,style = SettingsType.detail.forWorkspaceSidebar()) })
@@ -133,29 +133,22 @@ private fun age(timestamp: Long, now: Long): String {
             }
             item(key = "end-requests") { HorizontalDivider() }
         }
-        for ((source, lines) in sections) {
-            val server = source.server
-            item(key = "server:${server.id}") {
-                Column(Modifier.padding(horizontal = 16.dp,vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ServerGlyph(server.icon, Modifier.size(18.dp))
-                        Text(server.label, style = SettingsType.section.forWorkspaceSidebar(),
-                            color = colors.onSurfaceVariant, modifier = Modifier.semantics { heading() })
-                    }
-                    val problem = when {
-                        !source.connected -> "Connection interrupted. Updates may be out of date."
-                        source.error.isNotBlank() -> "Couldn’t refresh activity. Showing the last update."
-                        source.partial -> "Some tasks may be missing."
-                        else -> null
-                    }
-                    if (problem != null) Text(problem, style = SettingsType.detail, color = colors.error)
+        items(problems, key = { (server) -> "problem:${server.id}" }) { (server, problem) ->
+            Column(Modifier.padding(horizontal = 16.dp,vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ServerGlyph(server.icon, Modifier.size(18.dp))
+                    Text(server.label, style = SettingsType.section.forWorkspaceSidebar(), color = colors.onSurfaceVariant)
                 }
-            }
-            items(lines, key = { "task:${server.id}:${it.record.key}" }) { line ->
-                ActivityEntry(line, now) { onOpen(server,line.record) }
+                Text(problem, style = SettingsType.detail.forWorkspaceSidebar(), color = colors.error)
             }
         }
-        if (requests.isEmpty() && sections.all { it.lines.isEmpty() } && sources.none { it.loading }) item(key = "empty") {
+        for (group in groups) {
+            item(key = "state:${group.state}") { ActivityGroupHeader(group.state) }
+            items(group.lines, key = { "task:${it.server.id}:${it.record.key}" }) { line ->
+                ActivityEntry(line, now, showServer = sources.size > 1) { onOpen(line.server,line.record) }
+            }
+        }
+        if (requests.isEmpty() && groups.isEmpty() && problems.isEmpty() && sources.none { it.loading }) item(key = "empty") {
             val empty = sources.none { it.items.isNotEmpty() }
             Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,30 +165,41 @@ private fun age(timestamp: Long, now: Long): String {
     }
 }
 
-@Composable private fun ActivityEntry(line: ActivityLine, now: Long, open: () -> Unit) {
+@Composable private fun ActivityGroupHeader(state: ActivityState) {
+    val tint = workspaceStatusColor(state)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Centered over the program icons below.
+        Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { CalmStatusDot(tint,state == ActivityState.WORKING) }
+        Text(state.label, Modifier.semantics { heading() },
+            style = SettingsType.section.forWorkspaceSidebar(), color = tint)
+    }
+}
+
+@Composable private fun ActivityEntry(line: ActivityLine, now: Long, showServer: Boolean, open: () -> Unit) {
     val report = line.record
     val colors = MaterialTheme.colorScheme
-    val status = workspaceStatusColor(report.state,report.terminalProgress)
     val title = report.title.ifBlank { report.label }
-    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open terminal", onClick = open)
-        .semantics { if (line.unread) stateDescription = "Unread" }
-        .padding(start = if (line.parent.isBlank()) 16.dp else 32.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CalmStatusDot(status,report.state == ActivityState.WORKING)
-            Text(report.stateLabel + (report.progress?.let { " · $it%" } ?: ""),
-                style = SettingsType.section.forWorkspaceSidebar(),color = status,modifier = Modifier.weight(1f))
-            Text(age(report.timestamp,now),style = SettingsType.detail.forWorkspaceSidebar(),color = colors.onSurfaceVariant)
-            if (line.unread) Spacer(Modifier.size(8.dp).background(colors.primary,CircleShape))
+    val detail = SettingsType.detail.forWorkspaceSidebar()
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open terminal", onClick = open)
+        .semantics { stateDescription = if (line.unread) "${report.stateLabel}, unread" else report.stateLabel }
+        .padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ProgramIcon(report.program, Modifier.padding(top = 1.dp).size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, Modifier.weight(1f).alignByBaseline(), style = SettingsType.paneTitle.forWorkspaceSidebar(), maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, fontWeight = if (line.unread) FontWeight.Bold else FontWeight.Medium)
+                val time = report.progress?.let { "$it%" } ?: age(report.timestamp,now)
+                if (time.isNotBlank()) Text(time, Modifier.alignByBaseline(), style = detail, color = colors.onSurfaceVariant)
+                if (line.unread) Box(Modifier.padding(top = 7.dp).size(8.dp).background(colors.primary,CircleShape))
+            }
+            if (report.message.isNotBlank() && report.message != title)
+                Text(report.message, style = detail, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            val context = listOf(report.stateLabel.takeIf { it != report.state.label }.orEmpty(),
+                line.server.label.takeIf { showServer }.orEmpty(), report.context, line.parent)
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            if (context.isNotBlank()) Text(context, style = detail, color = colors.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text(title,style = SettingsType.paneTitle.forWorkspaceSidebar(),maxLines = 2,overflow = TextOverflow.Ellipsis,
-            fontWeight = if (line.unread) FontWeight.Bold else FontWeight.Medium)
-        if (report.message.isNotBlank() && report.message != title)
-            Text(report.message,style = SettingsType.row.forWorkspaceSidebar(),maxLines = 3,overflow = TextOverflow.Ellipsis)
-        val context = listOf(report.context,line.parent).filter { it.isNotBlank() }.joinToString(" · ")
-        if (context.isNotBlank()) Text(context,style = SettingsType.detail.forWorkspaceSidebar(),
-            color = colors.onSurfaceVariant,maxLines = 2,overflow = TextOverflow.Ellipsis)
     }
-    HorizontalDivider(Modifier.padding(start = 16.dp),color = colors.outlineVariant.copy(alpha = .6f))
 }

@@ -30,8 +30,7 @@ class ActivityListDeviceTest {
                 } }
             }
         }
-        ui.onNodeWithText("Failed").performClick()
-        ui.onNodeWithText("Waiting for input").assertDoesNotExist()
+        ui.onNodeWithText("Needs you").assertExists()
         ui.onNodeWithText("Unread").performClick()
         ui.onNodeWithText("Some tasks may be missing.").assertExists()
         ui.onNodeWithText("Allow").assertDoesNotExist()
