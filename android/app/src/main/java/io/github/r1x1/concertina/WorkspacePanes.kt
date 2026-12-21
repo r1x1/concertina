@@ -22,7 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-internal data class TerminalCloseTarget(val session: String, val id: String, val label: String, val tab: Boolean, val blocks: List<String>)
+internal data class TerminalCloseTarget(val session: String, val id: String, val label: String, val tab: Boolean, val blocks: List<String>,
+    /** Set for a session that isn't open. */ val remote: SessionTabActions? = null, val window: String = id)
 
 internal data class PaneTileStatus(
     val state: ActivityState?,
@@ -207,14 +208,20 @@ private fun workspacePaneInfo(
     remembered: String? = null,
     reordering: Boolean = false,
     separatePanes: Boolean = false,
+    remote: SessionTabActions? = null,
 ) {
     val title = tab.label
+    val session = remote?.session ?: state.selectedSession
+    // Another session's layout isn't loaded, so its menus offer only what the list can describe.
+    val menuWindow = window ?: remote?.let {
+        WindowItem(tab.id, title, fullTab.panes.map { pane -> BlockItem(pane.pane.block, pane.pane.label, pane.pane.details) })
+    }
     val multi = fullTab.panes.size > 1
     val destination = fullTab.openTarget(selected.takeIf { window != null }, remembered)
     val hasActivePane = window != null && fullTab.panes.any { it.pane.block == selected }
-    val canLongPress = !reordering && !separatePanes && window != null && !preview && ready
+    val canLongPress = !reordering && !separatePanes && !preview && (if (window != null) ready else remote != null)
     val canOpen = !reordering && !separatePanes && (window == null || ready || preview)
-    val newPane = destination?.takeIf { canLongPress }?.let { anchor -> { onCreatePane(anchor.pane.block) } }
+    val newPane = destination?.takeIf { canLongPress && window != null }?.let { anchor -> { onCreatePane(anchor.pane.block) } }
     var moving by remember(state.selectedSession, window?.id, state.connectionEpoch) { mutableStateOf(false) }
     var tabMenuOpen by remember(canLongPress, window?.id) { mutableStateOf(false) }
     val tabMenuPress = remember(canLongPress, window?.id) { WorkspaceMenuPress() }
@@ -242,12 +249,12 @@ private fun workspacePaneInfo(
                 longPress, newPane, menuModifier,
             )
         }
-        if (window != null && canLongPress) {
+        if (menuWindow != null && canLongPress) {
             WorkspaceTabMenu(
-                window, state.selectedSession, title, tabMenuOpen, { tabMenuOpen = false },
-                onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose,
+                menuWindow, session, title, tabMenuOpen, { tabMenuOpen = false },
+                onReorderTabs.takeIf { window != null && windows.size > 1 }, { rename = it }, { onClose(it.copy(remote = remote)) },
                 onNewPane = newPane,
-                onMove = if (state.tabDestinations(window.id).isEmpty()) null else ({ moving = true }),
+                onMove = if ((remote?.destinations ?: state.tabDestinations(menuWindow.id)).isEmpty()) null else ({ moving = true }),
                 anchor = tabMenuPress.anchor,
             )
         }
@@ -260,33 +267,39 @@ private fun workspacePaneInfo(
                         target, info, modifier = Modifier.padding(start = 40.dp),
                         enabled = expanded && (window == null || ready || preview),
                         onOpen = { onOpen(target) },
-                        menu = if (expanded && window != null && canLongPress) ({ open, dismiss, anchor ->
-                            PaneActions(client, state, window, target, info.title, info.placement, open, dismiss,
-                                { onReorderPanes(target.pane.block) }, { rename = it }, { dock = target.pane.block },
-                                onClose, anchor)
+                        menu = if (expanded && menuWindow != null && canLongPress) ({ open, dismiss, anchor ->
+                            PaneActions(client, state, menuWindow, target, info.title, info.placement, open, dismiss,
+                                if (window != null) ({ onReorderPanes(target.pane.block) }) else null, { rename = it }, { dock = target.pane.block },
+                                { onClose(it.copy(remote = remote)) }, anchor)
                         }) else null,
                     )
                 }
             }
         }
     }
-    if (moving && window != null) {
-        MoveTabDialog(title, state.tabDestinations(window.id), window.blocks.any { it.id == selected }, ready,
-            tabs = state.paneCatalog?.tabs.orEmpty(),
-            onMove = { session, before -> client.transferTab(state.selectedSession, window.id, session, before) },
+    if (moving && menuWindow != null) {
+        MoveTabDialog(title, remote?.destinations ?: state.tabDestinations(menuWindow.id),
+            window != null && window.blocks.any { it.id == selected }, remote != null || ready,
+            tabs = remote?.tabs ?: state.paneCatalog?.tabs.orEmpty(),
+            onMove = { to, before ->
+                remote?.edit(TerminalEdit("move_tab", menuWindow.id, menuWindow.id, title, destination = to, before = before.orEmpty()))
+                    ?: client.transferTab(session, menuWindow.id, to, before)
+            },
             onClose = { moving = false })
     }
     rename?.let { target ->
-        val exists = window != null && (target.tab || window.blocks.any { it.id == target.id })
+        val exists = menuWindow != null && (target.tab || menuWindow.blocks.any { it.id == target.id })
         TerminalRenameDialog(
             target,
-            ready && exists,
+            (remote != null || ready) && exists,
             onSave = {
-                client.editTerminal(
+                val action = if (target.tab) "rename_tab" else "rename_pane"
+                if (remote != null) remote.edit(TerminalEdit(action, target.window, target.id, target.label.ifBlank { title }, label = it.trim()))
+                else client.editTerminal(
                     state.selectedSession,
                     target.window,
                     target.id,
-                    if (target.tab) "rename_tab" else "rename_pane",
+                    action,
                     label = it,
                 )
             },
@@ -397,7 +410,7 @@ private fun workspacePaneInfo(
     placement: PanePlacement?,
     expanded: Boolean,
     onDismiss: () -> Unit,
-    onReorder: () -> Unit,
+    onReorder: (() -> Unit)?,
     onRename: (TerminalRenameTarget) -> Unit,
     onDock: () -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
@@ -411,7 +424,7 @@ private fun workspacePaneInfo(
                 onDismiss()
                 onRename(TerminalRenameTarget(window.id, id, false, target.pane.label))
             }
-            if (window.blocks.size > 1) MenuAction("Reorder panes", ChromeIcon.MOVE) {
+            if (onReorder != null && window.blocks.size > 1) MenuAction("Reorder panes", ChromeIcon.MOVE) {
                 onDismiss()
                 onReorder()
             }
@@ -429,7 +442,7 @@ private fun workspacePaneInfo(
             }
             MenuAction("Close pane", ChromeIcon.CLOSE, destructive = true) {
                 onDismiss()
-                onClose(TerminalCloseTarget(session, id, title, false, listOf(id)))
+                onClose(TerminalCloseTarget(session, id, title, false, listOf(id), window = window.id))
             }
         }
     }

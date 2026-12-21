@@ -69,6 +69,7 @@ data class AppState(
     val identity: String = "", val serverInfo: RexServerInfo = RexServerInfo(), val error: String = "", val notice: String = "",
     internal val ports: PortDiscovery? = null,
     val supportsTabTransfer: Boolean=false,
+    val sessionEditId: Long=0,
     val supportsProgramResume: Boolean=false,val programResume: ProgramResumeStatus?=null,
     val recentClose: UndoTerminalClose?=null,val supportsUndoClose: Boolean=false,val undoClose: UndoTerminalClose?=null,
     val sessions: List<SessionItem> = emptyList(), val windows: List<WindowItem> = emptyList(),
@@ -133,6 +134,7 @@ data class AppState(
                 errorCommand = root.optString("errorCommand"),
                 ports=root.optJSONObject("ports")?.let(PortDiscovery::parse),
                 supportsTabTransfer=root.optBoolean("supportsTabTransfer"),
+                sessionEditId=root.optLong("sessionEditId"),
                 supportsProgramResume=root.optBoolean("supportsProgramResume"),
                 programResume=root.optJSONObject("programResume")?.let {
                     ProgramResumeStatus(it.optString("state"),it.optString("program"),it.optString("reason"))

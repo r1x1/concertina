@@ -101,7 +101,8 @@ class WorkspaceSidebarTest {
                         onOpen = { picked = it.pane.block }, onClose = { closed = it },
                         onCreatePane = model.activeClient::createPane,
                         expanded = if (local == null) true else tabExpanded, onToggle = { tabExpanded = !tabExpanded },
-                        onReorderTabs = { ordered = "tab" }, onReorderPanes = { ordered = it })
+                        onReorderTabs = { ordered = "tab" }, onReorderPanes = { ordered = it },
+                        remote = if (local == null) SessionTabActions("other", listOf(session), emptyList(), server) { true } else null)
                 }
             }
         } }
@@ -140,7 +141,13 @@ class WorkspaceSidebarTest {
         assertEquals(secondPane.id, ordered)
         longPress("Build logs")
         ui.onNodeWithText("Close pane").performClick()
-        assertEquals(TerminalCloseTarget(session.id, secondPane.id, secondPane.label, false, listOf(secondPane.id)), closed)
+        assertEquals(TerminalCloseTarget(session.id, secondPane.id, secondPane.label, false, listOf(secondPane.id), window = window.id), closed)
+        longPress("Other tab")
+        for (action in listOf("New pane", "Reorder tabs")) ui.onNodeWithText(action).assertDoesNotExist()
+        ui.onNodeWithText("Move to session…").assertIsDisplayed()
+        ui.onNodeWithText("Close tab").performClick()
+        assertEquals("other", closed?.session)
+        assertEquals(listOf("remote"), closed?.blocks)
         assertNull(picked)
         ui.onNodeWithText("Build logs").performClick()
         assertEquals(secondPane.id, picked)

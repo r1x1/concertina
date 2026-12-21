@@ -671,6 +671,16 @@ internal class RexConnection(application: Application, private val scope: Corout
         if(!current.connected || current.creating || current.sessions.none {it.id==id} || sessionNameError(label)!=null) return false
         return command("rename_session","id" to id,"label" to label.trim())
     }
+    private var sessionEditSerial=0L
+    /** Change a terminal in a session that isn't on screen. Returns the ID its result will carry, or null. */
+    internal fun editSessionTerminal(session: String,edit: TerminalEdit): Long? {
+        val current=state.value
+        if(!current.connected || current.creating || session==current.selectedSession || current.sessions.none {it.id==session}) return null
+        val id=++sessionEditSerial
+        return id.takeIf {command("edit_session_terminal","session" to session,"window" to edit.window,"id" to edit.id,"action" to edit.action,
+            "label" to edit.label,"destination" to edit.destination,"before" to edit.before,
+            "blocks" to org.json.JSONArray(edit.blocks),"requestId" to id)}
+    }
     fun closeSession(id: String): Boolean {
         val current=state.value
         if(!current.connected || current.creating || navigationRequest.pending || current.sessions.none {it.id==id}) return false

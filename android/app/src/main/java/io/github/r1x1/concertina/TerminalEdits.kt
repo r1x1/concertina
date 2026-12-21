@@ -14,6 +14,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal data class TerminalRenameTarget(val window: String,val id: String,val tab: Boolean,val label: String)
+/** A change to a tab or pane in a session other than the open one. */
+internal data class TerminalEdit(val action: String,val window: String,val id: String,val title: String,val label: String="",
+    val destination: String="",val before: String="",val blocks: List<String> = emptyList()) {
+    val verb get()=when(action) {"close_tab","close_pane"->"close";"move_tab"->"move";else->"rename"}
+}
+/** What a tab row can do in another session: where its tabs can go, and how to send a change. */
+internal class SessionTabActions(val session: String,val destinations: List<SessionItem>,val tabs: List<PaneCatalogTab>,
+    val server: ServerProfile,val edit: (TerminalEdit)->Boolean)
 internal fun terminalLabelError(value: String): String? = when {
     value.codePointCount(0,value.length)>128->"Use at most 128 characters"
     value.any {it.isISOControl()}->"Use a single-line name"

@@ -714,6 +714,7 @@ internal fun mergeWorkspaceCatalog(
                                         remembered = model.rememberedPane(group.server, target.session.id, tab.id),
                                         reordering = reorderTabs,
                                         separatePanes = reorderPanes,
+                                        remote = if (window == null && !current && !preview) model.sessionTabActions(target) else null,
                                     )
                                 }
                             }

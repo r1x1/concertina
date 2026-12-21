@@ -213,6 +213,40 @@ fn view_has_visible_pane(view: &Value, tab: &str, block: &str) -> bool {
         .any(|pane| pane["block_id"] == block && blocks::placed(pane))
 }
 
+/// Check a change against a fresh view of its session, so a stale list can't close something new.
+fn session_edit_call(view:&Value,session:&str,value:&Value)->Result<(&'static str,Value)> {
+    let window=view["windows"].as_array().into_iter().flatten().find(|w|w["window_id"]==value["window"]).context("That tab is no longer available")?;
+    let blocks: Vec<_>=window["layers"].as_array().into_iter().flatten()
+        .flat_map(|layer|layer["blocks"].as_array().into_iter().flatten())
+        .filter(|block|blocks::placed(block)).filter_map(|block|block["block_id"].as_str()).collect();
+    let id=value["id"].as_str().context("terminal ID required")?;
+    let action=value["action"].as_str().context("terminal action required")?;
+    match action {
+        "rename_tab" | "rename_pane" => {
+            let windows=json!([{"id":window["window_id"],"blocks":blocks.iter().map(|id|json!({"id":id})).collect::<Vec<_>>()}]);
+            let mut edit=value.clone();
+            edit["type"]=json!(action);
+            terminal_edit_call(&windows,session,&edit)
+        }
+        "close_tab" => {
+            let reviewed=value["blocks"].as_array().context("Panes required")?;
+            ensure!(blocks.iter().all(|id|reviewed.iter().any(|seen|seen==id)),"This tab changed. Review it before closing");
+            Ok(("session.close_window",json!({"session_id":session,"window_id":window["window_id"]})))
+        }
+        "close_pane" => {
+            ensure!(blocks.contains(&id),"That pane is no longer available");
+            Ok(("block.close",json!({"session_id":session,"block_id":id})))
+        }
+        "move_tab" => {
+            let destination=value["destination"].as_str().filter(|id|!id.is_empty() && *id!=session).context("Choose another session")?;
+            let mut args=json!({"session_id":session,"window_id":window["window_id"],"to_session_id":destination,"focus":false});
+            if let Some(before)=value["before"].as_str().filter(|id|!id.is_empty()) {args["before_window_id"]=json!(before);}
+            Ok(("session.transfer_window",args))
+        }
+        _=>anyhow::bail!("Unknown terminal action"),
+    }
+}
+
 fn terminal_edit_call(windows:&Value,session:&str,value:&Value)->Result<(&'static str,Value)> {
     ensure!(value["session"].as_str()==Some(session),"The selected session changed");
     let kind=value["type"].as_str().context("terminal action required")?;
@@ -622,6 +656,7 @@ struct Actor {
     summary_task: Option<SummaryTask>,
     pane_catalog_task: Option<CatalogTask>,
     pane_catalog: Value,
+    session_edit_id: u64,
     pane_catalog_open: bool,
     pane_catalog_stale: bool,
     requests: crate::client_requests::Requests,
@@ -732,6 +767,7 @@ impl Actor {
             summary_task: None,
             pane_catalog_task: None,
             pane_catalog: Value::Null,
+            session_edit_id: 0,
             pane_catalog_open: false,
             pane_catalog_stale: true,
             activity_reader:ReaderCache::default(),program_reader:ReaderCache::default(),
@@ -820,6 +856,7 @@ impl Actor {
                     item["details"]["windows"] = json!(windows);
                 }
             }
+            metadata["sessionEditId"] = json!(self.session_edit_id);
             if let Some(catalog) = self.discovery.catalog.summary_for(&self.selected_session, blocks::find(&self.windows, &self.selected_block)) {
                 metadata["catalog"] = catalog;
             }
@@ -2465,6 +2502,33 @@ impl Actor {
 
     // Only an active tab needs a new attachment. Inactive tabs stay detached
     // until opened so moving one doesn't change the current terminal or claim it.
+    /// Rename, move or close a terminal in a session that isn't on screen.
+    async fn edit_session_terminal(&mut self, value: &Value) -> Result<()> {
+        ensure!(self.phase=="connected" && !self.paused && !self.creating,"Connect before editing a terminal");
+        let session=value["session"].as_str().filter(|id|!id.is_empty()).context("session ID required")?;
+        ensure!(session!=self.selected_session,"This session is open now. Try again from its menu");
+        ensure!(value["action"]!="move_tab" || self.supports_tab_transfer(),"Update this Rex server to move tabs");
+        self.creating=true;self.error.clear();self.publish();
+        // Editing needs an attachment. A short-lived client keeps the viewed session,
+        // its focus and every PTY size as they are.
+        let mut editor=Control::connect(self.endpoint.clone().context("no server")?,None,Trace::default()).await?;
+        let result=async {
+            editor.call("client.set_label",json!({"label":"concertina-android-edit"})).await?;
+            editor.attach(session).await?;
+            let view=editor.call("session.view",json!({"session_id":session})).await?;
+            let (method,args)=session_edit_call(&view,session,value)?;
+            // Send once: never repeat a change after an uncertain reply.
+            editor.call(method,args).await?;
+            Ok::<(),anyhow::Error>(())
+        }.await;
+        let _=editor.close().await;
+        self.invalidate_pane_catalog();
+        result?;
+        self.refresh_session_catalog().await?;
+        if value["destination"]==self.selected_session {self.refresh_view().await?;}
+        self.creating=false;
+        Ok(())
+    }
     async fn transfer_tab(&mut self, value: &Value) -> Result<Option<Value>> {
         ensure!(self.visible && !self.paused && !self.creating && !self.restoring_stream()
             && self.supports_tab_transfer(), "Connect to a Rex server that supports moving tabs");
@@ -2794,6 +2858,12 @@ impl Actor {
                 let _=editor.close().await;result?;
                 self.sessions=self.control.as_mut().context("not connected")?.call("session.list",json!({})).await?["sessions"].clone();
                 self.activity_full=true;self.creating=false;self.notice="Session renamed".into();self.publish();
+            }
+            "edit_session_terminal" => {
+                let result=self.edit_session_terminal(&value).await;
+                self.session_edit_id=value["requestId"].as_u64().unwrap_or(0);
+                result?;
+                self.publish();
             }
             "close_session" => {
                 ensure!(self.phase=="connected" && !self.paused && !self.creating,"Connect before closing a session");
@@ -4257,6 +4327,28 @@ mod tests {
         let mut actor = navigation_actor();
         let error = actor.command(json!({"type":"float_pane"})).await.unwrap_err();
         assert_eq!(error.to_string(), "Unknown command: float_pane");
+    }
+
+    #[test]
+    fn edits_in_other_sessions_follow_the_current_layout() {
+        let view=json!({"windows":[{"window_id":"w","layers":[{"blocks":[{"block_id":"a"},{"block_id":"b"}]},
+            {"blocks":[{"block_id":"gone","placement":"detached"}]}]}]});
+        let edit=|action:&str,id:&str,extra:Value| {
+            let mut value=json!({"session":"s","window":"w","id":id,"action":action});
+            value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            session_edit_call(&view,"s",&value)
+        };
+        let (method,args)=edit("rename_pane","b",json!({"label":" Logs "})).unwrap();
+        assert_eq!((method,args["block_id"].as_str(),args["label"].as_str()),("session.set_block_label",Some("b"),Some("Logs")));
+        assert_eq!(edit("rename_tab","w",json!({"label":"Work"})).unwrap().0,"session.set_window_label");
+        assert_eq!(edit("close_tab","w",json!({"blocks":["b","a"]})).unwrap().0,"session.close_window");
+        assert!(edit("close_tab","w",json!({"blocks":["a"]})).is_err(),"a new pane must be reviewed first");
+        assert_eq!(edit("close_pane","a",json!({})).unwrap().1,json!({"session_id":"s","block_id":"a"}));
+        assert!(edit("close_pane","gone",json!({})).is_err());
+        let (method,args)=edit("move_tab","w",json!({"destination":"t","before":"x"})).unwrap();
+        assert_eq!((method,args["to_session_id"].as_str(),args["before_window_id"].as_str()),("session.transfer_window",Some("t"),Some("x")));
+        assert!(edit("move_tab","w",json!({"destination":"s"})).is_err());
+        assert!(session_edit_call(&json!({"windows":[]}),"s",&json!({"window":"w","id":"w","action":"rename_tab","label":"x"})).is_err());
     }
 
     #[test]

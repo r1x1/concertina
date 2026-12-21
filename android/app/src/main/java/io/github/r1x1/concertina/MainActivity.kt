@@ -965,15 +965,17 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     closeTarget?.let {target->
         val objectName=if(target.tab) "tab" else "pane"
-        val canClose=target.matches(state)
+        val remote=target.remote
+        val canClose=remote!=null || target.matches(state)
         AlertDialog(onDismissRequest={closeTarget=null},title={Text("Close ${target.label}?")},
             text={Text(if(!canClose) "This $objectName has changed. Open its menu again to review it."
-                else if(!target.tab && state.supportsUndoClose) "You can briefly undo closing this pane."
+                else if(remote==null && !target.tab && state.supportsUndoClose) "You can briefly undo closing this pane."
                 else if(target.tab && target.blocks.size > 1) "This ends the programs in all ${target.blocks.size} panes."
                 else "This ends the program running in this $objectName.")},
-            confirmButton={TextButton(enabled=ready && canClose,onClick={
+            confirmButton={TextButton(enabled=canClose && (remote!=null || ready),onClick={
                 closeTarget=null
-                if(target.matches(client.state.value)) {
+                if(remote!=null) remote.edit(TerminalEdit(if(target.tab) "close_tab" else "close_pane",target.window,target.id,target.label,blocks=target.blocks))
+                else if(target.matches(client.state.value)) {
                     val serverSuffix=model.activeServer.label.takeIf {it.isNotBlank()}
                     lastClosedLabel=when {
                         target.tab && target.blocks.size>1 -> "${target.label} · ${target.blocks.size} panes"

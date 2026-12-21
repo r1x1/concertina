@@ -409,12 +409,17 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     private val paneCatalogVisible get()=paneCatalogViewers>0
     internal var lastSessionKey by mutableStateOf(preferences.getString("last_global_session","").orEmpty())
         private set
-    internal data class SessionAction(val target: SessionTarget, val renameTo: String? = null) {
-        private val command get() = if (renameTo == null) "close_session" else "rename_session"
+    internal data class SessionAction(val target: SessionTarget, val renameTo: String? = null, val edit: TerminalEdit? = null,
+        val requestId: Long = 0) {
+        private val command get() = when {
+            edit != null -> "edit_session_terminal"
+            renameTo == null -> "close_session"
+            else -> "rename_session"
+        }
 
         fun failure(detail: String, interrupted: Boolean = false): AppNotice {
-            val action = if (renameTo == null) "close" else "rename"
-            val session = target.session.label.ifBlank { "session" }
+            val action = edit?.verb ?: if (renameTo == null) "close" else "rename"
+            val session = edit?.title ?: target.session.label.ifBlank { "session" }
             val title = if (interrupted) "Check $session on ${target.server.label}" else "Couldn’t $action $session on ${target.server.label}"
             return AppNotice(title, detail, NoticeTone.ERROR)
         }
@@ -511,6 +516,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
                         val session = state.sessions.firstOrNull { it.id == action.target.session.id }
                         val detail = when {
                             !state.connected -> "Connection interrupted. Refresh the list before retrying."
+                            action.edit != null -> when {
+                                state.sessionEditId != action.requestId -> return@let
+                                action.failed(state) -> state.error
+                                else -> null
+                            }
                             session == null && action.renameTo == null -> null
                             session == null -> "That session is no longer available."
                             !state.creating && session.label == action.renameTo -> null
@@ -676,6 +686,26 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     internal fun renameSession(target: SessionTarget, label: String) = startSessionAction(SessionAction(target, label.trim()))
     internal fun closeSession(target: SessionTarget) = startSessionAction(SessionAction(target))
+
+    internal fun editSessionTerminal(target: SessionTarget, edit: TerminalEdit): Boolean {
+        if (sessionAction != null) return false
+        sessionActionError = null
+        val action = SessionAction(target, edit = edit)
+        val id = connections[target.server.id]?.takeIf { it.savedEndpoint == target.server.endpoint }?.editSessionTerminal(target.session.id, edit)
+        if (id == null) {
+            sessionActionError = action.failure("Wait for the server to finish its current operation, then try again.")
+            return false
+        }
+        sessionAction = action.copy(requestId = id)
+        return true
+    }
+    internal fun sessionTabActions(target: SessionTarget): SessionTabActions? {
+        val state = connections[target.server.id]?.state?.value?.takeIf { it.connected } ?: return null
+        if (target.session.id == state.selectedSession) return null
+        return SessionTabActions(target.session.id,
+            if (state.supportsTabTransfer) state.sessions.filter { it.id.isNotBlank() && it.id != target.session.id } else emptyList(),
+            state.paneCatalog?.tabs.orEmpty(), target.server) { editSessionTerminal(target, it) }
+    }
 
     private fun startSessionAction(action: SessionAction): Boolean {
         if (sessionAction != null) return false

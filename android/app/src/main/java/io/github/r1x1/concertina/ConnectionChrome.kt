@@ -8,7 +8,7 @@ import kotlinx.coroutines.delay
 internal fun AppState.showCommandError(browsing: Boolean): Boolean {
     if (!connected || error.isBlank()) return false
     return when (errorCommand) {
-        "rename_session", "close_session" -> false
+        "rename_session", "close_session", "edit_session_terminal" -> false
         "refresh", "sessions_info", "pane_catalog", "move_tab", "move_pane", "transfer_tab",
         "rename_tab", "rename_pane", "minimize_floating", "dock_pane" -> browsing
         // Creation can take you into the terminal. Closing and Undo work in both views.

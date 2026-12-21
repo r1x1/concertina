@@ -40,6 +40,9 @@ class ModelsTest {
         val notice = rename.failure(failure.error)
         assertEquals("Couldn’t rename Work on Desktop", notice.title)
         assertEquals("Denied", notice.detail)
+        val move = RexModel.SessionAction(target, edit = TerminalEdit("move_tab", "w", "w", "Logs"))
+        assertTrue(move.failed(failure.copy(errorCommand = "edit_session_terminal")))
+        assertEquals("Couldn’t move Logs on Desktop", move.failure("Denied").title)
     }
 
     @Test fun pasteRejectionIsExplicitAndClearsOnTheNextNormalUpdate() {
