@@ -1,6 +1,8 @@
 package io.github.r1x1.concertina
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.Composable
@@ -15,9 +17,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 internal data class DraftKey(val server: String, val endpoint: String, val session: String, val block: String)
-internal data class DraftFile(val uri: Uri, val name: String)
+internal data class DraftFile(val uri: Uri, val name: String, val image: Boolean = false)
 
 /** A prompt being written for one pane. It stays here until the terminal accepts it. */
 internal class ComposerDraft {
@@ -119,5 +122,15 @@ internal fun draftFile(context: Context, uri: Uri): DraftFile {
             if (it.moveToFirst()) it.getString(0) else null
         }
     }.getOrNull()
-    return DraftFile(uri, name?.takeIf { it.isNotBlank() } ?: "File")
+    val image = runCatching { context.contentResolver.getType(uri) }.getOrNull()?.startsWith("image/") == true
+    return DraftFile(uri, name?.takeIf { it.isNotBlank() } ?: "File", image)
 }
+
+/** A small copy that covers a square of [side] pixels, or null when Android can't decode the image. */
+internal fun draftThumbnail(context: Context, uri: Uri, side: Int): Bitmap? = runCatching {
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+        val scale = side.toFloat() / minOf(info.size.width, info.size.height)
+        if (scale < 1f) decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1),
+            (info.size.height * scale).roundToInt().coerceAtLeast(1))
+    }
+}.getOrNull()

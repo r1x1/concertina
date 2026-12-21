@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
@@ -262,7 +263,7 @@ internal val RepeatToolbarKeys = setOf(
                     val scroll = rememberScrollState()
                     Row(Modifier.fillMaxSize().horizontalScroll(scroll), horizontalArrangement = gap,
                         verticalAlignment = Alignment.CenterVertically) { Keys(0 until firstPinned, fixedWidth) }
-                    ToolbarRailFades(scroll)
+                    RailFades(scroll)
                 }
                 Keys(firstPinned until keys.size, fixedWidth)
             } else Keys(keys.indices) { Modifier.weight(1f) }
@@ -270,20 +271,19 @@ internal val RepeatToolbarKeys = setOf(
     }
 }
 
-@Composable private fun BoxScope.ToolbarRailFades(scroll: ScrollState) {
-    val surface = MaterialTheme.colorScheme.surfaceContainer
+@Composable internal fun BoxScope.RailFades(scroll: ScrollState, surface: Color = MaterialTheme.colorScheme.surfaceContainer, width: Dp = 6.dp) {
     val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
     val startFade = listOf(surface, Color.Transparent)
     val endFade = startFade.reversed()
     if (scroll.canScrollBackward) {
         Box(
-            Modifier.align(Alignment.CenterStart).width(6.dp).fillMaxHeight()
+            Modifier.matchParentSize().wrapContentWidth(Alignment.Start).width(width)
                 .background(Brush.horizontalGradient(if (leftToRight) startFade else endFade)),
         )
     }
     if (scroll.canScrollForward) {
         Box(
-            Modifier.align(Alignment.CenterEnd).width(6.dp).fillMaxHeight()
+            Modifier.matchParentSize().wrapContentWidth(Alignment.End).width(width)
                 .background(Brush.horizontalGradient(if (leftToRight) endFade else startFade)),
         )
     }

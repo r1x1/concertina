@@ -1,7 +1,11 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,12 +15,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,20 +31,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Replaces the key toolbar while you write. Closing it keeps the draft and brings the keys back. */
 @Composable internal fun PromptComposer(
@@ -70,59 +85,95 @@ import androidx.compose.ui.unit.dp
         HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
         Column(Modifier.padding(8.dp).fillMaxWidth().clip(shape).background(colors.surfaceContainerHigh).border(1.dp, border, shape)) {
             if (draft.files.isNotEmpty()) ComposerFiles(draft)
-            ComposerField(draft, "Write to ${program.promptName}",
+            ComposerField(draft, program,
                 Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused }) { if (canDeliver) onDeliver(true) }
-            // Large text moves the delivery buttons to their own line instead of clipping them.
-            FlowRow(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, bottom = 4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (canAttach) Box {
-                        var menu by remember { mutableStateOf(false) }
-                        ChromeButton(ChromeIcon.ATTACH, "Attach", enabled = !draft.sending) { menu = true }
-                        ContextActionMenu(menu, { menu = false }, focusable = false) {
-                            MenuAction("Attach image", ChromeIcon.IMAGE) { menu = false; onAttachImage() }
-                            MenuAction("Attach file", ChromeIcon.FILE) { menu = false; onAttachFile() }
-                        }
-                    }
-                    TextButton(onClose, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Close") }
+            // Icons keep their size at large text, so the actions always share one line.
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                ComposerAction(ChromeIcon.CHEVRON, "Close prompt editor", onClick = onClose)
+                if (canAttach) {
+                    VerticalDivider(Modifier.padding(horizontal = 4.dp).height(20.dp), color = colors.onSurface.copy(alpha = .18f))
+                    ComposerAction(ChromeIcon.ATTACH, "Attach file", enabled = !draft.sending, onClick = onAttachFile)
+                    ComposerAction(ChromeIcon.IMAGE, "Attach image", enabled = !draft.sending, onClick = onAttachImage)
                 }
-                Row(Modifier.weight(1f), Arrangement.End, Alignment.CenterVertically) {
-                    if (!draft.isEmpty) TextButton({ onDeliver(false) }, enabled = canDeliver,
-                        contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Insert") }
-                    Spacer(Modifier.width(4.dp))
-                    Button({ onDeliver(true) }, enabled = canDeliver, shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp)) {
-                        if (draft.sending) OperationSpinner(size = 16.dp, color = LocalContentColor.current, indeterminateSemantics = true)
-                        else Text("Send")
-                    }
+                Spacer(Modifier.weight(1f))
+                AnimatedVisibility(!draft.isEmpty, enter = fadeIn(tween(FeedbackMillis)), exit = fadeOut(tween(FeedbackMillis))) {
+                    ComposerAction(ChromeIcon.INSERT, "Insert without Enter", enabled = canDeliver) { onDeliver(false) }
                 }
+                Spacer(Modifier.width(4.dp))
+                ComposerSend(canDeliver, draft.sending) { onDeliver(true) }
             }
+        }
+    }
+}
+
+/** Long-press names the button, since the editor has no room for labels. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun ComposerTip(label: String, content: @Composable () -> Unit) = TooltipBox(
+    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+    tooltip = { PlainTooltip { Text(label, style = SettingsType.detail) } },
+    state = rememberTooltipState(),
+    focusable = false, // The keyboard stays up.
+    content = content,
+)
+
+@Composable private fun ComposerAction(icon: ChromeIcon, label: String, enabled: Boolean = true, onClick: () -> Unit) =
+    ComposerTip(label) { ChromeButton(icon, label, enabled, onClick = onClick) }
+
+@Composable private fun ComposerSend(enabled: Boolean, sending: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val container by animateColorAsState(if (enabled) colors.primary else colors.onSurface.copy(alpha = .08f),
+        tween(FeedbackMillis), label = "Send container")
+    val content by animateColorAsState(if (enabled) colors.onPrimary else colors.onSurface.copy(alpha = .38f),
+        tween(FeedbackMillis), label = "Send content")
+    ComposerTip("Send") {
+        Box(Modifier.size(width = 52.dp, height = 48.dp).padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(container)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = if (sending) "Sending" else "Send" }, contentAlignment = Alignment.Center) {
+            if (sending) OperationSpinner(size = 18.dp, color = colors.onSurface, indeterminateSemantics = true)
+            else ChromeSymbol(ChromeIcon.SEND, Modifier.size(20.dp), content)
         }
     }
 }
 
 @Composable private fun ComposerFiles(draft: ComposerDraft) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        for (file in draft.files) key(file.uri) {
-            Row(Modifier.clip(RoundedCornerShape(8.dp)).background(colors.surfaceContainer).padding(start = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                ChromeSymbol(ChromeIcon.FILE, Modifier.size(15.dp), colors.onSurfaceVariant)
-                Text(file.name, Modifier.padding(start = 6.dp).widthIn(max = 180.dp), style = SettingsType.detail,
-                    maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                Box(Modifier.size(40.dp).clickable(enabled = !draft.sending, role = Role.Button) { draft.files.remove(file) }
-                    .semantics { contentDescription = "Remove ${file.name}" }, contentAlignment = Alignment.Center) {
-                    ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(14.dp), colors.onSurfaceVariant)
+    val context = LocalContext.current
+    val side = with(LocalDensity.current) { ThumbnailSize.roundToPx() }
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(start = 8.dp, end = 8.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (file in draft.files) key(file.uri) {
+                val thumbnail by produceState<ImageBitmap?>(null, file, side) {
+                    if (file.image) value = withContext(Dispatchers.IO) { draftThumbnail(context, file.uri, side) }?.asImageBitmap()
                 }
+                ComposerFile(file, thumbnail, enabled = !draft.sending) { draft.files.remove(file) }
             }
+        }
+        RailFades(scroll, MaterialTheme.colorScheme.surfaceContainerHigh, 20.dp)
+    }
+}
+
+@Composable internal fun ComposerFile(file: DraftFile, thumbnail: ImageBitmap?, enabled: Boolean, onRemove: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(colors.surfaceContainer).padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(ThumbnailSize).clip(RoundedCornerShape(7.dp)).background(colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+            if (thumbnail != null) Image(thumbnail, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else ChromeSymbol(if (file.image) ChromeIcon.IMAGE else ChromeIcon.FILE, Modifier.size(20.dp), colors.onSurfaceVariant)
+        }
+        Text(file.name, Modifier.padding(start = 10.dp).widthIn(max = 148.dp), style = SettingsType.detail, color = colors.onSurface,
+            maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Box(Modifier.size(width = 44.dp, height = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onRemove)
+            .semantics { contentDescription = "Remove ${file.name}" }, contentAlignment = Alignment.Center) {
+            ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(16.dp), colors.onSurfaceVariant.copy(alpha = if (enabled) 1f else .38f))
         }
     }
 }
 
-@Composable private fun ComposerField(draft: ComposerDraft, placeholder: String, modifier: Modifier, onSubmit: () -> Unit) {
+private val ThumbnailSize = 40.dp
+
+@Composable private fun ComposerField(draft: ComposerDraft, program: ProgramIdentity, modifier: Modifier, onSubmit: () -> Unit) {
+    val placeholder = "Write to ${program.promptName}"
     val colors = MaterialTheme.colorScheme
     BasicTextField(
         value = draft.field,
@@ -141,9 +192,11 @@ import androidx.compose.ui.unit.dp
         maxLines = 6,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = true),
         decorationBox = { field ->
-            Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
-                if (draft.field.text.isEmpty()) Text(placeholder, style = SettingsType.body, color = colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+                if (draft.field.text.isEmpty()) Row(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    ProgramIcon(program, Modifier.size(18.dp))
+                    Text(placeholder, style = SettingsType.body, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 field()
             }
         },

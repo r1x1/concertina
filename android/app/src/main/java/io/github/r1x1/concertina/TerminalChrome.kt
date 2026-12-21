@@ -68,6 +68,7 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
     ARROWS(R.drawable.lucide_move),
     ENTER(R.drawable.lucide_corner_down_left),
     SEND(R.drawable.lucide_send_horizontal),
+    INSERT(R.drawable.lucide_text_cursor_input),
     SETTINGS(R.drawable.lucide_settings),
     PASTE(R.drawable.lucide_clipboard_paste),
     IMAGE(R.drawable.lucide_image),

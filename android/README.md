@@ -42,7 +42,7 @@ The terminal supports scrollback, text selection, links and Kitty graphics. Tap 
 
 Explicit command and output copies support up to 1 MiB of UTF-8 text. Remote clipboard writes still require permission and are limited to 256 KiB. Concertina shares large text clips as read-only text URIs for up to an hour while the app process is alive. Some apps only paste plain inline text.
 
-- **Write.** For a longer prompt, tap the pencil on the toolbar to open the prompt editor. It has suggestions, autocorrect and attachments. **Send** places the text in the terminal and presses Enter. **Insert** leaves out the Enter. Each pane keeps its own draft when you close the editor, and the pencil stays highlighted until you send it.
+- **Write.** For a longer prompt, tap the pencil on the toolbar to open the prompt editor. It has suggestions, autocorrect and attachments. The paper plane places the text in the terminal and presses Enter. The text cursor beside it leaves out the Enter. Touch and hold any button to see its name. Each pane keeps its own draft when you close the editor, and the pencil stays highlighted until you send it.
 - **Share.** Share text, images or files from another app to Concertina, then pick a terminal. They wait in its prompt editor until you send them.
 - **Select and find.** Drag a selection handle past the top or bottom edge to keep scrolling. **⋮ → Find** searches the scrollback. Full-screen programs keep their own history, so only their visible screen can be selected or searched.
 - **Text size.** Pinch the terminal, or set it in **Settings → Display**.
