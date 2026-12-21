@@ -11,7 +11,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -388,7 +390,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         private set
     internal var paneCatalogSources by mutableStateOf<List<PaneCatalogSource>>(emptyList())
         private set
-    private var paneCatalogVisible=false
+    private var paneCatalogViewers=0
+    private val paneCatalogVisible get()=paneCatalogViewers>0
     internal var lastSessionKey by mutableStateOf(preferences.getString("last_global_session","").orEmpty())
         private set
     internal data class SessionAction(val target: SessionTarget, val renameTo: String? = null) {
@@ -539,8 +542,10 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         if(paneCatalogSources.any {it.server.id==id}) paneCatalogSources=paneCatalogSources.filterNot {it.server.id==id}
     }
     internal fun showPaneCatalog(visible: Boolean) {
-        if(paneCatalogVisible==visible) return
-        paneCatalogVisible=visible
+        // The share picker can open over Workspace, and both read these lists.
+        val before=paneCatalogVisible
+        paneCatalogViewers=(paneCatalogViewers+if(visible) 1 else -1).coerceAtLeast(0)
+        if(paneCatalogVisible==before) return
         if(visible) {
             updatePaneCatalog()
             if(foreground) connections.values.filter {it.chromeState.value.connected}.forEach {it.requestPaneCatalog(true)}
@@ -571,6 +576,31 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         if (!activeClient.openPane(target.session.id,target.pane.block)) return false
         openFocusedPane=true
         return true
+    }
+    internal var shared by mutableStateOf<SharedItems?>(null)
+    internal fun receiveShare(text: String, files: List<android.net.Uri>) {
+        if (text.isBlank() && files.isEmpty()) {
+            terminalNotice = "Concertina can't read what was shared."
+            return
+        }
+        viewModelScope.launch {
+            val named = withContext(Dispatchers.IO) { files.map { draftFile(getApplication(), it) } }
+            shared = SharedItems(text, named)
+        }
+    }
+    /** Nothing is sent yet. The shared items wait in the pane's text box. */
+    internal fun shareTo(target: PaneCatalogTarget) {
+        val items = shared ?: return
+        if (!openCatalogPane(target)) {
+            terminalNotice = "Couldn't open that terminal. Try again."
+            return
+        }
+        shared = null
+        drafts.edit(DraftKey(target.server.id, target.server.endpoint, target.session.id, target.pane.block)).run {
+            add(items.files)
+            append(items.text)
+            show()
+        }
     }
     internal fun openSessionSwipe(client: RexConnection, origin: Pair<String, String>, target: SwipeNeighbor): Boolean {
         val destination = target.session ?: return false

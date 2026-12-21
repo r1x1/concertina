@@ -67,8 +67,8 @@ internal enum class ComposerKey(val label: String, val description: String, val 
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val canDeliver = enabled && !draft.sending && !draft.isEmpty
-    LaunchedEffect(draft, draft.wantsFocus) {
-        if (draft.wantsFocus) {
+    LaunchedEffect(draft, draft.wantsFocus, enabled) {
+        if (draft.wantsFocus && enabled) {
             draft.wantsFocus = false
             focus.requestFocus()
             keyboard?.show()

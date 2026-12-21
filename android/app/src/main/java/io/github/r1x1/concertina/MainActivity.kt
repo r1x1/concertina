@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
     private val model: RexModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A restored activity gets its first intent again. That share was already handled.
+        if (savedInstanceState != null && intent?.isShare() == true) intent.action = null
         consumeAlert(intent)
         enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),navigationBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
@@ -61,6 +63,12 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun consumeAlert(intent: Intent?) {
+        if (intent?.isShare() == true) {
+            model.receiveShare(intent.sharedText(), intent.sharedFiles(packageName))
+            intent.action = null
+            intent.replaceExtras(Bundle())
+            return
+        }
         val data=intent?.data
         val action=intent?.action
         val alert=AlertDestinations(BackgroundAlerts.preferences(this)).consume(data)
@@ -101,7 +109,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, FN_MENU, FN_MACROS, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, FILES, NETWORK, SSH }
+private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CTRL, FN_MENU, FN_MACROS, ALERTS, ABOUT, SERVERS, SERVER_EDITOR, FORWARDS, FILES, NETWORK, SSH, SHARE }
 
 @Composable internal fun ConcertinaApp(model: RexModel) {
     ProvideFileHandling(model) {
@@ -376,6 +384,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             model.openFocusedPane=false
         }
     }
+    LaunchedEffect(model.shared) {
+        if (model.shared != null) go(Page.SHARE)
+    }
     LaunchedEffect(model.pendingNotificationRoute) {
         when(model.pendingNotificationRoute) {
             RexModel.NotificationRoute.WORKSPACE -> {
@@ -453,7 +464,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val terminalInteractive = showingPane && !overviewOpen && block?.details?.renderable != false
     val draftKey = model.draftKey(session, selected)
     val draft = model.drafts.find(draftKey)
-    val composer = draft?.takeIf { it.open && recovery == null && !restoring && block?.details?.shell != false }
+    val composer = draft?.takeIf { it.open && recovery == null && !restoring && block?.details?.renderable != false }
     val pasteRefused = client.pasteRejected(state)
     LaunchedEffect(draft, pasteRefused) {
         if (pasteRefused) draft?.restoreRejected(android.os.SystemClock.elapsedRealtime())
@@ -830,6 +841,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             Page.NETWORK -> NetworkSheet(model.activeServer,state.connected,onClose=::back)
             Page.SSH -> SshKeysSheet(onClose=::back)
             Page.ABOUT -> AboutSheet(onClose=::back)
+            Page.SHARE -> {
+                val shared = model.shared
+                if (shared == null) LaunchedEffect(Unit) { back() }
+                else SharePicker(model, shared) { model.shared = null; back() }
+            }
             Page.ALERTS -> BackgroundAlertsSheet(model,onClose=::back)
             Page.SERVERS -> ServersSheet(model,serverListState,onEditor=::openServerEditor,onDismiss=::back)
             Page.SERVER_EDITOR -> {
