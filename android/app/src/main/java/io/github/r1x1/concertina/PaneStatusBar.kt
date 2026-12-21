@@ -177,8 +177,8 @@ internal fun resolvePaneStatusModel(
     }
 }
 
-private val PaneHeaderSpacing = 4.dp
-private val PaneHeaderActionWidth = 40.dp
+// The buttons touch, so their targets are full size without taking room from the title.
+private val PaneHeaderActionSize = 48.dp
 private val PaneHeaderInlinePadding = 8.dp
 private val PaneHeaderIconSize = 26.dp
 private val PaneHeaderIconSpacing = 8.dp
@@ -254,12 +254,12 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
         .semantics { stateDescription = if (overviewExpanded) "Expanded" else "Collapsed" }
         .then(arrival)
     val switcherWidth = if (showSwitcher) {
-        paneHeaderTextWidth("${selectedIndex + 1}/${siblings.size}", PaneSwitcherTextStyle) +
-            PaneSwitcherChromeWidth + PaneHeaderSpacing
+        maxOf(PaneHeaderActionSize, paneHeaderTextWidth("${selectedIndex + 1}/${siblings.size}", PaneSwitcherTextStyle) +
+            PaneSwitcherChromeWidth)
     } else 0.dp
     PaneHeader(
         displayTitle, program, statusModel, onBrowser,
-        actionsWidth = PaneHeaderActionWidth * 2 + PaneHeaderSpacing + switcherWidth,
+        actionsWidth = PaneHeaderActionSize * 2 + switcherWidth,
         modifier = modifier.restoreShade(restoring).background(colors.surfaceContainer),
         identity = identity,
         expanded = overviewExpanded.takeIf { onOverview != null || restoring },
@@ -316,7 +316,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
         PaneStatusTone.ACTIVE, PaneStatusTone.NEUTRAL -> colors.onSurfaceVariant
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val identityWidth = maxWidth - PaneHeaderActionWidth - actionsWidth - PaneHeaderSpacing * 4
+        val identityWidth = maxWidth - PaneHeaderActionSize - actionsWidth
         val availableTextWidth = identityWidth - PaneHeaderInlinePadding * 2 - PaneHeaderIconSize - PaneHeaderIconSpacing
         val availableTitleWidth = availableTextWidth - if (expanded != null) 18.dp else 0.dp
         val legibleTitleWidth = with(LocalDensity.current) { PaneHeaderTitleStyle.fontSize.toDp() * 7 }
@@ -331,10 +331,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = PaneStatusBarMinHeight)
-                    .padding(horizontal = PaneHeaderSpacing),
+                    .heightIn(min = PaneStatusBarMinHeight),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PaneHeaderSpacing),
             ) {
                 Box {
                     StatusBarIconButton(
@@ -352,7 +350,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                         displayTitle, program,
                         if (narrow && statusModel.statusLabel.isNotBlank()) statusModel.copy(contextLabel = "") else statusModel,
                         toneColor, statusTextColor,
-                        modifier = Modifier.weight(1f).then(identity).heightIn(min = 40.dp)
+                        modifier = Modifier.weight(1f).then(identity).heightIn(min = 48.dp)
                             .padding(horizontal = PaneHeaderInlinePadding),
                         expanded = expanded,
                     )
@@ -494,7 +492,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier
-            .size(width = PaneHeaderActionWidth, height = 36.dp)
+            .size(PaneHeaderActionSize)
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
@@ -518,17 +516,23 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     val colors = MaterialTheme.colorScheme
     val pillShape = RoundedCornerShape(8.dp)
     Box(Modifier.onGloballyPositioned { anchor = Rect(it.localToScreen(Offset.Zero), it.size.toSize()) }) {
-        Row(
+        Box(
+            Modifier
+                .height(PaneHeaderActionSize)
+                .widthIn(min = PaneHeaderActionSize)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = enabled, role = Role.Button) { expanded = !expanded }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Pane ${selectedIndex + 1} of ${siblings.size}, switch pane"
+                },
+            contentAlignment = Alignment.Center,
+        ) { Row(
             Modifier
                 .height(28.dp)
                 .clip(pillShape)
                 .background(colors.surfaceVariant.copy(alpha = 0.78f))
                 .border(0.8.dp, colors.outline.copy(alpha = 0.52f), pillShape)
-                .clickable(enabled = enabled, role = Role.Button) { expanded = !expanded }
-                .padding(start = 8.dp, end = 5.dp)
-                .semantics(mergeDescendants = true) {
-                    contentDescription = "Pane ${selectedIndex + 1} of ${siblings.size}, switch pane"
-                },
+                .padding(start = 8.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -538,7 +542,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                 color = colors.onSurfaceVariant,
             )
             ChromeSymbol(ChromeIcon.CHEVRON, Modifier.size(12.dp), colors.onSurfaceVariant.copy(alpha = 0.8f))
-        }
+        } }
         ContextActionMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },

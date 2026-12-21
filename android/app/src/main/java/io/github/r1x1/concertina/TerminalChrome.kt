@@ -123,7 +123,7 @@ internal val PaneSans = FontFamily(
         variationSettings = FontVariation.Settings(FontVariation.weight(630))),
 )
 internal val PaneMono = FontFamily(Font(R.font.fira_mono))
-internal val PaneStatusBarMinHeight = 44.dp
+internal val PaneStatusBarMinHeight = 48.dp
 internal val ToolbarActionGap = 5.dp
 internal val ToolbarRowGap = ToolbarRailLayout.FIT_GAP_DP.dp
 internal val ToolbarVerticalPadding = 5.dp

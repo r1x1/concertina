@@ -74,7 +74,7 @@ internal fun recoveryColors(scheme: ColorScheme) = RecoveryColors(
 private val RecoveryBadgeStyle = TextStyle(
     fontFamily = PaneSans, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp,
 )
-private val BadgeInset = 8.dp
+private val BadgeInset = 12.dp
 private val BadgePadding = 8.dp
 private val BadgeIconSize = 14.dp
 private val BadgeSpacing = 4.dp
