@@ -81,16 +81,16 @@ import androidx.compose.ui.unit.dp
                                     "failed"->MaterialTheme.colorScheme.error
                                     else->MaterialTheme.colorScheme.outline
                                 }
-                                Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) {
+                                // Match the host and URL inset even at fractional display densities.
+                                Row(Modifier.width(68.dp), verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(enabled=canStart,onClick={
                                         if(item.running) PortForwards.stop(context,item.id) else (onStart ?: {id: String->PortForwards.requestStart(id)})(item.id)
-                                    },modifier=Modifier.fillMaxSize().semantics {contentDescription=if(item.running) "Stop" else "Start"}) {
+                                    },modifier=Modifier.size(48.dp).semantics {contentDescription=if(item.running) "Stop" else "Start"}) {
                                         ChromeSymbol(if(item.running) ChromeIcon.STOP else ChromeIcon.PLAY,Modifier.size(19.dp),color=LocalContentColor.current)
                                     }
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(Modifier.size(6.dp).background(stateColor,CircleShape).semantics {contentDescription="Forward ${item.phase}"})
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                Box(Modifier.size(6.dp).background(stateColor,CircleShape).semantics {contentDescription="Forward ${item.phase}"})
-                                Spacer(Modifier.width(6.dp))
                                 Text("${item.boundPort.takeIf {it>0} ?: "auto"}",style=SettingsType.row.copy(fontFamily=MonoUi),color=MaterialTheme.colorScheme.onSurface)
                                 ChromeSymbol(ChromeIcon.RIGHT,Modifier.padding(horizontal=4.dp).size(16.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(item.target,Modifier.weight(1f),style=SettingsType.row.copy(fontFamily=MonoUi),color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
