@@ -47,6 +47,10 @@ Only live `client_prompt_requested` events at revision 17+ can accept text, item
 
 For `client_perform_requested`, the server identifies the requester but passes through the supplied session and block IDs. Concertina verifies the caller in `client.list` and checks the exact pane and host in `session.view` without focusing the pane. It repeats the check after consent. Rex serializes actions per client. The outcome event `client_performed` includes the recipient, requester and action but no call ID. It retires a timed-out request even when the requester chose a shorter timeout than the default ten seconds.
 
+For `client.url.open`, the UI confirms an HTTP(S) origin or a remote file. An explicit web request can arrive without a session. A file, loopback link or callback requires a verified source pane. A second check binds the approval to the same connection, call and source. If a forward was needed, Concertina rechecks after binding and before opening. The terminal connection sends `client.reply` with a null result for an accepted handoff, or with `refused`, `not_supported` or `internal`. Dispatching a URL does not establish whether a sign-in succeeded.
+
+The foreground port service owns temporary listeners independently of the workspace. A sign-in uses the supplied `args.forward` or a loopback OAuth `redirect_uri` on older CLIs. Conflicting destinations are rejected. The callback binds the specified port on IPv4, IPv6 or both for `localhost`. It never falls back to another port or replaces a saved forward. The first bidirectional exchange ends it at remote EOF or after three idle seconds for keep-alive. Empty TCP preconnections do not count. The native worker enforces a five-minute callback limit and a 30-minute browser link limit. A temporary listener stops on connection failure.
+
 ## Native display updates
 
 The [Rust encoder](../core/jni/src/updates.rs) sends `RXT8` packets over JNI to the [Kotlin decoder](app/src/main/java/io/github/r1x1/concertina/TerminalUpdates.kt). Each packet carries a revision, optional metadata, a main frame update and any pane previews.

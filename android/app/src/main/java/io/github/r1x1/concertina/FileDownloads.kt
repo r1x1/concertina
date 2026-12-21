@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +50,8 @@ internal data class CompletedDownload(
 
 internal data class PreviewFailure(val target: FileDownloadTarget,val message: String,val received: Boolean,
     val fallback: TextFallback?=null)
+
+internal enum class PreviewDispatch { OPENED, BUSY, CANCELED, UNSUPPORTED, FAILED }
 
 internal class FileDownloads(private val context: Context,private val scope: CoroutineScope,
     private val receive: suspend (FileDownloadTarget, TransferFile, (Long, Long)->Unit)->Unit = ::receiveDownload,
@@ -127,8 +130,19 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
         if(canceled) notice="The download was canceled because the server changed or was removed."
     }
 
+    private val occupied get() = active!=null || pendingSave!=null || prompt!=null || failure!=null
+
+    // Signal the caller from the transfer itself. The preview window might
+    // not have drawn a frame before Rex's client.perform deadline.
+    suspend fun openRequested(target: FileDownloadTarget): PreviewDispatch {
+        if (occupied) return PreviewDispatch.BUSY
+        val dispatch = CompletableDeferred<PreviewDispatch>()
+        transfer(target,null,dispatch)
+        return dispatch.await()
+    }
+
     fun open(target: FileDownloadTarget) {
-        if(active!=null || pendingSave!=null || prompt!=null || failure!=null) {
+        if(occupied) {
             notice="Finish the current file download before starting another."
             return
         }
@@ -137,7 +151,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
 
     fun start(target: FileDownloadTarget,destination: Uri) = transfer(target,destination)
 
-    private fun transfer(target: FileDownloadTarget,destination: Uri?) {
+    private fun transfer(target: FileDownloadTarget,destination: Uri?,dispatch: CompletableDeferred<PreviewDispatch>?=null) {
         if(active!=null) return
         active=target
         viewing=target.takeIf {destination==null}
@@ -148,6 +162,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
             try {
                 val savedBytes=withContext(Dispatchers.IO) {
                     val progress = { received: Long, total: Long ->
+                        if (received>0 && received<total) dispatch?.complete(PreviewDispatch.OPENED)
                         bytesReceived=received.coerceAtLeast(0L)
                         bytesTotal=total.coerceAtLeast(0L)
                         if(total>0) fraction=(received.toDouble()/total).toFloat().coerceIn(0f,1f)
@@ -169,9 +184,11 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                                 withContext(Dispatchers.Main.immediate) {
                                     if(content is TextFallback) {
                                         failure=PreviewFailure(target,TextFallback.MESSAGE,true,content)
+                                        dispatch?.complete(PreviewDispatch.UNSUPPORTED)
                                     } else {
                                         bytesTotal=size
                                         preview=content
+                                        dispatch?.complete(PreviewDispatch.OPENED)
                                         // Keep seekable descriptors alive until dismissal.
                                         awaitCancellation()
                                     }
@@ -193,7 +210,9 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                 if(destination!=null) notice=downloadError(target,error)
                 else failure=PreviewFailure(target,
                     if(receivedFile) previewError(error) else downloadError(target,error),receivedFile)
+                dispatch?.complete(if(receivedFile) PreviewDispatch.UNSUPPORTED else PreviewDispatch.FAILED)
             } finally {
+                dispatch?.complete(PreviewDispatch.CANCELED)
                 viewing=null
                 preview=null
                 active=null

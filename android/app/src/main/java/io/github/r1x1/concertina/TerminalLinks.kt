@@ -71,8 +71,14 @@ internal object TerminalLinks {
             return uri.toASCIIString()
         }
     }
-    fun fileReference(value: String): FileReference? {
-        val suffix=location.find(value)
+    fun fileReference(value: String): FileReference? = resolveFile(value,location.find(value))
+
+    // A program can open a real file called "report:12". Only an explicit
+    // line fragment has special meaning outside terminal link detection.
+    fun requestedFile(value: String): FileReference? =
+        resolveFile(value,location.find(value)?.takeIf { it.value.startsWith('#') })
+
+    private fun resolveFile(value: String,suffix: MatchResult?): FileReference? {
         val address=if(suffix==null) value else value.substring(0,suffix.range.first)
         var wsl = false
         val path=when {

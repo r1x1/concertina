@@ -62,7 +62,7 @@ class PromptDeviceTest {
                     if (model.activityOpen) Column {
                         ActivityList(model.activitySources,"",{},inbox = model.requests) { _,_ -> }
                     }
-                    ClientRequestUi(model)
+                    ClientRequestUi(model) { action,_ -> action() }
                 }
             }
         }

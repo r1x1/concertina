@@ -56,6 +56,17 @@ When an action asks a question, tap **Review** or find it under **Workspace → 
 
 **Later** and the close button leave the request available. Drafts stay in memory while that connection is active. **Cancel prompt** asks for confirmation because it cancels the question on every device. The question closes if another client answers, it expires or the connection ends.
 
+## Open a link or file from a program
+
+A program running on Rex can call `rex open` or use `rex-open` as its browser. Tap **Review** on the request while Concertina is open. Check the server, host, requesting client and destination. The caller usually waits ten seconds. **Decline** returns a refusal. An expired request disappears.
+
+- **Web links** open in your browser after you confirm. **Show full link** reveals the path, query and fragment. Sign-in links can contain private values.
+- **Remote files** open through the originating terminal’s file reader. Concertina previews a temporary copy. A `file:` URL never opens a local Android file.
+- **Localhost links** get a temporary phone port that reaches the service on the original Rex host for up to 30 minutes.
+- **Sign-ins** reserve the exact phone port shown before opening the browser. If the port is busy, free it and ask the program to open the link again. A callback closes after a request and reply or after five minutes. Check the program on Rex to confirm that sign-in worked.
+
+Other apps on the phone can reach open ports. Use **Port forwarding → Stop** to end a temporary listener early. Temporary listeners never become saved forwards. Opening a remote file or creating either type of listener requires a live source pane.
+
 ## Browse remote files
 
 Choose **⋮ → Files** in a connected terminal to open its working directory. Tap a folder to open it or a file to preview it. Tap a breadcrumb to move up. The **⋮** menu can return to the terminal folder, jump to the server’s home folder, or show hidden files. The filter matches the start of a name, ignoring case. Use a longer prefix if Rex returns only part of a large directory.
@@ -106,4 +117,4 @@ For a hosted pane, Files, attachments, detected ports and localhost links follow
 
 To forward a port manually, open **Workspace → ⋮ → Port forwarding → +** and enter the remote port. Under **Advanced**, set the phone port to `0` to use any available port. Leaving it blank requests the same port as the remote service. Confirm with **Open port**.
 
-Up to 64 saved forwards can run together. They share a connection budget. Other apps on the phone can reach the listener. Use services with their own authentication. Forwarding can continue in the background, so tap **Stop** in **Port forwarding** when finished.
+Up to 64 saved and temporary forwards can run together. They share a connection budget. Other apps on the phone can reach the listener. Use services with their own authentication. Forwarding can continue in the background, so tap **Stop** in **Port forwarding** when finished.

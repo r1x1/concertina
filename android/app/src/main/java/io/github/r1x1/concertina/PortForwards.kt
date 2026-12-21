@@ -28,6 +28,8 @@ data class PortDiscovery(val state: String, val items: List<DetectedPort> = empt
 
 private fun forwardTarget(host: String, port: Int) = if (':' in host) "[$host]:$port" else "$host:$port"
 
+internal class ForwardUnavailable(message: String): IllegalStateException(message)
+
 internal enum class ForwardLifetime(val wire: String, val label: String, val limit: String) {
     SAVED("saved","",""),
     BROWSER("browser","Temporary browser link","Closes after 30 minutes"),
@@ -131,7 +133,7 @@ internal object PortForwards {
         lifetime: ForwardLifetime): PortForward {
         require(lifetime!=ForwardLifetime.SAVED && session.isNotBlank() && port in 1..65535)
         require(host in listOf("127.0.0.1","localhost","::1"))
-        check(all.count {it.running}<64) {"All phone forward slots are in use."}
+        if (all.count {it.running}>=64) throw ForwardUnavailable("All phone forward slots are in use.")
         val id=UUID.randomUUID().toString()
         val localPort=if(lifetime==ForwardLifetime.CALLBACK) port else 0
         val item=PortForward(id,server.label,host,port,serverId=server.id,endpoint=server.endpoint,
@@ -156,7 +158,7 @@ internal object PortForwards {
     fun finishTemporary(item: PortForward, error: String?=null) {
         if(!item.temporary || !temporary.removeAll {it.id==item.id}) return
         val result=pending.remove(item.id)
-        if(result!=null) result.completeExceptionally(IllegalStateException(error ?: "The temporary forward stopped."))
+        if(result!=null) result.completeExceptionally(ForwardUnavailable(error ?: "The temporary forward stopped."))
         else if(error!=null) notice=error
     }
     fun start(server: ServerProfile,session: String,host: String,port: Int,localPort: Int,route: RexHost=RexHost.Local): String {

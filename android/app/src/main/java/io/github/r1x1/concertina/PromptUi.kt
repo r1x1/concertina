@@ -22,23 +22,27 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
-@Composable internal fun ClientRequestUi(model: RexModel) {
+@Composable internal fun ClientRequestUi(model: RexModel, withNetwork: (() -> Unit,() -> Unit) -> Unit) {
     if (!model.foreground) return
     val inbox = model.requests
+    MessageNotice(inbox.notice, error = true) { inbox.notice = "" }
     val selected = inbox.selected
     if (selected == null) {
-        if (model.activityOpen && model.inspection == null) return
-        val next = inbox.available.firstOrNull { !it.hidden && !it.busy } ?: return
+        val next = inbox.available.firstOrNull { it.opening!=null && !it.hidden && !it.busy }
+            ?: inbox.available.firstOrNull { !it.hidden && !it.busy } ?: return
+        if (model.activityOpen && model.inspection == null && next.opening==null) return
         val content = next.call.content
         FloatingNotice(next,timeout = null,onDismiss = { next.hidden = true }) {
             NoticeLine("${content.category} · ${next.server.label}", detail = content.title.take(96)) {
-                NoticeAction("Later", description = "Keep request in Activity") { next.hidden = true }
+                if (next.opening!=null) NoticeAction("Decline") { next.send(refusal="refused") }
+                else NoticeAction("Later", description = "Keep request in Activity") { next.hidden = true }
                 NoticeAction("Review", primary = true) { inbox.review(next) }
             }
         }
         return
     }
     key(selected) {
+        selected.opening?.let { ReviewOpen(model,selected,it,withNetwork) }
         val draft = selected.draft
         if (draft != null) SettingsDrawer("Rex prompt","Keep prompt in Activity",inbox::putAway,
             subtitle = selected.server.label) {
@@ -55,7 +59,12 @@ import org.json.JSONObject
     Row(Modifier.fillMaxWidth().clickable(enabled = !item.busy, onClickLabel = "Review request",onClick = review)
         .padding(horizontal = 16.dp,vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.lucide_circle_question_mark),null,Modifier.size(20.dp),tint = colors.primary)
+        val icon = when {
+            item.opening==null -> R.drawable.lucide_circle_question_mark
+            item.opening.file!=null -> R.drawable.lucide_file
+            else -> R.drawable.lucide_link
+        }
+        Icon(painterResource(icon),null,Modifier.size(20.dp),tint = colors.primary)
         Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("${content.category} · ${item.server.label}", style = SettingsType.detail,
                 maxLines = 1,overflow = TextOverflow.Ellipsis,color = colors.primary)

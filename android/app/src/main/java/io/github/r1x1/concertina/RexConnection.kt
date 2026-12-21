@@ -293,6 +293,20 @@ internal class RexConnection(application: Application, private val scope: Corout
                 if (foreground && restoreWorkspace) openPreferredTerminal()
             }
         }
+    private var openSerial = 0L
+    internal suspend fun verifyOpen(epoch: Long, id: String): Long? {
+        val nonce = ++openSerial
+        if (!foreground || !command("client_check","connectionEpoch" to epoch,"callId" to id,"nonce" to nonce))
+            return null
+        val checked = state.first { value ->
+            !value.connected || value.connectionEpoch != epoch ||
+                value.requests.none { it.id == id && it.verified != nonce }
+        }
+        return nonce.takeIf {
+            foreground && checked.connected && checked.connectionEpoch == epoch &&
+                checked.requests.any { it.id == id && it.verified == nonce }
+        }
+    }
     internal fun respond(epoch: Long, id: String, result: JSONObject?, refusal: String?, nonce: Long): Boolean {
         val current = state.value
         if (!foreground || !current.connected || epoch != current.connectionEpoch || current.requests.none { it.id == id }) return false

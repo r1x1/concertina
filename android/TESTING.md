@@ -119,3 +119,19 @@ For the Android round trip, pass `prompt_server` to `PromptDeviceTest` with the 
 ### Temporary sign-in forwards on Android
 
 `TemporaryForwardDeviceTest` takes `callback_server`, `callback_session`, `callback_port` and optionally `callback_route` (a host record ID). Use a disposable session with a desktop-owned terminal. Run an HTTP listener on the destination machine’s IPv4 loopback at the specified port. Allow empty preconnections. Return the two bytes `ok` with a content length and HTTP keep-alive for `GET /callback`. The phone first checks an occupied port, then reserves it and makes the request. Check that the original owner remains, the tunnel disappears and the saved forwards stay unchanged.
+
+### Program requests on Android
+
+Run `OpenDeviceTest` with `open_server` pointing at a disposable Rex instance. Its browser is a test function. The phone opens no external web pages. Once the app is connected, create a desktop-owned shell (optionally on a second host). Use a separate CLI connection to request `client.url.open` via `client.perform` with the app’s client ID, the shell’s session and block IDs and a 30-second timeout. Wait for each reply.
+
+| Destination | Expected outcome |
+| --- | --- |
+| `file:///tmp/contextless` without session or block | Unsupported |
+| `https://example.test/decline` | Refused |
+| `https://example.test/browser-failed` | Internal error |
+| `https://example.test/a%2Fb?state=1+2#frag` | Opened once. This step also works via `rex -C CLIENT_ID open URL`. |
+| A `file:` URL for a text file containing `REX_OPEN_READY` | The phone previews the file from the originating pane. |
+| `http://127.0.0.1:PORT/hello%2Fworld?q=a%2Bb` | The original path and query reach the remote HTTP listener. |
+| `https://example.test/login?redirect_uri=http%3A%2F%2F127.0.0.1%3APORT%2Fcallback` and `args.forward` with host `127.0.0.1` and that port | The exact port is active at browser launch. The callback arrives after the workspace pauses. |
+
+Serve the last two requests on the source machine. Return `ok` and close each HTTP connection. Verify the original owner and check for leftover tunnels at the end.

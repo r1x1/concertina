@@ -91,6 +91,29 @@ class FilePreviewDeviceTest {
         } finally {scope.cancel()}
     }
 
+    @Test fun requestedPreviewReportsAnAcceptedDownloadOrAnErrorWithoutAComposition() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+        val target = FileDownloadTarget(ServerProfile.create("Desktop","http://127.0.0.1"),"session","pane","/sample.txt")
+        val downloads = FileDownloads(context,scope) { item,output,progress ->
+            if (item.path != target.path) error("code=not_found")
+            (output as TransferFile.Staged).file.writeText("Preview")
+            progress(7,7)
+        }
+        try {
+            withTimeout(30_000) {
+                withContext(Dispatchers.Main) {
+                    assertEquals(PreviewDispatch.OPENED,downloads.openRequested(target))
+                    assertTrue(downloads.preview is FilePreview.Text)
+                    assertEquals(PreviewDispatch.BUSY,downloads.openRequested(target))
+                    downloads.cancel()
+                    while (downloads.active!=null) delay(25)
+                    assertEquals(PreviewDispatch.FAILED,downloads.openRequested(target.copy(path="/missing.txt")))
+                    assertNotNull(downloads.failure)
+                }
+            }
+        } finally { scope.cancel() }
+    }
+
     @Test fun pdfPagesStillRenderAfterTheTemporaryPathIsRemoved()=runBlocking {
         TemporaryDownloads.stage(context.cacheDir) {file->
             val pdf=PdfDocument()

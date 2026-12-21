@@ -196,7 +196,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         }
     }
     MessageNotice(model.images.notice) { model.images.notice = "" }
-    ClientRequestUi(model)
+    ClientRequestUi(model,::withUploadNetwork)
 }
 
 @Composable internal fun RejectedPasteNotice(dismiss: () -> Unit) {

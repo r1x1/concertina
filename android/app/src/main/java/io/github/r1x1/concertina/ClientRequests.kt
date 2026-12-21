@@ -21,6 +21,7 @@ class ClientRequest private constructor(
             val content = runCatching {
                 when (item.optString("kind")) {
                     "prompt" -> RexPrompt.parse(item)
+                    "open" -> RexOpen.parse(item)
                     else -> UnsupportedRequest
                 }
             }.getOrDefault(UnsupportedRequest)
@@ -121,6 +122,7 @@ internal class LiveRequest(
     var call by mutableStateOf(initial)
         private set
     val draft = (initial.content as? RexPrompt)?.let(::PromptDraft)
+    val opening = initial.content as? RexOpen
     var hidden by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var error by mutableStateOf("")
@@ -150,6 +152,7 @@ internal class LiveRequest(
 
 /** Keep several servers' calls distinct, even when both call IDs are "1". */
 internal class RequestInbox(private val onFocusChange: () -> Unit) {
+    var notice by mutableStateOf("")
     var entries by mutableStateOf<List<LiveRequest>>(emptyList())
         private set
     var selected by mutableStateOf<LiveRequest?>(null)

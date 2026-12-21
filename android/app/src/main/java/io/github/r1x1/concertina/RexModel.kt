@@ -688,7 +688,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         }
         val running = transfers.active.filter { it.pane.server.id == id }
         return ServerUrlChangeImpact(
-            removesForwards=PortForwards.items.any {it.serverId==id},
+            removesForwards=PortForwards.all.any {it.serverId==id},
             cancelsUpload=uploading || running.any { it.upload },
             cancelsDownload=running.any { !it.upload } || downloads.active?.server?.id==id || downloads.pendingSave?.server?.id==id,
         )
@@ -734,6 +734,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
 
     fun disconnectServer(id: String) {
         requests.remove(id)
+        PortForwards.all.filter { it.temporary && it.serverId==id }.forEach { PortForwards.stop(getApplication(),it.id) }
         if (inspection?.server?.id == id) closeInspection()
         rememberedConnections=rememberedConnections-id;persist()
         connections[id]?.let {it.releaseControl();it.disconnect()}

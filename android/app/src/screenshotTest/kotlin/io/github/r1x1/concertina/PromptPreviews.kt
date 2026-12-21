@@ -23,3 +23,15 @@ import com.android.tools.screenshot.PreviewTest
     val prompt = RexPrompt("Choose a branch name", "new_branch",0,"Branch name","feature/","Create",false,false,false,emptyList())
     PreviewTheme { PromptContent(PromptDraft(prompt),false,"") {} }
 }
+
+@PreviewTest
+@Preview(name = "phone",widthDp = 300)
+@Preview(name = "large",widthDp = 264,fontScale = 1.65f,uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable fun SignInRequest() {
+    val request = RexOpen.parse(org.json.JSONObject("""{
+        "action":"client.url.open","source":{"name":"rex","kind":"cli","requester":"client:12345678",
+        "session":"s","window":"w","block":"p","sessionLabel":"Concertina","windowLabel":"Sign in",
+        "blockLabel":"Shell","host":"vm"},"args":{"forward":{"host":"localhost","port":4567},
+        "url":"https://example.test/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A4567%2Freturn"}}"""))
+    PreviewTheme { OpenDetails(request,"Studio · Builder") }
+}
