@@ -27,6 +27,10 @@ Concertina is an independent, unofficial client for Superlogical Rex. It runs on
 - **Full layout management**: Create, rename, split, reorder, and close sessions, tabs, and panes; move running tabs between sessions on the same server; dock or minimize floating panes.
 - **Touch navigation**: Swipe horizontally to switch tabs (and pull further at the ends to switch sessions), two-finger swipe right to open **Workspace**, or jump between panes via the pane overview map.
 
+### Activity and requests
+- Open [Workspace → Activity](android/README.md#review-work-without-taking-control) to see updates across servers. Inspect, search or share output without resizing the desktop terminal. Choose **Take control** when you want to type.
+- [Answer live prompts](android/README.md#answer-a-rex-prompt) from Rex actions. Review the destination before letting a program [open a link, preview a file or start a browser sign-in](android/README.md#open-a-link-or-file-from-a-program).
+
 ### Mobile Keyboard & Input
 - **Customizable keyboard bar**: Quick access to `Esc`, `Ctrl`, `Alt`, `Shift`, `Tab`, a slide-to-repeat **arrow joystick**, a **Symbols** picker, custom Ctrl shortcuts, text **macros**, and a customizable **Fn** menu.
 - **Program-aware ergonomics**: Context-aware Enter/Send actions for interactive tools, optional terminal voice typing, and large clipboard sharing (up to 1 MiB for explicit copies).
@@ -37,7 +41,8 @@ Concertina is an independent, unofficial client for Superlogical Rex. It runs on
 - **Sensible defaults**: SSH private keys are encrypted with **Android Keystore**, SSH host fingerprints require explicit trust, remote clipboard writes are off by default, and cleartext HTTP/WS is restricted to loopback (`127.0.0.1` / `[::1]`).
 
 ### Remote Files, Previews & Transfers
-- **Remote file browser**: Open any terminal's working directory via **⋮ → Files**, filter entries, upload files or folders, and download single files, multi-selections, or folders concurrently.
+- Use **⋮ → Files** to browse a shell’s working directory, upload files or folders, and download multiple selections. Choose **Open folder in Rex tab** to keep a file browser in the session.
+- [Choose a pane type and host](android/README.md#choose-a-pane-type-and-host) on servers that support hosted shells and terminal plugins. Files, attachments and forwards follow the selected pane’s host.
 - **Terminal attachments**: Attach files or paste images directly into a controlled pane so Rex inserts the remote path for you.
 - **Offline file previews**: Tap remote file paths (including `:42` and `#L42-L48` ranges, plus WSL drive mapping on Windows servers) to preview syntax-highlighted code and logs, Markdown, HTML, SVG, images, video/audio, PDFs, JSON, CSV/TSV tables, DOCX/PPTX/XLSX documents (read-only, no macros or formula evaluation), and ZIP archives.
 
