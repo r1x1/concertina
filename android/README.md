@@ -54,7 +54,7 @@ Explicit command and output copies support up to 1 MiB of UTF-8 text. Remote cli
 
 ## Activity and alerts
 
-Open **Workspace → Activity** to see program reports across connected servers. Tasks that need you come first, whichever server they are on. Show **All** or **Unread**, or search by server, task, program, message or location. Child tasks stay with the pane that reported them. **Needs you** means the program reported a blocked task. A report alone cannot accept a reply.
+Open **Workspace → Activity** to see program reports across connected servers. Tasks that need you come first, whichever server they are on. Show **All** or **Unread**, or search by server, task, program, message or location. Workspace reopens on the tab you last used, **Sessions** or **Activity**. Child tasks stay with the pane that reported them. **Needs you** means the program reported a blocked task. A report alone cannot accept a reply.
 
 Tap a report or an alert to open its terminal directly. This requests control and can resize the terminal on another device. To check status without switching panes, stay in Activity. Updates are marked as read when their pane is visible.
 

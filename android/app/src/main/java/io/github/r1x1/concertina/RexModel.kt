@@ -33,6 +33,7 @@ internal const val DEFAULT_SEPARATE_SEND_AND_NEWLINE = true
 
 class RexModel @JvmOverloads constructor(application: Application, preferenceName: String="rex") : AndroidViewModel(application) {
     internal var openFocusedPane by mutableStateOf(false)
+    /** True only while Activity is on screen. [activityTab] holds the saved tab choice. */
     internal var activityOpen by mutableStateOf(false)
         private set
     internal val requests = RequestInbox {
@@ -282,6 +283,13 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal fun showSidebar(shown: Boolean) {
         sidebarShown = shown
         preferences.edit { putBoolean("workspace_sidebar_shown", shown) }
+    }
+    internal var activityTab by mutableStateOf(preferences.getBoolean("workspace_activity_tab", false))
+        private set
+    internal fun selectActivityTab(selected: Boolean) {
+        activityTab = selected
+        preferences.edit { putBoolean("workspace_activity_tab", selected) }
+        showActivity(selected)
     }
     internal var immersiveStatusBar by mutableStateOf(preferences.getBoolean("immersive_status_bar",false))
         private set

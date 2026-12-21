@@ -293,8 +293,14 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val windowSize = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.let { it.width / density to it.height / density } }
     val wide = windowSize.first >= WideWorkspaceWidth
     val pinned = wide && model.sidebarShown
-    LaunchedEffect(pinned) { model.pinWorkspace(pinned) }
     val browsing = (browserOpen && !model.openFocusedPane && !pinned) || noPane || disconnected
+    val activityShown = model.activityTab && !preview && (browsing || pinned)
+    LaunchedEffect(model, pinned, activityShown, model.activityOpen) {
+        // Close Activity before unpinning, and pin before opening it, so the terminal never loses input.
+        if (!activityShown) model.showActivity(false)
+        model.pinWorkspace(pinned)
+        model.showActivity(activityShown)
+    }
     val canReturnToPane = browserReturnTarget == paneTarget && when {
         recovery != null -> true
         ready || preview -> block != null
@@ -424,7 +430,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null &&
         creationTarget == null && actionTarget == null && model.requests.selected == null
-    val showingPane=!browsing && workspaceVisible && (pinned || !model.activityOpen)
+    val showingPane=!browsing && workspaceVisible
     if (state.connected && (recovery == null || browsing)) {
         key(state.errorCommand) {
             MessageNotice(state.error, error = true, active = workspaceVisible && state.showCommandError(browsing))
@@ -442,7 +448,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     WaitingTaskNotice(model.taskNotices.waiting, active = showingPane, onDismiss = model.taskNotices::clear,
         onOpen = { model.openAlert(AlertDestination(it.server, it.record)) },
-        onShowAll = { dismissInput(); openWorkspaceFromPane(); model.showActivity(true) })
+        onShowAll = { dismissInput(); openWorkspaceFromPane(); model.selectActivityTab(true) })
     if (showingPane) {
         DisposableEffect(client, paneTarget) { onDispose { model.terminalNotice = "" } }
         MessageNotice(model.terminalNotice) { model.terminalNotice = "" }

@@ -983,6 +983,32 @@ class WorkspaceBrowserTest {
         ui.onNodeWithText("Test Mac").assertIsDisplayed()
     }
 
+    @Test fun activityChoiceSurvivesClosingTheWorkspaceAndRestarting() {
+        show()
+        fun reopen(restart: Boolean) {
+            ui.runOnIdle { browserVisible = false }
+            ui.onNodeWithText("Workspace").assertDoesNotExist()
+            ui.runOnIdle {
+                // Opening a pane takes Activity off screen without changing the chosen tab.
+                model.showActivity(false)
+                if (restart) {
+                    model = RexModel(app, preferences)
+                    store.put("browser", model)
+                    assertFalse(model.activityOpen)
+                }
+                browserVisible = true
+            }
+        }
+        ui.onNodeWithText("Activity").performClick().assertIsSelected()
+        reopen(restart = false)
+        ui.onNodeWithText("Activity").assertIsSelected()
+        reopen(restart = true)
+        ui.onNodeWithText("Activity").assertIsSelected()
+        ui.onNodeWithText("Sessions").performClick().assertIsSelected()
+        reopen(restart = true)
+        ui.onNodeWithText("Sessions").assertIsSelected()
+    }
+
     @Test fun expandedSessionShowsItsTabsAndPanesDirectlyBeneathIt() {
         show(sessions=targets.take(1), catalog=sources.take(1))
         val header = ui.onNodeWithText("Work").getUnclippedBoundsInRoot()

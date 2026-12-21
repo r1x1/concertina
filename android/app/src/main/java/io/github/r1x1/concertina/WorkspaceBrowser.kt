@@ -160,7 +160,7 @@ internal fun mergeWorkspaceCatalog(
     onCreatePane: (String) -> Unit = { client.createPane(it) },
 ) {
     val preview = state.phase == "preview"
-    val activityMode = model.activityOpen && !preview
+    val activityMode = model.activityTab && !preview
     val server = if (preview && activeServer == ServerProfile.Empty) activeServer.copy(label = "On this device") else activeServer
     val currentId = if (preview) "preview" else session
     val search = query.isNotBlank()
@@ -483,7 +483,7 @@ internal fun mergeWorkspaceCatalog(
             if (mode != activityMode) {
                 focusManager.clearFocus()
                 onQuery("")
-                model.showActivity(mode)
+                model.selectActivityTab(mode)
             }
         }
         HorizontalDivider(
@@ -493,7 +493,6 @@ internal fun mergeWorkspaceCatalog(
         // A partial swipe composes the drawer before the terminal loses focus.
         if (visibleToUser && !besideTerminal) ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
         if (activityMode) {
-            BackHandler(enabled = visibleToUser && query.isBlank()) { model.showActivity(false) }
             ActivityList(model.activitySources, query, onServers, compact, model.requests) { profile, report ->
                 focusManager.clearFocus()
                 onQuery("")
