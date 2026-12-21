@@ -19,9 +19,16 @@ pub const UNDO_CLOSE_API_REVISION: u64 = 23;
 pub const PROGRAM_RESUME_API_REVISION: u64 = 24;
 pub const IDEMPOTENT_CREATION_API_REVISION: u64 = 26;
 pub const TIMED_UNDO_API_REVISION: u64 = 33;
+pub const PLUGIN_RESTART_API_REVISION: u64 = 44;
 pub const BLOCK_UI_API_REVISION: u64 = 47;
 pub const BLOCK_HOST_API_REVISION: u64 = 48;
 pub const WORKSPACE_API_REVISION: u64 = 57;
+
+/// Revisions 45–47 can place a block elsewhere without identifying its host
+/// in a view. Before 45 every block runs on the session server.
+pub fn pane_hosts_known(revision: u64) -> bool {
+    !(45..BLOCK_HOST_API_REVISION).contains(&revision)
+}
 
 // A bootstrap view covers layout changes, never an outstanding RPC directed
 // at this client. Preserve both requests and the events that withdraw them.

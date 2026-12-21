@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ServersTest {
+    @Test fun onlyTheNegotiatedRevisionDeterminesWhetherPaneHostsCanBeIdentified() {
+        for (revision in listOf(7L,31L,44L,45L,46L,47L,48L,57L)) {
+            val info=RexServerInfo(apiRevision=57,negotiatedRevision=revision)
+            assertEquals(revision !in 45L..47L,info.paneHostsKnown)
+        }
+    }
+
     @Test fun disabledProfilesKeepTheirPlaceButSuspendRememberedConnections() {
         val old = SavedServers.decode("""[{"id":"a","endpoint":"https://a"}]""", "").single()
         assertTrue(old.enabled)

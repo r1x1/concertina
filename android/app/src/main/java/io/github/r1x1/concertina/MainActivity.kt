@@ -336,7 +336,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         showPane()
     }
     fun launchPane(anchor: String = "", afterTab: String? = null) {
-        if (!state.catalog.customizable) {
+        if (!state.catalog.customizable && state.serverInfo.paneHostsKnown) {
             if (anchor.isNotEmpty()) client.createPane(anchor)
             else if (client.createTab(afterTab)) returnToPane()
             return
@@ -345,7 +345,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         val source = if (anchor.isEmpty()) block else windows.firstNotNullOfOrNull { w -> w.blocks.find { it.id == anchor } }
         val kind = if (anchor.isEmpty()) CreationKind.TAB else CreationKind.SPLIT
         creationTarget = CreationTarget(kind, model.activeServer, state.connectionEpoch, session, anchor,
-            source?.details?.host.orEmpty(), afterTab)
+            source?.details?.host?.takeIf { state.serverInfo.paneHostsKnown }.orEmpty(), afterTab)
     }
     fun focusPaneTarget(id: String): Boolean {
         if (!preview && !client.focusPane(id)) return false
@@ -471,6 +471,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         val active=ready && showingPane && selected==state.selectedBlock && session.isNotBlank()
         val server=model.activeServer
         when {
+            (file!=null || local!=null) && active && !state.serverInfo.paneHostsKnown ->
+                model.terminalNotice=UnknownPaneHost
             file!=null && active && block?.details?.shell != true ->
                 model.terminalNotice="Open this file from a shell pane."
             file!=null && active && block != null -> {
@@ -590,7 +592,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 if (!overviewOpen) dismissInput()
                                 overviewOpen = !overviewOpen
                             }) else null,
-                            onNewTab = { overviewOpen = false; client.createTab(afterTab = window?.id) },
+                            onNewTab = {
+                                overviewOpen = false
+                                if (state.serverInfo.paneHostsKnown) client.createTab(afterTab = window?.id)
+                                else launchPane(afterTab = window?.id)
+                            },
                             onBrowser = ::openWorkspaceFromPane,
                             onSelectPane = { id ->
                                 overviewOpen = false
@@ -643,12 +649,13 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         programResume = if (resume) state.programResume else null,
                                         triggerBounds = trigger,
                                         block = block.details,
+                                        hostKnown = state.serverInfo.paneHostsKnown,
                                         onInspect = if (!preview) ({
                                             dismissInput()
                                             model.inspect(PaneInspection(model.activeServer,session,block.id))
                                         }) else null,
-                                        onNewTab = if (state.catalog.customizable) ({ launchPane(afterTab = window.id) }) else null,
-                                        onSplit = if (state.catalog.customizable) ({ launchPane(anchor = block.id) }) else null,
+                                        onNewTab = if (state.catalog.customizable || !state.serverInfo.paneHostsKnown) ({ launchPane(afterTab = window.id) }) else null,
+                                        onSplit = if (state.catalog.customizable || !state.serverInfo.paneHostsKnown) ({ launchPane(anchor = block.id) }) else null,
                                         onActions = if (state.catalog.forBlock(block.details).isNotEmpty())
                                             ({ dismissInput(); actionTarget = state }) else null,
                                     )
@@ -765,7 +772,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             }
         }
     }
-    val discoverPorts = page == Page.FORWARDS && ready && block?.details?.shell == true && currentSession &&
+    val discoverPorts = page == Page.FORWARDS && ready && state.serverInfo.paneHostsKnown &&
+        block?.details?.shell == true && currentSession &&
         selected == state.selectedBlock && !preview
     if (discoverPorts) DisposableEffect(client, session, selected, state.connectionEpoch, state.navigationId) {
         client.watchPorts(state, true)

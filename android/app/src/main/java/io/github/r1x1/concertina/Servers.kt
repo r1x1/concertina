@@ -109,6 +109,8 @@ data class RexServerInfo(
     val negotiatedRevision: Long? = null,
 ) {
     val windows: Boolean get() = platform.substringBefore('_') == "windows"
+    // Rex 45–47 supports hosted panes without returning a host record in views.
+    val paneHostsKnown: Boolean get() = negotiatedRevision !in 45L..47L
 
     val platformLabel: String get() {
         val system = when (val name = platform.substringBefore('_')) {

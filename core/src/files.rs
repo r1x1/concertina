@@ -179,6 +179,8 @@ impl Transfer<'_> {
             let setup = async {
                 let mut control = Control::connect_reader(self.endpoint.clone()).await?;
                 control.attach(self.session).await?;
+                ensure!(crate::control::pane_hosts_known(control.revision()),
+                    "Rex API 48 is needed to identify the pane host for file transfers");
                 let source = control.describe_block(self.session, self.pane).await?;
                 ensure!(self.route.is_empty() || control.revision() >= crate::control::BLOCK_HOST_API_REVISION,
                     "Hosted file transfers require Rex API 48");

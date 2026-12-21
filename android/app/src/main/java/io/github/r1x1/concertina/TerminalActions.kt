@@ -14,6 +14,8 @@ internal fun WindowItem.terminalCloseTarget(session: String, block: String, titl
     if (blocks.size == 1) TerminalCloseTarget(session, id, title, true, listOf(block))
     else TerminalCloseTarget(session, block, paneTitle, false, listOf(block))
 
+internal const val UnknownPaneHost = "Files and forwarding need Rex API 48 to identify this pane’s host."
+
 @Composable internal fun TerminalActions(
     title: String,
     server: String,
@@ -33,6 +35,7 @@ internal fun WindowItem.terminalCloseTarget(session: String, block: String, titl
     programResume: ProgramResumeStatus?,
     triggerBounds: Rect,
     block: BlockDetails = BlockDetails(),
+    hostKnown: Boolean = true,
     onNewTab: (() -> Unit)? = null,
     onSplit: (() -> Unit)? = null,
     onActions: (() -> Unit)? = null,
@@ -67,6 +70,7 @@ internal fun WindowItem.terminalCloseTarget(session: String, block: String, titl
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (!hostKnown && block.shell) Text(UnknownPaneHost,style = SettingsType.detail,color = colors.onSurfaceVariant)
             programResume?.let { status ->
                 Text(status.summary(), style = SettingsType.detail, color = colors.onSurfaceVariant)
             }
@@ -95,19 +99,19 @@ internal fun WindowItem.terminalCloseTarget(session: String, block: String, titl
             onDismiss()
             onPaste()
         }
-        if (block.shell) MenuAction("Attach file", ChromeIcon.FILE, enabled = controlled) {
+        if (hostKnown && block.shell) MenuAction("Attach file", ChromeIcon.FILE, enabled = controlled) {
             onDismiss()
             onFile()
         }
-        if (block.shell) MenuAction("Attach image", ChromeIcon.IMAGE, enabled = controlled) {
+        if (hostKnown && block.shell) MenuAction("Attach image", ChromeIcon.IMAGE, enabled = controlled) {
             onDismiss()
             onImage()
         }
-        if (block.shell) MenuAction("Files", ChromeIcon.FOLDER, enabled = ready) {
+        if (hostKnown && block.shell) MenuAction("Files", ChromeIcon.FOLDER, enabled = ready) {
             onDismiss()
             onFiles()
         }
-        if (block.shell) MenuAction("Port forwarding", ChromeIcon.FORWARD, enabled = ready) {
+        if (hostKnown && block.shell) MenuAction("Port forwarding", ChromeIcon.FORWARD, enabled = ready) {
             onDismiss()
             onForwards()
         }

@@ -38,7 +38,7 @@ internal suspend fun acceptOpen(
             val route = open.source.route(state.catalog)
             // These transitional revisions accept host IDs but omit them from
             // session views. A dependent operation could reach the wrong host.
-            if (open.needsNetwork && state.serverInfo.negotiatedRevision in 45L..47L)
+            if (open.needsNetwork && !state.serverInfo.paneHostsKnown)
                 return@withTimeout decline("Rex can’t identify this pane’s host. Update the server to open this link.","not_supported")
             suspend fun reserve(port: RequestedPort, lifetime: ForwardLifetime): PortForward {
                 val item = PortForwards.reserve(entry.server,open.source.session,route,port.host,port.port,lifetime)

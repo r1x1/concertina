@@ -3336,13 +3336,16 @@ impl Actor {
         } else { &self.selected_block };
         let route = |id: &str| blocks::find(&self.windows, id)
             .and_then(|b| b["details"]["host"].as_str()).unwrap_or("");
-        let inherited = if value["type"] == "new_session" { "" } else { route(source) };
+        let known = concertina_core::control::pane_hosts_known(revision);
+        ensure!(known || value["type"] == "new_session" || launch["host"] == "",
+            "Rex cannot identify this pane’s host. Choose the session server to continue.");
+        let inherited = if value["type"] == "new_session" || !known { "" } else { route(source) };
         let host = launch["host"].as_str().unwrap_or(inherited);
         self.discovery.catalog.check_launch(revision, host, flavor)?;
         let mut layout = if flavor == crate::discovery::DEFAULT_FLAVOR {
             // Preserve selected-directory inheritance only on the same host.
             let mut pane = if route(&self.selected_block) == host { &self.selected_block } else { source };
-            if route(pane) != host || blocks::find(&self.windows,pane).is_some_and(|b| !blocks::shell(b)) {
+            if !known || route(pane) != host || blocks::find(&self.windows,pane).is_some_and(|b| !blocks::shell(b)) {
                 pane = "";
             }
             let windows = if host.is_empty() { self.server_version.is_windows() }
@@ -3364,7 +3367,8 @@ impl Actor {
 
     fn pane_windows(&self, id: &str) -> bool {
         let block = blocks::find(&self.windows, id);
-        if block.is_none_or(|b| b["details"]["host"].is_null()) {
+        let known = self.control.as_ref().is_none_or(|c| concertina_core::control::pane_hosts_known(c.revision()));
+        if known && block.is_none_or(|b| b["details"]["host"].is_null()) {
             return self.server_version.is_windows();
         }
         self.metadata.get(&crate::activity::pane_key(&self.selected_session, id))

@@ -54,6 +54,10 @@ internal fun CreationTarget.valid(state: AppState) = state.connected && !state.c
                     OutlinedTextField(name, { name = it; rejected = false }, Modifier.fillMaxWidth(),
                         label = { Text("Name (optional)") }, singleLine = true, isError = nameError != null)
                 }
+                if (!state.serverInfo.paneHostsKnown && target.kind!=CreationKind.SESSION) {
+                    Text("Rex can’t identify the current pane’s host. This pane starts on the session server without inheriting a directory.",
+                        style = SettingsType.detail)
+                }
                 BlockLaunchFields(catalog, target.server.label, host, selected, values,
                     onHost = { host = it; rejected = false },
                     onFlavor = { selected = it; rejected = false },

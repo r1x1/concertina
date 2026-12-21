@@ -28,6 +28,8 @@ Choose **File browser** and optionally set the working directory. The browser st
 
 Panes that supply a terminal UI work with the same keyboard and touch controls as a shell. **Pane actions** lists available creator actions. Review the action before running it. A pane that’s starting, unavailable or unsupported keeps its place. **Refresh pane** checks its status again.
 
+Rex API 45–47 can omit a pane’s host. With those versions, create new panes explicitly on the session server. Update to API 48 or later to restore host-aware Files, attachments, localhost links and port detection.
+
 ## Control a terminal
 
 Opening a live terminal requests control and resizes the shared terminal to fit your screen. Use **⋮ → Release control** to watch or **⋮ → Take control** to type again. During [connection recovery](../docs/connection-recovery.md), input pauses and Workspace stays available. Check the terminal before repeating unconfirmed input.

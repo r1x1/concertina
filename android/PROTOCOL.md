@@ -21,6 +21,8 @@ The negotiated revision in each welcome determines which features that connectio
 
 Pane close requests ask for 60 seconds of retention at revision 33 and above. Revisions 23–32 use the original boolean flag. The Undo button expires after 55 seconds. Closing a tab is permanent. Creation requests with a retry key may retry a missing reply once on the same socket. Disconnects, server rejections, input and tab moves never trigger that retry.
 
+At revisions 45–47 a pane can live elsewhere while views omit the host record. Concertina offers explicit creation on the session server, skips directory inheritance and withholds host-dependent pane and plugin operations. At 44 and earlier, panes run on the session server. Restarting a plugin requires revision 44 or later and a confirmed local connection.
+
 ## Rex data streams
 
 From revision 8 the workspace uses `session.bootstrap` to subscribe, list sessions and restore the saved session with a terminal ticket. Revision 7 and a fresh connection after rejected bootstrap use `session.attach_all` and `session.attach`. Missing or expired tickets fall back to `data.connect`. A separate [WebSocket](../core/src/data.rs) at `/api/data` uses `rex.data.terminal.v1`. Libghostty restores the initial snapshot and applies subsequent terminal output. [Stream recovery](../docs/connection-recovery.md) uses a reconnect token and byte offset.

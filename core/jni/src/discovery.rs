@@ -2,7 +2,10 @@
 //! on the native side and discard host endpoints, diagnostics and process data.
 use crate::blocks;
 use anyhow::{Context, Result, ensure};
-use concertina_core::control::{BLOCK_HOST_API_REVISION, BLOCK_UI_API_REVISION, Control};
+use concertina_core::control::{
+    BLOCK_HOST_API_REVISION, BLOCK_UI_API_REVISION, Control, PLUGIN_RESTART_API_REVISION,
+    pane_hosts_known,
+};
 use serde_json::{Value, json};
 use std::{
     future::{Future, pending},
@@ -27,19 +30,29 @@ pub struct Catalog {
     actions: Vec<Value>,
 }
 
+fn can_restart(revision: u64, local: bool) -> bool {
+    local && revision >= PLUGIN_RESTART_API_REVISION && pane_hosts_known(revision)
+}
+
 impl Discovery {
     pub async fn refresh(&mut self, control: &mut Control) {
-        if control.revision() < BLOCK_UI_API_REVISION {
+        let creators_supported = control.revision() >= BLOCK_UI_API_REVISION;
+        let local = can_restart(control.revision(), self.local);
+        if !creators_supported && !local {
             return;
         }
         if self.pending.is_some() {
             self.changed = true;
             return;
         }
-        let creators = control
-            .start_call("block_creator.list", json!({}))
-            .await
-            .ok();
+        let creators = if creators_supported {
+            control
+                .start_call("block_creator.list", json!({}))
+                .await
+                .ok()
+        } else {
+            None
+        };
         let supported = control.revision() >= BLOCK_HOST_API_REVISION;
         let hosts = if supported {
             control.start_call("hosts.list", json!({})).await.ok()
@@ -47,7 +60,6 @@ impl Discovery {
             None
         };
         let status = control.start_call("server.status", json!({})).await.ok();
-        let local = self.local;
         let generation = self.catalog.summary["generation"]
             .as_u64()
             .unwrap_or_default()
@@ -60,7 +72,11 @@ impl Discovery {
                 }
             }
             Catalog::parse(
-                read(creators).await,
+                if creators_supported {
+                    read(creators).await
+                } else {
+                    json!({"creators":[]})
+                },
                 if supported {
                     read(hosts).await
                 } else {
@@ -246,6 +262,18 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restarting_requires_both_a_local_connection_and_a_known_pane_host() {
+        for revision in [31, 43, 44, 45, 46, 47, 48, 57] {
+            assert!(!can_restart(revision, false));
+            assert_eq!(
+                can_restart(revision, true),
+                matches!(revision, 44 | 48 | 57)
+            );
+            assert_eq!(pane_hosts_known(revision), !matches!(revision, 45..=47));
+        }
+    }
 
     fn example(local: bool) -> Catalog {
         Catalog::parse(

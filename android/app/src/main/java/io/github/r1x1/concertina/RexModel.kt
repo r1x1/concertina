@@ -96,6 +96,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal fun imageTarget(): ImageTarget? {
         val client=activeClient;val state=client.state.value
         if(reviewing || !foreground || client.openingSession || !state.connected || !state.controlled || state.creating || client.navigationRequest.pending || state.selectedBlock.isBlank()) return null
+        if (!state.serverInfo.paneHostsKnown) return null
         val route = state.activeBlock?.details?.takeIf { it.shell }?.route ?: return null
         val program=state.programs[state.selectedBlock] ?: ProgramIdentity.Terminal
         return ImageTarget(activeServerId,activeServer.endpoint,state.selectedSession,state.selectedBlock,
