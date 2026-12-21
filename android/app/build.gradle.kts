@@ -47,17 +47,19 @@ android {
             applicationIdSuffix = if(providers.gradleProperty("renderBench").orNull=="true") ".renderbench" else ".debug"
         }
         release {
+            versionNameSuffix = "-development"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         create("stable") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".stable"
+            versionNameSuffix = "-stable"
             matchingFallbacks += "release"
         }
         create("optimized") {
             initWith(getByName("release"))
+            versionNameSuffix = null
             applicationIdSuffix = ".benchmark"
             signingConfig=signingConfigs.getByName("debug")
             matchingFallbacks += "release"

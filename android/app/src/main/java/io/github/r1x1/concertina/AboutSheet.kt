@@ -22,7 +22,12 @@ import androidx.compose.ui.unit.dp
 
 internal data class AppBuildInfo(val version: String,val number: Int,val type: String,val revision: String,val modified: Boolean) {
     val commit: String get()=revision+if(modified) " (local changes)" else ""
-    val description: String get()="Concertina $version (build $number)\n$type · $commit"
+    val versionLine: String get()="$version (build $number)"
+    val revisionLine: String get()=when(type) {
+        "release", "stable" -> "Revision $commit"
+        else -> "$type · $commit"
+    }
+    val description: String get()="Concertina $versionLine\n$revisionLine"
     companion object {
         val current get()=AppBuildInfo(BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE,BuildConfig.BUILD_TYPE,BuildConfig.GIT_REVISION,BuildConfig.LOCAL_CHANGES)
     }
@@ -61,9 +66,9 @@ internal data class AppBuildInfo(val version: String,val number: Int,val type: S
                 Text(stringResource(R.string.app_name),style=SettingsType.title,textAlign=TextAlign.Center)
                 Text(stringResource(R.string.app_subtitle),style=SettingsType.body,textAlign=TextAlign.Center,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${info.version} (build ${info.number})",style=SettingsType.detail,textAlign=TextAlign.Center,
+                Text(info.versionLine,style=SettingsType.detail,textAlign=TextAlign.Center,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${info.type} · ${info.commit}",style=SettingsType.detail,textAlign=TextAlign.Center,
+                Text(info.revisionLine,style=SettingsType.detail,textAlign=TextAlign.Center,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))

@@ -19,3 +19,21 @@ fun SettingsRows() {
         }
     }
 }
+
+@PreviewTest
+@Preview(name = "development", widthDp = 320, heightDp = 600, fontScale = 1.5f)
+@Composable
+fun DevelopmentAbout() {
+    PreviewTheme {
+        AboutContent(AppBuildInfo("2026.12.21-development", 12, "release", "1234567890", false), {}, {}, {})
+    }
+}
+
+@PreviewTest
+@Preview(name = "stable", widthDp = 360, heightDp = 600, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun StableAbout() {
+    PreviewTheme {
+        AboutContent(AppBuildInfo("2026.12.21-stable", 12, "stable", "1234567890", false), {}, {}, {})
+    }
+}

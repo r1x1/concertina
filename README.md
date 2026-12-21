@@ -55,12 +55,14 @@ Concertina is an independent, unofficial client for Superlogical Rex. It runs on
 
 ### Download a prebuilt APK
 
-Choose a rolling release below. You can install both apps on one device. Each keeps its own servers and settings. If you already use the development build, choose **Development** to update it in place.
+Stable and Development are release channels for **Concertina** (`io.github.r1x1.concertina`). Both use the same installation, servers and settings. To switch channels, install a build with the same or a higher build number. You can check your version and build number in **Settings → About**.
 
-| Release | App name | APK | Android package |
-| --- | --- | --- | --- |
-| [Stable](https://github.com/r1x1/concertina/releases/tag/stable) | Concertina Stable | `concertina-stable-<sha>.apk` | `io.github.r1x1.concertina.stable` |
-| [Development](https://github.com/r1x1/concertina/releases/tag/development) | Concertina | `concertina-release-<sha>.apk` | `io.github.r1x1.concertina` |
+| Channel | APK | Version |
+| --- | --- | --- |
+| [Stable](https://github.com/r1x1/concertina/releases/tag/stable) | `concertina-stable-<sha>.apk` | `YYYY.MM.DD-stable` |
+| [Development](https://github.com/r1x1/concertina/releases/tag/development) | `concertina-release-<sha>.apk` | `YYYY.MM.DD-development` |
+
+If you installed the older `io.github.r1x1.concertina.stable` package, its data stays in that installation. Keep it until you’ve set up and checked your connections in Concertina.
 
 1. Download the APK from your chosen release.
 2. *(Optional)* Verify the signing certificate using the downloaded file's path.

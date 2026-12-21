@@ -30,7 +30,12 @@ class AboutSheetTest {
         assertEquals("Concertina", context.applicationInfo.loadLabel(context.packageManager).toString())
         assertEquals(installed.versionName,info.version)
         assertEquals(installed.longVersionCode,info.number.toLong())
-        assertTrue(info.version.matches(Regex("[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}")))
+        val suffix=when(info.type) {
+            "release" -> "-development"
+            "stable" -> "-stable"
+            else -> ""
+        }
+        assertTrue(info.version.matches(Regex("[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}$suffix")))
         assertTrue(info.revision=="unknown" || info.revision.matches(Regex("[0-9a-f]{7,40}")))
         var copied=""
         ui.setContent {MaterialTheme {AboutContent(info,{},{copied=it},{})}}
@@ -38,12 +43,12 @@ class AboutSheetTest {
         ui.onNodeWithText("A mobile terminal for Superlogical Rex").assertIsDisplayed()
         ui.onNodeWithText("Copyright",substring=true).assertDoesNotExist()
         ui.onNodeWithText("${info.version} (build ${info.number})").assertIsDisplayed()
-        ui.onNodeWithText("${info.type} · ${info.commit}").assertIsDisplayed()
+        ui.onNodeWithText(info.revisionLine).assertIsDisplayed()
         ui.onNodeWithText("Copy build info").performClick()
         ui.runOnIdle {
             assertTrue(copied.startsWith("Concertina "))
             assertTrue(copied.contains(info.version));assertTrue(copied.contains("build ${installed.longVersionCode}"))
-            assertTrue(copied.contains(info.type));assertTrue(copied.contains(info.commit))
+            assertTrue(copied.contains(info.revisionLine))
         }
     }
     @Test fun aboutOffersOnlyBuildCopyAndIssueReportingAndCloses() {
@@ -59,7 +64,7 @@ class AboutSheetTest {
     }
 
     @Test fun wrappedIdentityAndBuildMetadataStayCentered() {
-        val info=AppBuildInfo("2026.11.03",2026110301,"release","1234567890",true)
+        val info=AppBuildInfo("2026.11.03-development",2026110301,"release","1234567890",true)
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,fontScale=2f)) {
                 MaterialTheme {
@@ -67,7 +72,7 @@ class AboutSheetTest {
                 }
             }
         }
-        val lines=listOf("A mobile terminal for Superlogical Rex","${info.version} (build ${info.number})","${info.type} · ${info.commit}")
+        val lines=listOf("A mobile terminal for Superlogical Rex",info.versionLine,info.revisionLine)
         for(line in lines) {
             val layout=mutableListOf<TextLayoutResult>()
             ui.onNodeWithText(line).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {it(layout)}
@@ -78,5 +83,5 @@ class AboutSheetTest {
 }
 
 @androidx.compose.runtime.Composable private fun AboutSheetForTest(onClose: ()->Unit,onOpen: (String)->Unit) {
-    AboutContent(AppBuildInfo("2026.11.03",2,"release","1234567890",false),onClose,{},onOpen)
+    AboutContent(AppBuildInfo("2026.11.03-stable",2,"stable","1234567890",false),onClose,{},onOpen)
 }

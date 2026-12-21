@@ -26,8 +26,7 @@ def main():
     parser.add_argument("--signer-sha256")
     parser.add_argument("--variant", choices=("release", "stable"), default="release")
     args=parser.parse_args()
-    stable = args.variant == "stable"
-    package = "io.github.r1x1.concertina" + (".stable" if stable else "")
+    package = "io.github.r1x1.concertina"
     apk=ROOT / args.apk
     env = os.environ.copy()
     studio = Path("/Applications/Android Studio.app/Contents/jbr/Contents/Home")
@@ -46,7 +45,10 @@ def main():
     version_name = re.search(r"(?m)^package: .*versionName='([^']*)'", badging).group(1)
     version_code = int(re.search(r"(?m)^package: .*versionCode='([0-9]+)'", badging).group(1))
     label = re.search(r"(?m)^application-label:'([^']*)'$", badging).group(1)
-    assert label == ("Concertina Stable" if stable else "Concertina"), label
+    assert label == "Concertina", label
+    if args.require_release:
+        channel = "stable" if args.variant == "stable" else "development"
+        assert version_name.endswith(f"-{channel}"), version_name
     expected = {f"Java_io_github_r1x1_concertina_NativeBridge_{name}" for name in ["create", "command", "poll", "awaitUpdate", "readUpdate", "destroy", "uploadCreate", "uploadPoll", "uploadDestroy", "downloadCreate", "downloadPoll", "downloadDestroy", "probeServer", "forwardCreate", "forwardPoll", "forwardDestroy", "networkCommand"]}
     expected_compression = zipfile.ZIP_DEFLATED if args.require_release else zipfile.ZIP_STORED
     libraries = []

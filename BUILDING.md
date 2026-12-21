@@ -45,9 +45,9 @@ For a new signing identity, run `task signing:init` once. To update an existing 
 | Development | `task release:local` | `task verify` | `concertina-release-<sha>.apk` |
 | Stable | `task release:local:stable` | `task verify:stable` | `concertina-stable-<sha>.apk` |
 
-Each local build writes a signed APK and its `.apk.sha256` file. The filename uses `git rev-parse --short=10 HEAD`. The app shows the revision and UTC build date in **About**. Set `SOURCE_DATE_EPOCH` in seconds to override the date.
+Both channels use the app name **Concertina** and the package `io.github.r1x1.concertina`. The version name combines the UTC build date with `-development` or `-stable`. **About** shows this version and the Git revision. Set `SOURCE_DATE_EPOCH` in seconds to override the date.
 
-The verify tasks check the APK for **the current commit** against the local certificate and checksum file. The [APK verifier](android/scripts/verify_apk.py) also checks the channel's app name and package, manifest, release flags, baseline profile, native libraries and 16 KiB alignment.
+Each local build writes a signed APK and its `.apk.sha256` file. The filename uses `git rev-parse --short=10 HEAD`. The verify tasks check the APK for **the current commit** against the local certificate and checksum file. The [APK verifier](android/scripts/verify_apk.py) also checks the shared app name and package, channel suffix, manifest, release flags, baseline profile, native libraries and 16 KiB alignment.
 
 To check a distributed APK, run the following with its path. Compare the signerâ€™s SHA-256 digest with the Concertina release fingerprint below. A new local key has a different fingerprint.
 
@@ -63,10 +63,10 @@ To check a distributed APK, run the following with its path. Compare the signerâ
 
 **Publishing pushes commits and replaces public release assets.** Commit the intended changes, check the Git push destination and authenticate `gh` with write access to `r1x1/concertina`.
 
-| Command | GitHub release | Android package |
-| --- | --- | --- |
-| `task release:dev` or `task release` | `development` prerelease | `io.github.r1x1.concertina` |
-| `task release:stable` | `stable` regular release | `io.github.r1x1.concertina.stable` |
+| Command | GitHub release |
+| --- | --- |
+| `task release:dev` or `task release` | `development` prerelease |
+| `task release:stable` | `stable` regular release |
 
 Each task builds, signs and verifies its APK locally, then runs `git push`. After the push succeeds, it creates the selected release if needed or uploads the replacement APK to that release. It removes older APKs for that channel only after the upload succeeds. The checksum stays local. Run both tasks from the same commit to publish matching builds.
 
