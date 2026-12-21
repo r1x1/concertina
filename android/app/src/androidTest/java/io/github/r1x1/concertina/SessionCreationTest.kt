@@ -31,6 +31,42 @@ class SessionCreationTest {
         ui.runOnIdle {assertEquals(listOf("New project",""),names);assertEquals(1,dismissed)}
         ui.onNodeWithText("New session").assertDoesNotExist()
     }
+    @Test fun aBrowserSplitStartsOnTheAnchorHostAndClearsTheDirectoryWhenHostsChange() {
+        val server = ServerProfile("one", "Studio", "https://studio.test")
+        val target = CreationTarget(CreationKind.SPLIT, server, 7, "session", "pane", "host:one")
+        val options = listOf(RexOption("working_dir", "string"))
+        val catalog = RexCatalog(hosts = listOf(RexHost("host:one", "Build"), RexHost("host:two", "Lab")),
+            flavors = listOf(RexFlavor(FileBrowserFlavor, "File browser", options)))
+        val block = BlockItem("pane", "Task", BlockDetails(host = "host:one"))
+        val state = mutableStateOf(AppState(phase = "connected", connectionEpoch = 7, catalog = catalog,
+            selectedSession = "session", windows = listOf(WindowItem("window", "Tab", listOf(block)))))
+        val launches = mutableListOf<BlockLaunch>()
+        ui.setContent {
+            ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+                BlockLaunchDialog(target, state.value, { _, launch -> launches.add(launch) }) {}
+            }
+        }
+        ui.onNodeWithText("Build").assertIsDisplayed()
+        ui.onNodeWithText("Shell").performClick()
+        ui.onNodeWithText("File browser").performClick()
+        ui.onNode(hasSetTextAction()).performTextReplacement("/build")
+        ui.onNodeWithText("Build").performClick()
+        ui.onNodeWithText("Lab").performClick()
+        ui.onNodeWithText("/build").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).performTextReplacement("/lab")
+        ui.runOnIdle { state.value = state.value.copy(catalog = catalog.copy(hosts = catalog.hosts.take(1))) }
+        ui.onNodeWithText("Create").assertIsNotEnabled()
+        ui.runOnIdle { state.value = state.value.copy(catalog = catalog) }
+        ui.onNodeWithText("Create").performClick()
+        ui.runOnIdle {
+            val launch = launches.single()
+            assertEquals("host:two", launch.host)
+            assertEquals(7L, launch.connectionEpoch)
+            assertEquals(FileBrowserFlavor, launch.flavor)
+            assertEquals("/lab", launch.options.getString("working_dir"))
+        }
+    }
+
     @Test fun creationRejectsInvalidOptionalNamesBeforeCallingTheServer() {
         var calls=0
         ui.setContent {ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
