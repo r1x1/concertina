@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.core.net.toUri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
@@ -168,6 +170,41 @@ internal fun tailscalePeers(status: org.json.JSONObject?): List<TailscalePeerSta
         val route=if(peer.optString("CurAddr").isNotBlank()) "Direct" else if(peer.optString("PeerRelay").isNotBlank()) "Peer relay" else "Tailscale relay"
         TailscalePeerStatus(name,route)
     }.sortedBy {it.name.lowercase()}.toList()
+}
+
+internal data class TailscaleDevice(val name: String,val address: String,val online: Boolean)
+/** Tailnet devices that could run Rex, with the ones that are online first. */
+internal fun tailscaleDevices(status: org.json.JSONObject?): List<TailscaleDevice> {
+    val peers=status?.optJSONObject("Peer") ?: return emptyList()
+    return peers.keys().asSequence().mapNotNull {id->
+        val peer=peers.optJSONObject(id) ?: return@mapNotNull null
+        val address=peer.optString("DNSName").trimEnd('.')
+        if(address.isBlank() || address.endsWith(".mullvad.ts.net") || peer.optString("OS").lowercase() in listOf("android","ios","tvos")) null
+        else TailscaleDevice(address.substringBefore('.'),address,peer.optBoolean("Online"))
+    }.sortedWith(compareBy({!it.online},{it.name})).toList()
+}
+
+@Composable internal fun TailscaleDevicePicker(devices: List<TailscaleDevice>,loading: Boolean,onPick: (TailscaleDevice)->Unit) {
+    val colors=MaterialTheme.colorScheme
+    Column {
+        Text("Tailscale devices",Modifier.padding(top=6.dp,bottom=4.dp),style=SettingsType.section,color=colors.onSurfaceVariant)
+        if(devices.isEmpty()) Text(if(loading) "Looking for devices…" else "No other devices in this tailnet",
+            Modifier.padding(vertical=10.dp),style=SettingsType.detail,color=colors.onSurfaceVariant)
+        devices.forEach {device->
+            Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClickLabel="Use this server") {onPick(device)}
+                .heightIn(min=56.dp).padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                ServerGlyph(ServerIcon.SERVER,Modifier.size(20.dp),if(device.online) colors.onSurface else colors.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text(device.name,style=SettingsType.row,color=if(device.online) colors.onSurface else colors.onSurfaceVariant,
+                        maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(device.address,style=SettingsType.detail.copy(fontFamily=MonoUi),color=colors.onSurfaceVariant,
+                        maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                if(!device.online) Text("Offline",style=SettingsType.detail,color=colors.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 @Composable internal fun TailscaleStatusCard(state: String,busy: Boolean,peers: List<TailscalePeerStatus> = emptyList(),networkError: String="",pending: Boolean=false,onSignIn: ()->Unit) {

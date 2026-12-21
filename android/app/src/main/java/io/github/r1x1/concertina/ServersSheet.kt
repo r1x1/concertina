@@ -326,6 +326,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         placeholder={Text(DEFAULT_WSL_DISTRIBUTION)},shape=shape,textStyle=SettingsType.body)
                 }
             }
+            if(server==null && endpoint.isBlank()) {
+                if(tailnetConnected) {
+                    val network by NetworkSettings.status.collectAsStateWithLifecycle()
+                    val tailnet=network.optJSONObject("tailscale")
+                    TailscaleDevicePicker(remember(tailnet) {tailscaleDevices(tailnet)},loading=tailnet?.has("Peer")!=true) {device->
+                        endpoint="https://${device.address}"
+                        route=ServerNetworkRoute.BUILTIN
+                        if(name.isBlank()) name=device.name
+                    }
+                } else TextButton(onClick={networkOpen=true},enabled=!busy) {
+                    Text("Choose from Tailscale devices",style=SettingsType.row)
+                }
+            }
             if(server==null && normalized!=null) connectionNetwork()
             if(ssh) SshKeyEditor(selectedKey,enabled=!busy) {selectedKey=it}
             error?.let {Text(it,color=colors.error,style=SettingsType.detail)}

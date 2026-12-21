@@ -42,6 +42,16 @@ class TailscaleSetupTest {
         assertEquals("",awaitTailscaleAuth(kotlinx.coroutines.flow.flowOf(running)))
         assertTrue(runCatching {awaitTailscaleAuth(kotlinx.coroutines.flow.flowOf(JSONObject().put("error","Offline")))}.exceptionOrNull()?.message=="Offline")
     }
+    @Test fun serverSetupListsDevicesThatCanRunRexWithOnlineFirst() {
+        val status=JSONObject("""{"Peer":{
+            "a":{"DNSName":"attic.tail.ts.net.","OS":"linux"},
+            "b":{"DNSName":"studio.tail.ts.net.","OS":"macOS","Online":true},
+            "c":{"DNSName":"phone.tail.ts.net.","OS":"iOS","Online":true},
+            "d":{"DNSName":"se-got-wg-001.mullvad.ts.net.","Online":true},
+            "e":{"HostName":"unnamed","Online":true}}}""")
+        assertEquals(listOf(TailscaleDevice("studio","studio.tail.ts.net",true),TailscaleDevice("attic","attic.tail.ts.net",false)),tailscaleDevices(status))
+        assertTrue(tailscaleDevices(null).isEmpty())
+    }
     @Test fun activePeersAreGroupedWithReadableRoutesAndStableNames() {
         val status=JSONObject("""{"Peer":{"a":{"Active":true,"HostName":"shipyard-rex","CurAddr":"10.0.0.2:1"},"b":{"Active":true,"HostName":"mac","PeerRelay":"relay"},"c":{"Active":false,"HostName":"idle"},"d":{"Active":true,"DNSName":"ubuntu.ts.net."}}}""")
         assertEquals(listOf(TailscalePeerStatus("mac","Peer relay"),TailscalePeerStatus("shipyard-rex","Direct"),TailscalePeerStatus("ubuntu.ts.net","Tailscale relay")),tailscalePeers(status))

@@ -885,8 +885,9 @@ func status(kind string) map[string]any {
 			if kind == "status" {
 				peers := map[string]any{}
 				for id, p := range current.Peer {
-					if p.Active {
-						peers[id.String()] = map[string]any{"Active": true, "HostName": p.HostName, "DNSName": p.DNSName, "CurAddr": p.CurAddr, "PeerRelay": p.PeerRelay}
+					// Devices of people we only share with can't be reached from here.
+					if !p.ShareeNode {
+						peers[id.String()] = map[string]any{"Active": p.Active, "Online": p.Online, "OS": p.OS, "HostName": p.HostName, "DNSName": p.DNSName, "CurAddr": p.CurAddr, "PeerRelay": p.PeerRelay}
 					}
 				}
 				view["Peer"] = peers
