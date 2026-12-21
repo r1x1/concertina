@@ -63,7 +63,7 @@ When an action asks a question, tap **Review** or find it under **Workspace → 
 A program running on Rex can call `rex open` or use `rex-open` as its browser. Tap **Review** on the request while Concertina is open. Check the server, host, requesting client and destination. The caller usually waits ten seconds. **Decline** returns a refusal. An expired request disappears.
 
 - **Web links** open in your browser after you confirm. **Show full link** reveals the path, query and fragment. Sign-in links can contain private values.
-- **Remote files** open through the originating terminal’s file reader. Concertina previews a temporary copy. A `file:` URL never opens a local Android file.
+- **Remote files** open through the originating terminal’s file reader. Concertina previews a temporary copy using your [file settings](#file-previews). Check for the JavaScript warning before previewing HTML. A `file:` URL never opens a local Android file.
 - **Localhost links** get a temporary phone port that reaches the service on the original Rex host for up to 30 minutes.
 - **Sign-ins** reserve the exact phone port shown before opening the browser. If the port is busy, free it and ask the program to open the link again. A callback closes after a request and reply or after five minutes. Check the program on Rex to confirm that sign-in worked.
 

@@ -106,6 +106,10 @@ import kotlinx.coroutines.launch
         }
         if (open.file!=null) {
             Text("Download a temporary copy for preview in Concertina.",style = SettingsType.body)
+            if (open.previewMayRunScripts(LocalFileHandling.current)) {
+                Text("This HTML preview can run embedded JavaScript. Open it only if you trust the file.",
+                    style = SettingsType.body, color = colors.error)
+            }
         } else {
             TextButton({ reveal = !reveal },contentPadding = PaddingValues(horizontal = 0.dp)) {
                 Text(if (reveal) "Hide full link" else "Show full link")

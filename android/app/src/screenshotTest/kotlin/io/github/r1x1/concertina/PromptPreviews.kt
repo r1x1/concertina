@@ -35,3 +35,13 @@ import com.android.tools.screenshot.PreviewTest
         "url":"https://example.test/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A4567%2Freturn"}}"""))
     PreviewTheme { OpenDetails(request,"Studio · Builder") }
 }
+
+@PreviewTest
+@Preview(name = "file", widthDp = 298)
+@Composable fun OpenRemoteHtml() {
+    val request = RexOpen.parse(org.json.JSONObject("""{
+        "action":"client.url.open","source":{"name":"rex","kind":"cli","requester":"client:12345678",
+        "session":"s","window":"w","block":"p","sessionLabel":"Concertina","windowLabel":"Reports",
+        "blockLabel":"Shell","creator":"com.superlogical.terminal"},"args":{"url":"file:///tmp/report.html"}}"""))
+    PreviewTheme { OpenDetails(request,"Studio") }
+}

@@ -69,6 +69,12 @@ internal class RexOpen private constructor(
         return LoopbackLink(url,local.host,local.port).forwarded(local.address(localPort))
     }
 
+    fun previewMayRunScripts(settings: FileHandling): Boolean {
+        val reference = file ?: return false
+        val mode = sourceSyntax(title).mode
+        return settings.scriptsFor(mode) && !settings.openSource(mode, reference.line)
+    }
+
     fun download(server: ServerProfile,state: AppState): FileDownloadTarget {
         val reference = requireNotNull(file)
         val wsl = reference.path.startsWith('/') && (source.host.isBlank() ||
