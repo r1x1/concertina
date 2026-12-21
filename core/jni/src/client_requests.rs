@@ -1,6 +1,6 @@
 //! Interactive client calls are scoped to one control connection. They never
 //! enter the terminal input stream, the session cache or the background monitor.
-use crate::{blocks, inspection};
+use crate::blocks;
 use anyhow::{Context, Result};
 use concertina_core::control::{BLOCK_HOST_API_REVISION, Control, PROMPT_API_REVISION, RpcError};
 use serde_json::{Value, json};
@@ -113,7 +113,7 @@ fn source_from_view(view: &Value, session: &str, block: &str, revision: u64) -> 
     if view["session_id"] != session {
         return None;
     }
-    let (window, pane) = inspection::placed(view, block)?;
+    let (window, pane) = blocks::find_placed(view, block)?;
     if !pane["availability"].is_null()
         || !pane["host"].is_null()
             && (revision < BLOCK_HOST_API_REVISION || nonempty(&pane["host"]).is_none())

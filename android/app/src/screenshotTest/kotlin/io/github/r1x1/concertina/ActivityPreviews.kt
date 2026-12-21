@@ -31,26 +31,3 @@ private val tests = ActivityRecord("s","Checkout","w","Verification","b","Tests"
         }
     }
 }
-
-@PreviewTest
-@Preview(name = "wide", widthDp = 720, heightDp = 310)
-@Preview(name = "phone", widthDp = 360, heightDp = 600)
-@Preview(name = "large", widthDp = 320, heightDp = 540, fontScale = 1.6f, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable fun ReadOnlyOutput() {
-    val log = """
-        Running API tests
-        ✓ test_checkout
-        ✓ test_retry_order
-        × test_restore_after_network_loss
-
-          AssertionError in restore
-          expected: 42 rows
-          received: 41 rows
-
-        124 passed, 1 failed
-    """.trimIndent()
-    val snapshot = OutputSnapshot("s","w","b","Checkout / Verification / Tests",RexHost("host:vm","Build VM"),
-        "client:mac","Desktop",24,80,true,CaptureOptions(),log,indexedText(log))
-    val view = PaneInspection(studio,"s","b",tests,initial = snapshot)
-    PreviewTheme { InspectionContent(view, tests,true,{}) }
-}

@@ -326,10 +326,6 @@ internal class RexConnection(application: Application, private val scope: Corout
             command("activity_seen","items" to seen)
         }
     }
-    fun markAttentionSeen(key: String,version: String) {
-        if(key.isBlank() || version.isBlank()) return
-        seen.put(key,version);saveAttentionSeen()
-    }
     fun markActivitySeen(records: List<ActivityRecord>) {
         for(record in records) if(record.attentionKey.isNotBlank() && record.attentionVersion.isNotBlank()) seen.put(record.attentionKey,record.attentionVersion)
         saveAttentionSeen()

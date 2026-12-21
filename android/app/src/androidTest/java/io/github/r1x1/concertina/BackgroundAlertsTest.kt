@@ -25,7 +25,7 @@ class BackgroundAlertsTest {
         val name="alert-target-test-${System.nanoTime()}";val prefs=context.getSharedPreferences(name,0)
         try {
             val store=AlertDestinations(prefs)
-            val target=AlertDestination("server","https://fixture.example","session","block","key","version")
+            val target=AlertDestination("server","https://fixture.example","session","block")
             assertNull(store.consume(android.net.Uri.parse("concertina-alert://open/untrusted")))
             val uri=store.issue(target)
             assertEquals("concertina-alert",uri.scheme)

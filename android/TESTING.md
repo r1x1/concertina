@@ -87,9 +87,7 @@ REX_TEST_SERVER=https://your-rex-host \
     -p concertina-jni live_activity_ -- --ignored
 ```
 
-Use the same command with `live_inspection_` to exercise output capture while a second Rex client owns the terminal. The test checks grid dimensions, focus, ownership, Unicode and capture limits. To cover a mixed session, also set `REX_TEST_HOST` to a disposable host record on the test server.
-
-For the Android side, `InspectionDeviceTest` covers filtering and selection. Its live case accepts instrumentation arguments `inspection_server`, `inspection_session`, `inspection_block` and `inspection_owner`. Use a disposable desktop-owned 94 × 29 terminal with a root Program Status report, a blocked child named `worker` with message `Review this`, and the text `ACTIVITY_READY` on screen. The test follows a notification, checks the owner and unread state, searches output and takes control at the end.
+On Android, `ActivityListDeviceTest` covers filtering and selection. `SessionSwipeIntegrationTest#notificationAndActivityOpenTheLiveTerminalDirectly` uses a local test server to check that alerts and Activity rows open the right live terminal even when two sessions share a block ID.
 
 ### Pane types and hosts
 
@@ -101,8 +99,6 @@ Use the host command above with a disposable API 57 server and one test filter a
 | `live_file_browser_` | Put at least two entries in the test home. The test navigates, cancels a rename, copies a path, invokes the pane’s advertised Clear action and reopens it. |
 | `live_launch_and_split_` | Set `REX_TEST_HOST` to a host record on a separate test machine. Check host inheritance, the selected renderer’s actions and rejection of an unknown host. |
 | `live_hosted_` | Use the same host record. Set `REX_TEST_FILE` to a path like `~/file-test`. Put the single line `remote archive fixture` there on the second machine and different text at the same path on the session server. Both single-file and archive downloads must use the second machine. |
-
-If the second server predates region support, set `REX_TEST_LEGACY_HOST=1` for `live_inspection_`. Concertina must reject an unsupported selection without sharing the entire transcript.
 
 ### Client requests on the host
 

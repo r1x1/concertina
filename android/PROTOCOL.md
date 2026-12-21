@@ -9,7 +9,6 @@ Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`.
 | Foreground workspace | 57 | Bootstrap with data tickets requires 8, minimizing a floating pane 9, tab transfer 22, pane undo 23, program resume status 24 and creation retry keys 26. |
 | Background monitor and URL check | 9 | These connections read metadata without taking control of a pane. |
 | Activity, program and pane catalogs | 48 | Read the block UI and placement on the same revision as the workspace when possible. |
-| [Read-only output](../core/jni/src/inspection.rs) | 48 | Requires a terminal renderer with `format`. Regions require 37 and the block’s own `area` support. |
 | [File upload](../docs/REX_UPLOADS.md) | 11 or 48 | Requires 11 and `upload_begin`. Hosted terminals use 48. |
 | [File download](../core/src/download.rs) | 19 or 48 | Requires `download_begin`. Hosted terminals use 48. |
 | [Files and archives](../core/src/files.rs) | 48 | Requires `list_dir` to browse and `fs.fs` for archive transfers. |
@@ -37,11 +36,11 @@ The workspace refreshes `block_creator.list`, `hosts.list` and `server.status` a
 
 The pane menu exposes actions with fixed server-provided arguments. Local shells use the creator list. Plugins, file browsers and hosted panes use the selected block’s own `session.describe_block` response. Actions stay bound to the session, pane, host, creator and catalog generation through confirmation. The session server’s plugin updates apply only to panes on that server. Plugin restart is restricted to a matching local plugin and a Unix socket or named pipe peer reported by Rex. These actions are separate from custom server key bindings.
 
-## Activity and output
+## Activity and alerts
 
-A separate reader uses `session.attach_all` and `session.view` to locate the exact placed block, even after a tab moves. It never joins a session, changes focus, takes a block or resizes a terminal. `format` and `blob_read` use the same block and connection. Long responses must retain the original blob ID, byte offset and total. A region request fails if the pane’s own format schema lacks `area` since older hosts can otherwise silently return an entire transcript.
+Reading the Activity list uses status metadata. Selecting a report or tapping an alert opens the live terminal through normal workspace navigation, including its control and resize behavior. The destination identifies the saved server, endpoint, session and block. An alert can arrive before Android resumes or before the server reconnects.
 
-Activity and notification routes bind to a saved server ID, endpoint, block, task key and reported version. Reading a report leaves other tasks and newer versions unread. Input stays detached during review. The switch to interactive mode requires explicit user action and a matching navigation response from the selected workspace.
+The foreground visibility policy marks reports read when the matching pane is visible on an unlocked device. A notification tap alone does not acknowledge an update.
 
 ## Client requests
 

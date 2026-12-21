@@ -39,12 +39,14 @@ internal class AttentionLedger(saved: String?=null) {
     fun encode()=JSONObject(stamps.toMap()).toString()
 }
 
-internal data class AlertDestination(val serverId: String,val endpoint: String,val session: String,val block: String,val attentionKey: String,val attentionVersion: String) {
-    fun matches(record: ActivityRecord) = record.session == session && record.block == block &&
-        attentionKey.isNotBlank() && attentionKey == record.attentionKey && attentionVersion == record.attentionVersion
-    fun json()=JSONObject().put("server",serverId).put("endpoint",endpoint).put("session",session).put("block",block).put("key",attentionKey).put("version",attentionVersion)
+internal data class AlertDestination(val serverId: String, val endpoint: String, val session: String, val block: String) {
+    constructor(server: ServerProfile, report: ActivityRecord) : this(server.id, server.endpoint, report.session, report.block)
+
+    fun json() = JSONObject().put("server", serverId).put("endpoint", endpoint)
+        .put("session", session).put("block", block)
     companion object {
-        fun parse(o: JSONObject)=AlertDestination(o.getString("server"),o.getString("endpoint"),o.getString("session"),o.getString("block"),o.optString("key"),o.optString("version"))
+        fun parse(o: JSONObject) = AlertDestination(
+            o.getString("server"), o.getString("endpoint"), o.getString("session"), o.getString("block"))
     }
 }
 

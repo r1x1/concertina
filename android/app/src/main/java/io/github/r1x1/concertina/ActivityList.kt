@@ -104,7 +104,7 @@ private fun age(timestamp: Long, now: Long): String {
 
 @Composable internal fun ActivityList(
     sources: List<ActivitySource>, query: String, onServers: () -> Unit,
-    compact: Boolean = false, inbox: RequestInbox? = null, onInspect: (ServerProfile,ActivityRecord) -> Unit,
+    compact: Boolean = false, inbox: RequestInbox? = null, onOpen: (ServerProfile,ActivityRecord) -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf(ActivityFilter.ALL) }
     val sections = remember(sources,filter,query) { activitySections(sources,filter,query) }
@@ -152,7 +152,7 @@ private fun age(timestamp: Long, now: Long): String {
                 }
             }
             items(lines, key = { "task:${server.id}:${it.record.key}" }) { line ->
-                ActivityEntry(line, now) { onInspect(server,line.record) }
+                ActivityEntry(line, now) { onOpen(server,line.record) }
             }
         }
         if (requests.isEmpty() && sections.all { it.lines.isEmpty() } && sources.none { it.loading }) item(key = "empty") {
@@ -177,7 +177,7 @@ private fun age(timestamp: Long, now: Long): String {
     val colors = MaterialTheme.colorScheme
     val status = workspaceStatusColor(report.state,report.terminalProgress)
     val title = report.title.ifBlank { report.label }
-    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "View output read only", onClick = open)
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open terminal", onClick = open)
         .semantics { if (line.unread) stateDescription = "Unread" }
         .padding(start = if (line.parent.isBlank()) 16.dp else 32.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {

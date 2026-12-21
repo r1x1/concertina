@@ -30,7 +30,7 @@ import org.json.JSONObject
     if (selected == null) {
         val next = inbox.available.firstOrNull { it.opening!=null && !it.hidden && !it.busy }
             ?: inbox.available.firstOrNull { !it.hidden && !it.busy } ?: return
-        if (model.activityOpen && model.inspection == null && next.opening==null) return
+        if (model.activityOpen && next.opening==null) return
         val content = next.call.content
         FloatingNotice(next,timeout = null,onDismiss = { next.hidden = true }) {
             NoticeLine("${content.category} · ${next.server.label}", detail = content.title.take(96)) {

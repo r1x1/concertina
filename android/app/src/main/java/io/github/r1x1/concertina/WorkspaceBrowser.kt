@@ -495,7 +495,8 @@ internal fun mergeWorkspaceCatalog(
             BackHandler(enabled = visibleToUser && query.isBlank()) { model.showActivity(false) }
             ActivityList(model.activitySources, query, onServers, compact, model.requests) { profile, report ->
                 focusManager.clearFocus()
-                model.inspect(PaneInspection(profile,report.session,report.block,report))
+                onQuery("")
+                model.openAlert(AlertDestination(profile, report))
             }
             return@WorkspaceBody
         }
@@ -695,10 +696,6 @@ internal fun mergeWorkspaceCatalog(
                                             if (window != null) onPane(pane.pane.block)
                                             else missedPane = !onOpenCatalog(pane)
                                         },
-                                        onInspect = if (connected && !preview) ({ pane ->
-                                            focusManager.clearFocus()
-                                            model.inspect(PaneInspection(pane.server,pane.session.id,pane.pane.block))
-                                        }) else null,
                                         onClose = onClose,
                                         onCreatePane = onCreatePane,
                                         expanded = !reorderTabs && (reorderPanes || branchOpen(tabKey)),

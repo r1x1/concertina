@@ -1,6 +1,6 @@
 # How Concertina could work on a phone
 
-**Implementation update** · [Workspace → Activity](../android/README.md#review-work-without-taking-control), read-only alerts, [live prompts](../android/README.md#answer-a-rex-prompt), [browser requests](../android/README.md#open-a-link-or-file-from-a-program) and [host-aware pane creation](../android/README.md#choose-a-pane-type-and-host) are available on Android. Pane actions come from the selected creator or renderer. Pinned project actions, desktop handoff and drops remain proposals. The examples and source references below describe the [original build](https://github.com/r1x1/concertina/tree/8aadbc9a38fa51a856b0ddcd807b861c569d4237).
+**Implementation update** · [Activity and alerts](../android/README.md#activity-and-alerts), [live prompts](../android/README.md#answer-a-rex-prompt), [browser requests](../android/README.md#open-a-link-or-file-from-a-program) and [host-aware pane creation](../android/README.md#choose-a-pane-type-and-host) are available on Android. Selecting an Activity report or notification opens its terminal directly. Pane actions come from the selected creator or renderer. Pinned project actions, desktop handoff and drops remain proposals. The examples and source references below describe the [original build](https://github.com/r1x1/concertina/tree/8aadbc9a38fa51a856b0ddcd807b861c569d4237).
 
 **Let me check on work, answer a question or start a job without moving the cursor on my desktop. When I do want a terminal, let me get straight to it.**
 
@@ -10,30 +10,11 @@ The [feature audit](rex-feature-audit.md) covers 48 recommendations and the rele
 
 ## A typical visit
 
-Imagine a build running in a desktop pane while you are away. An alert arrives. In the audited build, [opening an alert](https://github.com/r1x1/concertina/blob/8aadbc9a38fa51a856b0ddcd807b861c569d4237/android/app/src/main/java/io/github/r1x1/concertina/RexModel.kt#L132) navigates to the pane. Once it is visible, [activation](https://github.com/r1x1/concertina/blob/8aadbc9a38fa51a856b0ddcd807b861c569d4237/android/app/src/main/java/io/github/r1x1/concertina/RexConnection.kt#L697) can take control and resize it. The phone has changed someone’s working environment just to answer “What broke?”
+A build finishes while you are away from your desk. Read the result in the notification or in **Workspace → Activity**. The report shows the task, server and failure message. Browsing the list leaves your desktop terminal alone.
 
-Open the alert into a small read-only view. This example uses preview’s ability to run a pane on a second host. On stable the session and its panes run on the same server.
+Tap the alert or task to go straight to its terminal. Opening the terminal can take control and resize the pane to fit the phone. Use **Release control** to keep watching after you finish typing.
 
-```text
-‹ Activity                       Build  ·  studio
-
-API tests failed                         2 min ago
-Checkout  /  Verification  /  Tests
-Running on buildbox                 Mac has control
-
-  124 passed    1 failed
-  test_restore_after_network_loss
-  expected 42 rows, received 41
-
-View output                   Run project checks…
-Open on Mac                   Take control
-```
-
-1. **Read.** Show the relevant status, recent output, source and owner. Expand to watch live at the existing grid size. Back returns to the previous phone screen. Reading marks only the displayed update seen.
-2. **Act.** Here the project offers **Run project checks**. Tap it, pick **API** in a Rex prompt, and inspect the resulting background tab. The project defines what runs. The phone never has to type a guessed command into the existing shell.
-3. **Continue.** Send the session and tab to a chosen connected desktop, request control when free or take it now. Taking control opens the existing terminal and fits it to the phone. An ordinary, deliberate visit to a shell can still go straight there.
-
-Show only available controls. A plain shell with no status reports still belongs in Sessions. On ordinary launch, return to the last workspace. Open Activity directly from a task notification or a user-selected start screen. On a tablet the activity list and selected result can sit side by side.
+A project could also offer **Run project checks** from Activity. Tap it, pick **API** in a Rex prompt and follow the resulting task. The project defines the command. A desktop handoff could open the same tab on your Mac when you return.
 
 ## Which interaction deserves a button?
 
@@ -41,7 +22,7 @@ The source of a request determines what the phone can safely offer.
 
 | What arrived | What the user can do | How it ends |
 | --- | --- | --- |
-| [Program Status](https://www.superlogical.com/rex/docs/build/program-status#keys) says a process is waiting for permission, a question or sign-in | Read context, watch or take control. Show the program’s words as text with their source. | A later report changes or removes the status. Marking it read only affects the phone. |
+| [Program Status](https://www.superlogical.com/rex/docs/build/program-status#keys) says a process is waiting for permission, a question or sign-in | Show the program’s message and source. Tap the report to open its terminal. | A later report changes or removes the status. Marking it read only affects the phone. |
 | A live [`rex.ui` prompt](https://www.superlogical.com/rex/docs/customize/custom-ui#which-apps-are-asked) asks for text or a choice | Reply with text or item IDs. Distinguish leaving the screen from cancelling the request everywhere. | The first answer or cancellation wins. Dismiss on `client_prompt_ended`, timeout or connection loss. |
 | A program calls [`rex open`](https://www.superlogical.com/rex/docs/reference/cli#rex-open-urlfile) | Inspect the source and destination, then open a remote file, web link or approved sign-in. Reserve an indicated loopback callback port first. | Reply to the request once. Give temporary forwards an expiry and a visible stop action. Opening a browser does not prove sign-in succeeded. |
 | A project advertises a [configured action](https://www.superlogical.com/rex/docs/reference/api#clientaction) | Run it against the chosen project. Show the server and target. Let the user pin frequent actions to the existing Fn menu. | Report the result or uncertainty. A failed action can already have made changes. |
@@ -78,8 +59,7 @@ This distinction matters even when both connections work. In [mixed-host tests](
 
 - **One interactive identity per connected server.** Keep the Rust [connection actor](https://github.com/r1x1/concertina/blob/8aadbc9a38fa51a856b0ddcd807b861c569d4237/core/jni/src/engine.rs#L800), Go transports, Ghostty renderer and Compose UI. Have only the interactive connection advertise Android actions. Identify transfer and metadata helpers as noninteractive. Keep opt-in background monitoring read-only. A request that expires while disconnected cannot be answered from a cached notification.
 - **One description of each block.** Build it from the session view and creator information. Feed the same description to [Workspace](https://github.com/r1x1/concertina/blob/8aadbc9a38fa51a856b0ddcd807b861c569d4237/android/app/src/main/java/io/github/r1x1/concertina/PaneCatalog.kt#L81), [activity](https://github.com/r1x1/concertina/blob/8aadbc9a38fa51a856b0ddcd807b861c569d4237/core/jni/src/activity.rs#L23), layout and close confirmation. Choose the first supported UI. A file browser can use Ghostty while its available actions differ from a shell’s. Keep the native Files picker for phone storage and previews.
-- **Read before attaching a screen.** Reuse [existing activity sources](https://github.com/r1x1/concertina/blob/8aadbc9a38fa51a856b0ddcd807b861c569d4237/android/app/src/main/java/io/github/r1x1/concertina/RexModel.kt#L42). Fetch output only for an opened item. Request a region on a known compatible terminal at 37+. Otherwise use a bounded text result and fetch its tail by ID if needed. Keep transcripts in memory. Indicate stale or partial results. [Split previews](https://github.com/r1x1/concertina/blob/8aadbc9a38fa51a856b0ddcd807b861c569d4237/core/jni/src/mirror.rs#L281) currently claim and resize panes, so exclude them from passive viewing.
-- **Make control explicit in Activity.** Watching sends no ownership, focus, theme, resize or input changes. [Requesting control](https://www.superlogical.com/rex/docs/reference/api#sessionown_block) puts the phone in line and can grant ownership immediately. Withdraw a pending request when leaving. Rex ownership governs preferences like size. Concertina must enforce its own read-only input rules.
+- **Use normal navigation for task reports.** Opening a report follows the saved server, endpoint, session and block. The terminal already handles input control, sizing, scrollback and selection. Activity needs only task metadata to display the list.
 - **One action menu with different permissions.** The same definitions can serve the menu, Fn shortcuts and hardware keys. Expose a smaller allowlist to other clients. While a user action is outstanding, keep handling incoming requests. [Waiting synchronously for the result](https://github.com/r1x1/concertina/blob/8aadbc9a38fa51a856b0ddcd807b861c569d4237/core/src/control.rs#L329) queues the prompt the action needs to finish. Use [pending calls](https://github.com/r1x1/concertina/blob/8aadbc9a38fa51a856b0ddcd807b861c569d4237/core/src/control.rs#L262) and dispatch `client.reply` on the same connection. Give prompts their own deadline.
 
 ## What worked in a live experiment
@@ -115,7 +95,7 @@ Three other observations affect the design.
 | Milestone | How to tell it works |
 | --- | --- |
 | 1. Protect running work | Fix [undo and revision gates](rex-feature-audit.md#fix-existing-behavior-first). Count unknown blocks and guard operations with ambiguous hosts immediately. The native undo test should pass unchanged on 31, 37 and 57. A tab with a shell and a file browser should warn about both. |
-| 2. Open an alert safely | Start with one read-only result screen using current alerts. Test two clients, a split tab and a reconnect. Before explicit control, verify zero ownership, focus, grid or theme changes on **every** pane. An old alert must never open a different shell in place of a missing one. |
+| 2. Open the reported pane | Test a notification before connection, a split tab and a reconnect. The first tap should lead to the live pane. A stale alert must never open another shell in place of a missing one. |
 | 3. Answer and run actions | Add the Activity list, request and release, native prompts, `rex open`, sign-in callbacks and pinned project actions. Repeat the experiment above on Android. Race two replies, rotate during a prompt and disconnect during an action. Only one answer should win and no action should replay. |
 | 4. Work across devices and hosts | Offer desktop handoff, host-aware creation, plugin rendering, file panes and drops. Test two hosts with the same path and port serving different content, then take one offline. The correct content should open or the operation should stop with a clear reason. |
 

@@ -219,7 +219,7 @@ class BackgroundMonitorService: Service() {
         val key=ledger.key(profile,record)
         if(posted[key]?.second?.attentionVersion==record.attentionVersion && record.attentionVersion.isNotBlank()) return
         if(key !in posted && posted.size>=32) cancel(posted.keys.first())
-        val uri=destinations.issue(AlertDestination(profile.id,profile.endpoint,record.session,record.block,record.attentionKey,record.attentionVersion))
+        val uri=destinations.issue(AlertDestination(profile,record))
         val open=PendingIntent.getActivity(this,requestCodeFor(key,0),Intent(this,MainActivity::class.java).setData(uri).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val public=Notification.Builder(this,spec.channelId)
             .setSmallIcon(R.drawable.ic_notification)

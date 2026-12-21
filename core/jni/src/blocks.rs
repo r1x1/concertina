@@ -12,6 +12,23 @@ pub fn placed(block: &Value) -> bool {
         && (block["placement"].is_null() || block["placement"] == "placed")
 }
 
+/// Look up the original window and pane in a Rex session view.
+pub fn find_placed<'a>(view: &'a Value, id: &str) -> Option<(&'a Value, &'a Value)> {
+    for window in view["windows"].as_array()? {
+        for layer in window["layers"].as_array().into_iter().flatten() {
+            if let Some(block) = layer["blocks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|b| b["block_id"] == id && placed(b))
+            {
+                return Some((window, block));
+            }
+        }
+    }
+    None
+}
+
 fn terminal(block: &Value, revision: u64) -> bool {
     match block["ui"].as_array() {
         Some(ui) => ui.iter().any(|kind| kind == "terminal"),

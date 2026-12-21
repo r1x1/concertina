@@ -85,6 +85,7 @@ class TerminalActionsTest {
         ui.setContent { PaneMenu(actions) }
         ui.onNodeWithContentDescription("Terminal actions").performClick()
         ui.onNodeWithText("New tab…").assertDoesNotExist()
+        ui.onNodeWithText("View output").assertDoesNotExist()
         ui.onNodeWithText("Files").performScrollTo().performClick()
         ui.onNode(isPopup()).assertDoesNotExist()
         ui.runOnIdle { assertEquals(listOf("dismiss", "files"), actions) }

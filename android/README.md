@@ -44,13 +44,11 @@ Explicit command and output copies support up to 1 MiB of UTF-8 text. Remote cli
 - **Display.** In **Settings → Display → Appearance**, choose **System**, **Light** or **Dark**. Light and dark palettes are saved separately.
 - **Alerts.** With a server connected, enable **Settings → Background alerts → Notify about task updates** for completions and requests for attention. Allow notifications when prompted. Concertina shows a monitoring notification while alerts are on. Monitoring scans sessions in batches and tracks up to 2,048 panes. A timeout or too many panes or status records can leave results incomplete.
 
-## Review work without taking control
+## Activity and alerts
 
 Open **Workspace → Activity** to see program reports across connected servers. Filter by status or **Unread**, or search by server, task, program, message or location. Child tasks stay with the pane that reported them. **Needs you** means the program reported a blocked task. A report alone cannot accept a reply.
 
-Tap a report or an alert to read it alongside recent output. Opening the report marks that update as read. You can also choose **View output** from a pane’s menu. Check the owner and grid size at the top. Refresh once or tap **Watch output** for updates every four seconds. Use **Take control** to switch to that pane for input. If the server is disconnected, tap **Connect** first.
-
-Tap **Recent output** to change the capture or choose plain text, HTML source or VT escape sequences. Terminals with region support offer the live screen, rows from scrollback, a rectangle or output through the cursor. Row and column numbers start at 1. Search within the capture, or select lines to copy or share. Recent output shows up to 48 KiB and larger captures up to 1 MiB. Check the partial capture warning before sharing. VT exports include the original control characters.
+Tap a report or an alert to open its terminal directly. This requests control and can resize the terminal on another device. To check status without switching panes, stay in Activity. Updates are marked as read when their pane is visible.
 
 ## Answer a Rex prompt
 

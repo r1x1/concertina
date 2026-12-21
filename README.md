@@ -28,7 +28,7 @@ Concertina is an independent, unofficial client for Superlogical Rex. It runs on
 - **Touch navigation**: Swipe horizontally to switch tabs (and pull further at the ends to switch sessions), two-finger swipe right to open **Workspace**, or jump between panes via the pane overview map.
 
 ### Activity and requests
-- Open [Workspace → Activity](android/README.md#review-work-without-taking-control) to see updates across servers. Inspect, search or share output without resizing the desktop terminal. Choose **Take control** when you want to type.
+- Open [Workspace → Activity](android/README.md#activity-and-alerts) to see updates across servers. Tap a report or notification to open its terminal directly.
 - [Answer live prompts](android/README.md#answer-a-rex-prompt) from Rex actions. Review the destination before letting a program [open a link, preview a file or start a browser sign-in](android/README.md#open-a-link-or-file-from-a-program).
 
 ### Mobile Keyboard & Input

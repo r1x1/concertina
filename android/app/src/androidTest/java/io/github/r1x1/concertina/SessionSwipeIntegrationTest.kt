@@ -206,6 +206,55 @@ class SessionSwipeIntegrationTest {
         }
     }
 
+    @Test fun notificationAndActivityOpenTheLiveTerminalDirectly() {
+        val store = ViewModelStore()
+        val preferenceName = "alert-navigation-${System.nanoTime()}"
+        Peer(reportTask = true).use { peer ->
+            val profile = ServerProfile.create("Loopback", peer.endpoint, "alert-peer")
+            app.getSharedPreferences(preferenceName, 0).edit()
+                .putString("servers", SavedServers.encode(listOf(profile)))
+                .putStringSet("connected_servers", emptySet()).commit()
+            try {
+                val model = ui.runOnUiThread {
+                    RexModel(app, preferenceName).also {
+                        store.put("alerts", it)
+                        it.openAlert(AlertDestination(profile.id, profile.endpoint, Second, SharedBlock))
+                        it.windowFocusChanged(true)
+                    }
+                }
+                val client = model.activeClient
+                ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) { ConcertinaApp(model) } }
+
+                // Both sessions have the same block ID. Check the actual terminal frame.
+                fun awaitTerminal(session: String, marker: String) {
+                    ui.waitUntil(30_000) {
+                        ui.runOnUiThread {
+                            !model.activityOpen && !client.navigationRequest.pending &&
+                                client.chromeState.value.selectedSession == session &&
+                                terminalViews().any { it.interactive && it.screen?.visibleText()?.contains(marker) == true }
+                        }
+                    }
+                    ui.onNodeWithContentDescription("Terminal actions").assertIsDisplayed()
+                }
+                awaitTerminal(Second, "SECOND_SESSION")
+                ui.onNodeWithContentDescription("Workspace browser").performClick()
+                ui.onNodeWithText("Activity").performClick()
+                ui.waitUntil(20_000) { client.state.value.activity.any { it.title == "Check deployment" } }
+                ui.onNodeWithText("Check deployment").performClick()
+                awaitTerminal(First, "FIRST_SESSION")
+                ui.runOnIdle {
+                    model.openAlert(AlertDestination(profile.id, profile.endpoint, "ended", SharedBlock))
+                    assertEquals("Session ended", model.appNotice?.title)
+                    model.openAlert(AlertDestination(profile.id, "https://stale.test", First, SharedBlock))
+                    assertEquals("Server unavailable", model.appNotice?.title)
+                    assertFalse(client.navigationRequest.pending)
+                }
+            } finally {
+                ui.runOnUiThread { store.clear(); app.deleteSharedPreferences(preferenceName) }
+            }
+        }
+    }
+
     @Test fun sessionEdgesUseTheRealRouteAndNeverReuseTheOtherSessionsFrame() {
         val store = ViewModelStore()
         val preferenceName = "session-swipe-${System.nanoTime()}"
@@ -509,7 +558,7 @@ class SessionSwipeIntegrationTest {
         send(MotionEvent.ACTION_UP, end, 170)
     }
 
-    private class Peer(private val extraTab: Boolean = false) : AutoCloseable {
+    private class Peer(private val extraTab: Boolean = false, private val reportTask: Boolean = false) : AutoCloseable {
         // The same Ghostty snapshot as core/tests/fixtures/ghostty-remote.bin, followed by a unique live marker.
         private val snapshot = InstrumentationRegistry.getInstrumentation().context.assets
             .open("session-swipe-terminal.bin").use { it.readBytes() }
@@ -585,6 +634,9 @@ class SessionSwipeIntegrationTest {
                         JSONArray().put(JSONObject().put("session_id", First).put("label", "First session"))
                             .put(JSONObject().put("session_id", Second).put("label", "Second session")))
                     "session.view" -> view(session)
+                    "com.superlogical.terminal.program_status" -> if (reportTask && session == First)
+                        JSONObject("""{"records":[{"id":"deploy","title":"Check deployment","state":"error"}]}""")
+                    else JSONObject()
                     "session.attach" -> JSONObject().put("view", view(session, change))
                     "block.event" -> JSONObject().also {
                         if (arguments.optJSONObject("event")?.optString("type") == "key") keyInputs += arguments

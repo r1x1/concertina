@@ -38,7 +38,6 @@ internal const val UnknownPaneHost = "Files and forwarding need Rex API 48 to id
     hostKnown: Boolean = true,
     onSplit: (() -> Unit)? = null,
     onActions: (() -> Unit)? = null,
-    onInspect: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     ContextActionMenu(
@@ -84,10 +83,6 @@ internal const val UnknownPaneHost = "Files and forwarding need Rex API 48 to id
         if (onActions != null) MenuAction("Pane actions", ChromeIcon.CODE, enabled = ready) {
             onDismiss()
             onActions()
-        }
-        if (block.renderable && onInspect != null) MenuAction("View output", ChromeIcon.READ, enabled = ready) {
-            onDismiss()
-            onInspect()
         }
         if (block.renderable) MenuAction("Copy viewport", ChromeIcon.COPY) {
             onCopy()
