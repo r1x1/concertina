@@ -11,6 +11,14 @@ data class ProgramIdentity(val kind: ProgramKind, val label: String, val executa
         else -> false
     }
 
+    /** Coding agents that read a prompt, where Enter submits and a newline needs its own key. */
+    internal val takesPrompts: Boolean get() = when (kind) {
+        ProgramKind.CLAUDE, ProgramKind.CODEX -> true
+        ProgramKind.TERMINAL -> executable == "pi" || executable == "opencode"
+        else -> false
+    }
+    internal val promptName: String get() = if (takesPrompts) label else "the terminal"
+
     val title: String get() = when(kind) {
         ProgramKind.CLAUDE -> "claude"; ProgramKind.CODEX -> "codex"
         ProgramKind.VIM -> "vim"; ProgramKind.GIT -> "git"; ProgramKind.PYTHON -> "python"

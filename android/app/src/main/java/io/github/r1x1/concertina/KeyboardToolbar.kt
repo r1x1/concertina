@@ -18,12 +18,7 @@ internal enum class ToolbarEnterAction(val label: String, val icon: ChromeIcon, 
             fnMenu: List<FnMenuSection> = emptyList(),
         ): ToolbarEnterAction {
             if (!enabled || program == null || program.pending) return ENTER
-            val supported = when (program.kind) {
-                ProgramKind.CLAUDE, ProgramKind.CODEX -> true
-                ProgramKind.TERMINAL -> program.executable == "pi" || program.executable == "opencode"
-                else -> false
-            }
-            if (!supported) return ENTER
+            if (!program.takesPrompts) return ENTER
             // A dedicated Newline key leaves Enter available even when the IME submits.
             if (rows.any { ToolbarKey.NEWLINE.id in it.buttons } ||
                 fnMenu.any { ToolbarKey.NEWLINE.id in it.buttons }) return ENTER
@@ -89,6 +84,7 @@ internal enum class ToolbarKey(
     ARROWS("arrows", "Arrows", ChromeIcon.ARROWS),
     ENTER("enter", "Enter", ChromeIcon.ENTER, "enter"),
     NEWLINE("newline", "Newline", ChromeIcon.WRAP),
+    WRITE("write", "Write", ChromeIcon.EDIT, isFunction = true),
     PASTE("paste", "Paste", ChromeIcon.PASTE, isFunction = true),
     ATTACH_FILE("attach-file", "Attach file", ChromeIcon.FILE, isFunction = true),
     ATTACH_IMAGE("attach-image", "Attach image", ChromeIcon.IMAGE, isFunction = true),

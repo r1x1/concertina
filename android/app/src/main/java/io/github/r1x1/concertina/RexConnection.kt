@@ -863,6 +863,28 @@ internal class RexConnection(application: Application, private val scope: Corout
             refusedPasteTarget = imageInputTarget()
         }
     }
+    /**
+     * Pastes [text], then presses Enter on its own so a program can tell the two apart.
+     * The engine drops that Enter if it refuses the paste.
+     */
+    internal fun sendPrompt(text: String, submit: Boolean): Boolean {
+        val current = state.value
+        if (reviewing || !visible || !foreground || openingSession || !current.connected || current.creating ||
+            !current.controlled || navigationRequest.pending || pasteRejected(current)) return false
+        resetModifiers()
+        if (text.isNotEmpty()) {
+            paste(text)
+            if (pasteRejected(state.value)) return false
+        }
+        if (submit) {
+            val target = imageInputTarget()
+            scope.launch {
+                if (text.isNotEmpty()) delay(PromptSubmitDelay)
+                if (target == imageInputTarget()) sendInput(TerminalInput.key("enter"), submit = true, applyModifiers = false)
+            }
+        }
+        return true
+    }
     fun resize(columns: Int, rows: Int) {
         resize(columns, rows, settleMillis = 150)
     }
@@ -894,5 +916,7 @@ internal class RexConnection(application: Application, private val scope: Corout
         handle = 0
     }
 }
+
+private const val PromptSubmitDelay = 80L
 
 internal fun terminalResizeGrid(columns: Int, rows: Int): Pair<Int, Int> = columns.coerceIn(1, 512) to rows.coerceIn(1, 256)

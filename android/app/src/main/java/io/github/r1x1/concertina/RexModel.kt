@@ -7,12 +7,14 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
@@ -103,6 +105,58 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val program=state.programs[state.selectedBlock] ?: ProgramIdentity.Terminal
         return ImageTarget(activeServerId,activeServer.endpoint,state.selectedSession,state.selectedBlock,
             client.selectionVersion,serverSwitchSerial,program.kind,"${program.title} · ${route.location(activeServer.label)}",route)
+    }
+    internal val drafts = ComposerDrafts()
+    internal var pendingDraft: DraftKey? = null
+    internal fun draftKey(session: String, block: String): DraftKey? =
+        DraftKey(activeServerId, activeServer.endpoint, session, block).takeIf { session.isNotBlank() && block.isNotBlank() }
+
+    /** Uploads place each path in the prompt first. The text follows once every file has arrived. */
+    internal fun deliverDraft(draft: ComposerDraft, submit: Boolean, withNetwork: (() -> Unit) -> Unit) {
+        if (draft.sending || draft.isEmpty) return
+        if (draft.files.isEmpty()) {
+            finishDraft(activeClient, draft, draft.field.text, submit)
+            return
+        }
+        val target = imageTarget()
+        if (target == null) {
+            terminalNotice = "Take control of the terminal before attaching a file."
+            return
+        }
+        withNetwork {
+            if (!attachFiles(draft.files.map { it.uri }, target)) return@withNetwork
+            val client = activeClient
+            val pane = client.imageInputTarget()
+            draft.sending = true
+            viewModelScope.launch {
+                var uploaded = 0
+                try {
+                    val end = snapshotFlow { images.state }.first { status ->
+                        val current = status?.takeIf { it.target == target }
+                        if (current != null) uploaded = current.fileNumber - 1
+                        current == null || current.phase == ImagePhase.SUCCESS
+                    }
+                    if (end?.phase == ImagePhase.SUCCESS && end.target == target) {
+                        draft.files.clear()
+                        val text = draft.field.text
+                        // If you have moved on, the text waits in this pane's draft.
+                        if (client === activeClient && client.imageInputTarget() == pane)
+                            finishDraft(client, draft, if (text.isBlank()) "" else " $text", submit)
+                    } else repeat(uploaded.coerceAtMost(draft.files.size)) { draft.files.removeAt(0) }
+                } finally {
+                    draft.sending = false
+                }
+            }
+        }
+    }
+
+    private fun finishDraft(client: RexConnection, draft: ComposerDraft, text: String, submit: Boolean) {
+        if (!client.sendPrompt(if (submit) text.trimEnd() else text, submit)) {
+            if (!client.pasteRejected(client.state.value)) terminalNotice = "The terminal isn't ready. Your text is still here."
+            return
+        }
+        draft.delivered(android.os.SystemClock.elapsedRealtime())
+        draft.open = false
     }
     internal fun attachImage(uri: android.net.Uri,target: ImageTarget?,onCopied: ()->Unit={}): Boolean =
         attachFiles(listOf(uri), target, onCopied)
@@ -712,6 +766,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             NetworkSettings.forget(profile.endpoint,servers.filter {it.id!=id}.map {it.endpoint})
         }
         images.forget(id)
+        drafts.forget(id)
         forgetFiles(id)
         if(activeServerId==id) serverSwitchSerial++
         rememberedConnections=rememberedConnections-id

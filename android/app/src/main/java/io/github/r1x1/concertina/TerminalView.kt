@@ -770,8 +770,10 @@ class TerminalView(context: Context) : View(context) {
     fun hideKeyboard() {
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(windowToken, 0)
     }
+    /** Another text box is taking input for this pane. Returns true when it accepted the keyboard. */
+    internal var onKeyboard: () -> Boolean = { false }
     fun keyboard() {
-        if (!controlled) return
+        if (!controlled || onKeyboard()) return
         requestFocus()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(this, 0)
     }

@@ -159,7 +159,7 @@ class ToolbarLayoutTest {
 
         assertEquals("Arrows", ToolbarKey.ARROWS.label)
         assertEquals(
-            listOf(ToolbarKey.PASTE, ToolbarKey.ATTACH_FILE, ToolbarKey.ATTACH_IMAGE, ToolbarKey.COPY_VIEWPORT),
+            listOf(ToolbarKey.WRITE, ToolbarKey.PASTE, ToolbarKey.ATTACH_FILE, ToolbarKey.ATTACH_IMAGE, ToolbarKey.COPY_VIEWPORT),
             catalog.filter(ToolbarPalette.FUNCTIONS::includes),
         )
         assertTrue(ToolbarKey.ARROWS in catalog.filter(ToolbarPalette.KEYS::includes))

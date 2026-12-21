@@ -37,6 +37,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val model: RexModel by viewModels()
@@ -129,33 +132,48 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             model.images.notice="Allow local network access to attach this file."
         };true}
     }
+    SaveComposerDrafts(model.drafts)
+    val draftScope = rememberCoroutineScope()
     fun attachSelection(uris: List<Uri>) {
         val target = model.pendingImageTarget
         model.pendingImageTarget = null
+        val draft = model.pendingDraft
+        model.pendingDraft = null
+        if (draft != null) {
+            draftScope.launch {
+                val files = withContext(Dispatchers.IO) { uris.map { draftFile(context, it) } }
+                model.drafts.edit(draft).apply { add(files); show() }
+            }
+            return
+        }
         if (uris.isNotEmpty()) withUploadNetwork({ model.attachFiles(uris, target) })
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), ::attachSelection)
-    fun chooseImage() {
+    fun chooseImage(draft: DraftKey? = null) {
         val target=model.imageTarget()
         if(target==null) {model.terminalNotice="Take control of the terminal before attaching a file.";return}
         model.pendingImageTarget=target
+        model.pendingDraft=draft
         try {
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } catch (_: android.content.ActivityNotFoundException) {
             model.pendingImageTarget=null
+            model.pendingDraft=null
             model.terminalNotice="Android couldn't open the image picker."
         }
     }
     // Rex accepts any file type, so the document picker allows everything.
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::attachSelection)
-    fun chooseFile() {
+    fun chooseFile(draft: DraftKey? = null) {
         val target=model.imageTarget()
         if(target==null) {model.terminalNotice="Take control of the terminal before attaching a file.";return}
         model.pendingImageTarget=target
+        model.pendingDraft=draft
         try {
             filePicker.launch(arrayOf("*/*"))
         } catch (_: android.content.ActivityNotFoundException) {
             model.pendingImageTarget=null
+            model.pendingDraft=null
             model.terminalNotice="Android couldn't open the file picker."
         }
     }
@@ -167,7 +185,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             // URL edits replace the client while the user stays in this profile's settings.
             val pages = rememberSaveable { mutableStateOf(listOf(Page.WORKSPACE)) }
             key(model.activeServer.endpoint) {
-                ConcertinaWorkspace(model,model.activeClient,pages,browserState,browserQuery,{browserQuery=it},imageCommit,::chooseImage,::chooseFile) { action ->
+                ConcertinaWorkspace(model,model.activeClient,pages,browserState,browserQuery,{browserQuery=it},imageCommit,{ chooseImage(it) },{ chooseFile(it) }) { action ->
                     withUploadNetwork(action)
                 }
             }
@@ -209,7 +227,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
 @Composable private fun ConcertinaWorkspace(
     model: RexModel, client: RexConnection, pages: MutableState<List<Page>>,
     browserState: SaveableStateHolder, browserQuery: String, onBrowserQuery: (String)->Unit,
-    imageCommit: (Uri,()->Unit)->Boolean, chooseImage: ()->Unit, chooseFile: ()->Unit,
+    imageCommit: (Uri,()->Unit)->Boolean, chooseImage: (DraftKey?)->Unit, chooseFile: (DraftKey?)->Unit,
     withUploadNetwork: (()->Unit)->Unit,
 ) {
     val state by client.chromeState.collectAsState()
@@ -433,6 +451,14 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         }
     }
     val terminalInteractive = showingPane && !overviewOpen && block?.details?.renderable != false
+    val draftKey = model.draftKey(session, selected)
+    val draft = model.drafts.find(draftKey)
+    val composer = draft?.takeIf { it.open && recovery == null && !restoring && block?.details?.shell != false }
+    val pasteRefused = client.pasteRejected(state)
+    LaunchedEffect(draft, pasteRefused) {
+        if (pasteRefused) draft?.restoreRejected(android.os.SystemClock.elapsedRealtime())
+    }
+    BackHandler(enabled = composer != null && workspaceVisible && !browsing && !keyboardShown && !overviewOpen) { composer?.open = false }
     val motionScope = rememberCoroutineScope()
     val motion = remember(client, terminalInteractive, state.connectionEpoch) { PaneSwipe(motionScope) }
     val tabOrder = remember(windows) { windows.map { it.id } }
@@ -448,11 +474,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }.getOrElse {model.terminalNotice="Could not read the clipboard file. Try Attach file instead.";false}
     fun attachImageFromPane() {
         dismissInput()
-        chooseImage()
+        chooseImage(null)
     }
     fun attachFileFromPane() {
         dismissInput()
-        chooseFile()
+        chooseFile(null)
     }
     fun copyViewport() {
         client.terminal.value?.let { screen ->
@@ -670,7 +696,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 },
                                 onNotice = { if (showingPane) model.terminalNotice = it },
                                 motion = motion, transition = transition,
-                                pendingTab = pendingTab,
+                                pendingTab = pendingTab, composer = composer,
                                 tabs = if (canNavigatePanes) swipeTabs else emptyList(),
                                 onOpenPane = ::focusPaneTarget,
                                 swipeSession = currentSwipeSession,
@@ -715,12 +741,25 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 }
                             }
                         }, toolbar = {
-                            if (block?.details?.renderable != false) PaneInputRow(
+                            if (composer != null && draftKey != null) PromptComposer(
+                                composer, state.programs[selected] ?: ProgramIdentity.Terminal, enabled = paneControlled,
+                                canAttach = state.serverInfo.paneHostsKnown && block?.details?.shell == true,
+                                onKey = { client.type(it.input) },
+                                onAttachImage = { chooseImage(draftKey) },
+                                onAttachFile = { chooseFile(draftKey) },
+                                onKeyboard = {
+                                    composer.open = false
+                                    terminalView?.let { view -> view.post { view.onKeyboard = { false }; view.keyboard() } }
+                                },
+                                onDeliver = { submit -> model.deliverDraft(composer, submit) { withUploadNetwork(it) } },
+                            ) else if (block?.details?.renderable != false) PaneInputRow(
                                 model, client, state, paneControlled, paneReady, keyboardShown,
                                 ::keyboard, ::pasteClipboard, restoring = restoring,
                                 onAttachFile = ::attachFileFromPane,
                                 onAttachImage = ::attachImageFromPane,
                                 onCopyViewport = ::copyViewport,
+                                onWrite = { draftKey?.let { model.drafts.edit(it).show() } },
+                                hasDraft = draft?.isEmpty == false,
                                 onKeyboardSettings = { destination ->
                                     go(when (destination) {
                                         KeyboardSettingsDestination.TOOLBAR -> Page.KEYBOARD

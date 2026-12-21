@@ -40,6 +40,8 @@ internal val RepeatToolbarKeys = setOf(
     onAttachFile: () -> Unit = {},
     onAttachImage: () -> Unit = {},
     onCopyViewport: () -> Unit = {},
+    onWrite: () -> Unit = {},
+    hasDraft: Boolean = false,
     onKeyboardSettings: (KeyboardSettingsDestination) -> Unit,
 ) {
     val target = client.keyTarget()
@@ -62,6 +64,7 @@ internal val RepeatToolbarKeys = setOf(
             ToolbarKey.CONTROL -> client.toggleControl()
             ToolbarKey.SHIFT -> client.toggleShift()
             ToolbarKey.ALT -> client.toggleAlt()
+            ToolbarKey.WRITE -> onWrite()
             ToolbarKey.PASTE -> paste()
             ToolbarKey.ATTACH_FILE -> onAttachFile()
             ToolbarKey.ATTACH_IMAGE -> onAttachImage()
@@ -91,6 +94,9 @@ internal val RepeatToolbarKeys = setOf(
                 .filter { (_, buttons) -> buttons.isNotEmpty() }
         }
         val topRows = rows.dropLast(1)
+        // Agents always get this key. Placing it in the toolbar or Fn menu replaces the fixed one.
+        val showWrite = state.programs[state.selectedBlock]?.takesPrompts == true &&
+            model.toolbarRows.none { ToolbarKey.WRITE.id in it.buttons } && model.fnMenu.none { ToolbarKey.WRITE.id in it.buttons }
         BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
             val fixedHeight = ToolbarRowHeight + ToolbarVerticalPadding * 2 + ToolbarRowGap
             val extraHeight = maxOf(ToolbarRowHeight, maxHeight * .45f - fixedHeight)
@@ -133,6 +139,17 @@ internal val RepeatToolbarKeys = setOf(
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
+                    if (showWrite) DockKey(
+                        label = ToolbarKey.WRITE.label,
+                        enabled = controlled,
+                        description = if (hasDraft) "Continue writing" else "Write a prompt",
+                        modifier = Modifier.width(48.dp).fillMaxHeight(),
+                        icon = ToolbarKey.WRITE.icon,
+                        readable = visualControlled,
+                        accented = hasDraft,
+                        inputKey = target,
+                        onClick = { activate(ToolbarKey.WRITE) },
+                    )
                     ExtraKeysButton(
                         controlled = controlled,
                         target = target,

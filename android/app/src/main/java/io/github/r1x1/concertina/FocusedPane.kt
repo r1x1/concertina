@@ -102,7 +102,9 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
     motion: PaneSwipe? = null,
     transition: TerminalTransition? = null,
     pendingTab: SwipePane? = null,
+    composer: ComposerDraft? = null,
 ) {
+    val composing = composer != null
     val layout by client.displayLayout.collectAsState()
     val palette = LocalTerminalPalette.current
     val colors = MaterialTheme.colorScheme
@@ -309,6 +311,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                             view.controlled = controlled && acceptInput
                             view.imeEnterSubmits = imeEnterSubmits
                             view.imageInputTarget = client::imageInputTarget
+                            view.onKeyboard = { composer?.show(); composer != null }
                             view.onImage = onImage
                             view.onPaste = onPaste
                             view.onNotice = onNotice
@@ -338,9 +341,9 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                             if (!client.bindTerminalView(block, view, acceptInput)) view.screen = frame
                         },
                     )
-                    LaunchedEffect(mounted, controlled, acceptInput, windowFocused, client.keyboardRequest) {
+                    LaunchedEffect(mounted, controlled, acceptInput, windowFocused, composing, client.keyboardRequest) {
                         val view = mounted ?: return@LaunchedEffect
-                        if (controlled && acceptInput && windowFocused) {
+                        if (controlled && acceptInput && windowFocused && !composing) {
                             view.requestFocus()
                             if (client.keyboardRequest == block) { view.keyboard(); client.keyboardShown() }
                         }
