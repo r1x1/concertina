@@ -6,6 +6,10 @@ On the welcome screen, choose **Try preview** to explore offline or **Add server
 
 Tap the four-window button or swipe right with two fingers to open **Workspace**. Expand a server and session to see its tabs. Search by name, program or directory. Tap a tab to return to its last active terminal. If the tab has multiple panes, tap its arrow to see them. With the keyboard hidden, Android Back opens Workspace from the terminal or clears an active search.
 
+On screens at least 840 dp wide, Workspace stays open beside the terminal. Tap the four-window button to hide or show it. If every pane in a split tab has enough room, the panes appear side by side with live output. Tap one to type in it. Opening a split this way takes control of its panes and resizes them to fit. Tablets follow the screen’s rotation. Phones stay upright.
+
+A number on the four-window button counts unread updates from other terminals.
+
 | To | Do this |
 | --- | --- |
 | Inspect a terminal | Tap the tab name or path in the terminal header. **Overview** shows activity, the working directory and input control. **Terminal** shows the grid and scrollback. **Connection** shows the server and transport. |
@@ -14,8 +18,8 @@ Tap the four-window button or swipe right with two fingers to open **Workspace**
 | Add a tab | Tap **+** in the terminal header to open a shell after the current tab. Tap **+** beside the active session in Workspace to append a shell. Choose **New tab** if the session is empty. |
 | Split a tab | Long-press the tab and choose **New pane**. Once split, the tab also has a **+** button in Workspace. New panes open to the right. To stack them vertically, select **Settings → Display → Split direction → Below**. |
 | Switch panes | Tap the pane counter in the header, select a pane in the overview map or tap a pane in Workspace. |
-| Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. Closing a tab ends its programs. Supported servers offer **Undo** for individual pane closes only. |
-| Move a running tab | Long-press a tab in the active session, choose **Move to session…**, select another session on the same server, choose the destination position and tap **Move**. Concertina follows the active tab and leaves other tabs running in the background. |
+| Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. This works in every connected session without opening it. Reordering and pane layout need the active session. Closing a tab ends its programs. In the active session, supported servers offer **Undo** for individual pane closes only. |
+| Move a running tab | Long-press a tab in any session, choose **Move to session…**, select another session on the same server, choose the destination position and tap **Move**. Concertina follows the active tab and leaves other tabs running in the background. |
 | Reorder servers | Open **Workspace → ⋮ → Servers → Reorder**. |
 
 To reorder items, drag a grip or tap it for **Move up** and **Move down**. Moves save immediately. Tap **Done** to finish. Server and session order stays on this device. Moving tabs or panes changes the active Rex session for other clients too.
@@ -38,6 +42,10 @@ The terminal supports scrollback, text selection, links and Kitty graphics. Tap 
 
 Explicit command and output copies support up to 1 MiB of UTF-8 text. Remote clipboard writes still require permission and are limited to 256 KiB. Concertina shares large text clips as read-only text URIs for up to an hour while the app process is alive. Some apps only paste plain inline text.
 
+- **Write.** For a longer prompt, tap **Write** to use a text box with suggestions, autocorrect and attachments. **Insert** places the text in the terminal and **Send** also presses Enter. Each pane keeps its own draft. The **1**, **2**, **3** and **Esc** buttons send those keys.
+- **Share.** Share text, images or files from another app to Concertina, then pick a terminal. They wait in its text box until you send them.
+- **Select and find.** Drag a selection handle past the top or bottom edge to keep scrolling. **⋮ → Find** searches the scrollback. Full-screen programs keep their own history, so only their visible screen can be selected or searched.
+- **Text size.** Pinch the terminal, or set it in **Settings → Display**.
 - **Keyboard.** Hold and slide the arrow joystick. Hold **Shift**, **Alt** or **Ctrl** with another finger for modified arrows. Tap **Fn** to browse keys or hold it and slide to a button.
 - **Shortcuts.** In **Settings → Keyboard**, edit the toolbar, Ctrl shortcuts and macros. To customize **Fn**, open **Fn menu**, select or add a section and tap **Choose buttons**. Drag grips to reorder buttons or sections.
 - **Voice typing.** By default, Concertina asks the keyboard to suppress suggestions and personalized learning. Enabling **Settings → Keyboard → Terminal voice typing** lets the keyboard apply its usual learning settings to terminal input.
@@ -46,7 +54,7 @@ Explicit command and output copies support up to 1 MiB of UTF-8 text. Remote cli
 
 ## Activity and alerts
 
-Open **Workspace → Activity** to see program reports across connected servers. Filter by status or **Unread**, or search by server, task, program, message or location. Child tasks stay with the pane that reported them. **Needs you** means the program reported a blocked task. A report alone cannot accept a reply.
+Open **Workspace → Activity** to see program reports across connected servers. Tasks that need you come first, whichever server they are on. Show **All** or **Unread**, or search by server, task, program, message or location. Child tasks stay with the pane that reported them. **Needs you** means the program reported a blocked task. A report alone cannot accept a reply.
 
 Tap a report or an alert to open its terminal directly. This requests control and can resize the terminal on another device. To check status without switching panes, stay in Activity. Updates are marked as read when their pane is visible.
 

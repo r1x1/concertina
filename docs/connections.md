@@ -3,6 +3,7 @@
 1. Tap **Add server** on the welcome screen. To add another, open **Workspace → ⋮ → Servers** and tap **+**.
 2. Enter an [SSH address](#ssh) or the **Server URL** for a direct connection, such as `https://rex.example.com` or `wss://rex.example.com:8443`. For HTTPS and WSS, use the server root without credentials, queries or fragments. The editor accepts HTTP and WS only for `127.0.0.1` and `[::1]`.
 3. Choose a **Connection network**. **Phone network / VPN** uses your existing connection. For Concertina’s own tailnet connection, [set up built-in Tailscale](#built-in-tailscale-and-headscale).
+   If built-in Tailscale is connected, you can tap a device under **Tailscale devices** instead of typing its address. This fills in `https://` and the device’s tailnet name. Change it to an SSH address if the server isn’t published over HTTPS.
 4. Tap **Save & connect**. Open a session in **Workspace** or tap **New session**.
 
 ## SSH
