@@ -112,6 +112,7 @@ def main():
         }
         assert public_components == {
             ("activity", "io.github.r1x1.concertina.MainActivity", None),
+            ("activity", "io.github.r1x1.concertina.ShareActivity", None),
             ("receiver", "androidx.profileinstaller.ProfileInstallReceiver", "android.permission.DUMP"),
         }, public_components
     debuggable='android:debuggable="true"' in manifest
