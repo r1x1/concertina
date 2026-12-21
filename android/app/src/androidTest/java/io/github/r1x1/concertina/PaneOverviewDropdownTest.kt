@@ -57,7 +57,8 @@ class PaneOverviewDropdownTest {
                             val state = AppState(phase="connected", selectedSession="mobile", selectedBlock=selected,
                                 programs=programs, titles=mapOf("code" to "Review pane gestures"),
                                 directories=mapOf("code" to directory, "shell" to "/tmp"),
-                                serverInfo=RexServerInfo("0.9.1","linux_amd64",24))
+                                windows=listOf(window),
+                                serverInfo=RexServerInfo("1.1.0","linux_amd64",57, negotiatedRevision=48))
                             val tab = buildSwipeTabs(listOf(window),state).single()
                             val pane = tab.panes.first { it.id == selected }
                             val activity = record.takeIf { it.block == selected }
@@ -126,6 +127,17 @@ class PaneOverviewDropdownTest {
         header().performClick()
         viewport.performTouchInput { click(bottomCenter.copy(y=height-4f)) }
         panel().assertDoesNotExist()
+    }
+
+    @Test fun aHostedPaneShowsItsOwnMachineAndKeepsTheRevisionDetailsLevel() {
+        val hosted = window.blocks.first().copy(details = BlockDetails(host = "host:build", hostLabel = "Linux runner"))
+        show(window = window.copy(blocks = listOf(hosted) + window.blocks.drop(1)))
+        header().performClick()
+        checkTabBounds()
+        ui.onNodeWithText("Terminal").performClick()
+        detail("Linux runner").assertIsDisplayed()
+        ui.onNodeWithText("Connection").performClick()
+        detail("48 in use · 57 available").assertIsDisplayed()
     }
 
     @Test fun singleTerminalKeepsDetailsWithoutPaneControls() {

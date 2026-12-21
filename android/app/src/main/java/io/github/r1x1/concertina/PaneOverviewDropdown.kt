@@ -91,7 +91,14 @@ private enum class OverviewPage(val label: String) {
         // Keep the minimum outside the scroll container so unused space never needs scrolling.
         val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
         val floatingToggle = if (map?.layout?.any { it.floating } == true) 36.dp else 0.dp
-        val minHeight = mapHeight + floatingToggle + 420.dp * scale
+        // The regular pages have six rows, including the 48dp copy target.
+        // Allow for divider rounding at fractional densities and the extra
+        // host or plugin row so changing tabs doesn't move the sheet edge.
+        val extraRow = details.block?.let {
+            it.renderable && (it.host.isNotBlank() || it.plugin != null)
+        } == true
+        val pageHeight = 432.dp + if (extraRow) 44.dp else 0.dp
+        val minHeight = mapHeight + floatingToggle + pageHeight * scale
         val gutter = if (maxWidth < 350.dp) 10.dp else 16.dp
         Column(Modifier.fillMaxWidth().heightIn(min = minHeight).verticalScroll(rememberScrollState())
             .padding(horizontal = gutter).padding(top = 12.dp, bottom = 10.dp)) {
