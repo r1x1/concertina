@@ -55,6 +55,15 @@ pub fn create(value: Value) -> Result<u64> {
         .context("Enter a port from 1 to 65535")? as u16;
     let local_port = value["local_port"].as_u64().unwrap_or(0);
     ensure!(local_port <= 65535, "Invalid local port");
+    let lifetime = match value
+        .get("lifetime")
+        .map(|v| v.as_str().unwrap_or_default())
+    {
+        None | Some("saved") => forward::Lifetime::Saved,
+        Some("browser") => forward::Lifetime::Browser,
+        Some("callback") => forward::Lifetime::Callback,
+        _ => anyhow::bail!("Invalid forward lifetime"),
+    };
     let request = forward::Request {
         endpoint,
         session: field("session")?,
@@ -77,11 +86,16 @@ pub fn create(value: Value) -> Result<u64> {
     let mut registry = jobs()
         .lock()
         .map_err(|_| anyhow::anyhow!("Forward registry unavailable"))?;
-    ensure!(registry.len() < 64, "All saved forward slots are in use");
+    ensure!(registry.len() < 64, "All forward slots are in use");
     runtime()?.spawn(async move {
-        let result = std::panic::AssertUnwindSafe(forward::run(request, rx, |value| {
-            shared.set(value);
-        }))
+        let result = std::panic::AssertUnwindSafe(forward::run_with_lifetime(
+            request,
+            lifetime,
+            rx,
+            |value| {
+                shared.set(value);
+            },
+        ))
         .catch_unwind()
         .await;
         let error: Option<String> = match result {
@@ -123,6 +137,19 @@ pub fn destroy(id: u64) {
     {
         job.state.close();
         let _ = job.cancel.send(());
+    }
+}
+
+#[test]
+fn an_unknown_lifetime_cannot_start_a_saved_forward() {
+    for value in [json!(null), json!("unsupported"), json!(true)] {
+        assert!(
+            create(
+                json!({"endpoint":"http://127.0.0.1:1","session":"s","id":"callback",
+            "host":"127.0.0.1","port":5000,"lifetime":value})
+            )
+            .is_err()
+        );
     }
 }
 

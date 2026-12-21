@@ -1,4 +1,10 @@
 //! Phone-local TCP listeners carried by owned Rex API 14 tunnel blocks.
+#[cfg(test)]
+mod callback_tests;
+mod listeners;
+pub use listeners::Lifetime;
+use listeners::Listeners;
+
 use crate::{
     control::{BLOCK_HOST_API_REVISION, Control, RpcError},
     transport::{self, Endpoint, Ws},
@@ -11,7 +17,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
+    net::TcpStream,
     sync::oneshot,
     task::JoinSet,
 };
@@ -74,16 +80,28 @@ impl Request {
 
 pub async fn run(
     request: Request,
+    cancel: oneshot::Receiver<()>,
+    status: impl Fn(Value),
+) -> Result<()> {
+    run_with_lifetime(request, Lifetime::Saved, cancel, status).await
+}
+
+pub async fn run_with_lifetime(
+    request: Request,
+    lifetime: Lifetime,
     mut cancel: oneshot::Receiver<()>,
     status: impl Fn(Value),
 ) -> Result<()> {
+    lifetime.validate(&request)?;
+    let temporary = lifetime != Lifetime::Saved;
+    let bind_host = if temporary { request.host.as_str() } else { "127.0.0.1" };
     // A replacement may arrive just after its old worker was cancelled.
     // Bind atomically; never probe then relinquish a supposedly available port.
     let deadline=tokio::time::Instant::now()+Duration::from_millis(1000);
     let listener=loop {
-        match TcpListener::bind(("127.0.0.1",request.local_port)).await {
+        match Listeners::bind(bind_host, request.local_port).await {
             Ok(listener)=>break listener,
-            Err(error) if request.local_port!=0 && error.kind()==std::io::ErrorKind::AddrInUse && tokio::time::Instant::now()<deadline=> {
+            Err(error) if !temporary && request.local_port!=0 && error.kind()==std::io::ErrorKind::AddrInUse && tokio::time::Instant::now()<deadline=> {
                 tokio::select! { _=tokio::time::sleep(Duration::from_millis(50))=>(), _=&mut cancel=>return Ok(()) }
             }
             Err(error)=>return Err(anyhow::Error::new(error).context(format!("Phone port {} is unavailable",request.local_port))),
@@ -97,6 +115,9 @@ pub async fn run(
     let mut delay = 1;
     let mut created = false;
     let mut taken_over = false;
+    let mut finished = None;
+    let expiry = lifetime.expiry();
+    tokio::pin!(expiry);
     loop {
         status(json!({"phase":if created {"reconnecting"} else {"connecting"},"address":address}));
         let operation =
@@ -160,11 +181,19 @@ pub async fn run(
                 created = true;
                 delay = 1;
                 status(json!({"phase":"active","address":address,"block":block_id}));
-                serve(&request, &listener, &mut control, block_id).await
+                serve(&request, &listener, &mut control, block_id, lifetime == Lifetime::Callback).await
             };
-        let result = tokio::select! { result = operation => result, _ = &mut cancel => break };
+        let result = tokio::select! {
+            result = operation => result,
+            _ = &mut cancel => break,
+            _ = &mut expiry => { finished = Some("expired"); break }
+        };
+        if result.is_ok() {
+            finished = Some("completed");
+            break;
+        }
         if let Err(error) = result {
-            if missing(&error)
+            if temporary || missing(&error)
                 || error.to_string().contains("requires Rex API 14")
                 || error.to_string().contains("require Rex API 48")
                 || matches!(error.to_string().as_str(), OWNERSHIP_CHANGED | WRONG_TUNNEL)
@@ -182,6 +211,9 @@ pub async fn run(
     }
     // Release the phone port before remote cleanup, which may require a retry.
     drop(listener);
+    if let Some(phase) = finished {
+        status(json!({"phase":phase}));
+    }
     if taken_over {return Ok(());}
     // This connection only closes the detached tunnel that this worker created.
     let cleanup = async {
@@ -215,9 +247,10 @@ pub async fn run(
 }
 async fn serve(
     request: &Request,
-    listener: &TcpListener,
+    listener: &Listeners,
     control: &mut Control,
     block: &str,
+    callback: bool,
 ) -> Result<()> {
     // Bound aggregate socket and relay buffer use across all listeners.
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(256);
@@ -251,9 +284,16 @@ async fn serve(
             Some((socket,permit,result)) = tickets.next(), if !tickets.is_empty() => {
                 let (ticket,upgrade) = result?;
                 let endpoint = request.endpoint.clone();
-                connections.spawn(async move { let _ = relay(endpoint, ticket, upgrade, socket).await; drop(permit); });
+                connections.spawn(async move {
+                    let _permit = permit;
+                    relay(endpoint, ticket, upgrade, socket, callback).await
+                });
             }
-            _ = connections.join_next(), if !connections.is_empty() => (),
+            result = connections.join_next(), if !connections.is_empty() => {
+                if callback && matches!(result, Some(Ok(Ok(true)))) {
+                    return Ok(());
+                }
+            },
             message = control.pump() => message?,
             _ = tokio::time::sleep_until(verified + interval) => (),
         }
@@ -292,7 +332,7 @@ fn connection_ref() -> Result<String> {
     }
     Ok(result)
 }
-async fn relay(endpoint: Endpoint, ticket: Value, upgrade: Result<Ws>, socket: TcpStream) -> Result<()> {
+async fn relay(endpoint: Endpoint, ticket: Value, upgrade: Result<Ws>, socket: TcpStream, callback: bool) -> Result<bool> {
     let bytes =
         URL_SAFE_NO_PAD.decode(ticket["ticket"].as_str().context("Missing tunnel ticket")?)?;
     ensure!(bytes.len() == 16, "Invalid tunnel ticket");
@@ -305,34 +345,48 @@ async fn relay(endpoint: Endpoint, ticket: Value, upgrade: Result<Ws>, socket: T
         matches!(welcome, Message::Binary(ref b) if b.len()==32 && b[0]==0x81),
         "Tunnel handshake rejected"
     );
-    pipe(&mut ws, socket).await
+    pipe(&mut ws, socket, callback).await
 }
-async fn pipe(ws: &mut Ws, socket: TcpStream) -> Result<()> {
+
+// A browser can preconnect and close without sending a request. Count only
+// exchanges with bytes in both directions. For HTTP keep-alive, allow the
+// response to drain without waiting for the browser to close the connection.
+async fn pipe(ws: &mut Ws, socket: TcpStream, callback: bool) -> Result<bool> {
     let (mut reader, mut writer) = socket.into_split();
     let mut input = [0u8; 16384];
     let (mut local_eof, mut remote_eof) = (false, false);
+    let (mut sent, mut replied) = (false, false);
     while !local_eof || !remote_eof {
+        if callback && replied && remote_eof {
+            return Ok(true);
+        }
         tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(3)), if callback && replied => return Ok(true),
             read = reader.read(&mut input), if !local_eof => {
                 let size = read?;
                 tokio::time::timeout(Duration::from_secs(30),ws.send(Message::Binary(input[..size].to_vec().into()))).await??;
                 local_eof = size == 0;
+                sent |= !local_eof;
             }
             message = transport::receive(ws), if !remote_eof => {
                 let Message::Binary(bytes) = message? else {bail!("Invalid tunnel data");};
                 ensure!(bytes.len() <= 65536, "Oversized tunnel data");
                 if bytes.is_empty() { remote_eof = true; writer.shutdown().await?; }
-                else {tokio::time::timeout(Duration::from_secs(30),writer.write_all(&bytes)).await??;}
+                else {
+                    tokio::time::timeout(Duration::from_secs(30),writer.write_all(&bytes)).await??;
+                    replied |= sent;
+                }
             }
         }
     }
     ws.close().await?;
-    Ok(())
+    Ok(replied)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::net::TcpListener;
     #[test]
     fn a_label_cannot_adopt_a_different_route_or_an_unrelated_block() {
         let mut request = Request {
@@ -377,11 +431,11 @@ mod tests {
             ws.send(Message::text(json!({"type":"response","id":check["id"],"payload":{"block":{"label":"Concertina forward test","placement":"detached","flavor":DIAL,"owner":"desktop"}}}).to_string())).await.unwrap();
         });
         let mut control=Control::connect_forward(endpoint.clone(),None).await.unwrap();
-        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener=Listeners::bind("127.0.0.1", 0).await.unwrap();
         let mut sockets=Vec::new();
         for _ in 0..6 {sockets.push(TcpStream::connect(listener.local_addr().unwrap()).await.unwrap());}
         let request=Request {endpoint,session:"session:test".into(),route:String::new(),host:"localhost".into(),port:3000,local_port:0,id:"test".into()};
-        let result=tokio::time::timeout(Duration::from_secs(3),serve(&request,&listener,&mut control,"tunnel")).await.unwrap();
+        let result=tokio::time::timeout(Duration::from_secs(3),serve(&request,&listener,&mut control,"tunnel",false)).await.unwrap();
         assert_eq!(result.unwrap_err().to_string(),"Tunnel ownership changed");
         peer.await.unwrap();
     }
