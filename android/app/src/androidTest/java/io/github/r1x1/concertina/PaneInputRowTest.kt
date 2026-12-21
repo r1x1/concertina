@@ -124,10 +124,12 @@ class PaneInputRowTest {
             val home = bounds("Home")
             val escape = bounds("Escape")
             val keyboard = bounds("Show keyboard")
-            for (button in buttons) {
-                assertEquals(first.top, button.top)
-                assertEquals((first.right - first.left).value, (button.right - button.left).value, .6f)
-            }
+            for (button in buttons) assertEquals(first.top, button.top)
+            // Equal weights divide whole pixels. At 220 dpi a single pixel is 0.73dp.
+            val widths = buttons.map { with(ui.density) { (it.right - it.left).roundToPx() } }
+            val quotient = widths.sum() / widths.size
+            val remainder = widths.sum() % widths.size
+            assertEquals(List(widths.size) { quotient + if (it < remainder) 1 else 0 }, widths.sortedDescending())
             val buttonGap = (buttons[1].left - first.right).value
             assertEquals(buttonGap, (home.top - first.bottom).value, .6f)
             assertEquals(buttonGap, (escape.top - home.bottom).value, .6f)
@@ -193,13 +195,14 @@ class PaneInputRowTest {
         }
         val calls = mutableListOf<String>()
         var controlled by mutableStateOf(false)
+        var state by mutableStateOf(AppState())
         try {
             ui.setContent {
                 ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
                     PaneInputRow(
                         model = model,
                         client = model.activeClient,
-                        state = AppState(),
+                        state = state,
                         controlled = controlled,
                         ready = true,
                         keyboard = false,
@@ -223,7 +226,18 @@ class PaneInputRowTest {
             ui.onNodeWithContentDescription("Paste").assertIsEnabled().performClick()
             ui.onNodeWithContentDescription("Attach file").assertIsEnabled().performClick()
             ui.onNodeWithContentDescription("Attach image").assertIsEnabled().performClick()
+            val browser = BlockItem("pane", "Files", BlockDetails(creator = "com.superlogical.fs", flavor = FileBrowserFlavor))
+            for (restricted in listOf(
+                AppState(serverInfo = RexServerInfo(negotiatedRevision = 47)),
+                AppState(selectedBlock = browser.id, windows = listOf(WindowItem("w", "Tab", listOf(browser)))),
+            )) {
+                ui.runOnIdle { state = restricted }
+                ui.onNodeWithContentDescription("Attach file").assertDoesNotExist()
+                ui.onNodeWithContentDescription("Attach image").assertDoesNotExist()
+                ui.onNodeWithContentDescription("Copy viewport").assertIsEnabled()
+            }
             ui.runOnIdle {
+                state = AppState()
                 assertEquals(listOf("copy viewport", "paste", "attach file", "attach image"), calls)
                 calls.clear()
                 model.changeFnMenu(listOf(FnMenuSection("actions", "Actions", model.toolbarRows.single().buttons)))
