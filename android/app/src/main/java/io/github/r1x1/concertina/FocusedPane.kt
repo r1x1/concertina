@@ -511,7 +511,7 @@ internal fun Modifier.swipeCard(swipe: PaneSwipe, swiping: Boolean, isNeighbor: 
     }
 }
 
-private fun TerminalView.setFocusedAppearance(fontSize: Float, palette: TerminalPalette) {
+internal fun TerminalView.setFocusedAppearance(fontSize: Float, palette: TerminalPalette) {
     setTerminalPaddingDp(6, 2, 3)
     textSp = fontSize
     this.palette = palette

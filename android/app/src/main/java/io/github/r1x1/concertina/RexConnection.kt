@@ -860,6 +860,18 @@ internal class RexConnection(application: Application, private val scope: Corout
             "session" to current.selectedSession,"block" to current.selectedBlock,"navigationId" to current.navigationId,
             "connectionEpoch" to current.connectionEpoch,"direction" to direction.coerceIn(-1,1))
     }
+    /** Stream the other panes of a split at the size each has on this screen. */
+    internal fun mirror(session: String,window: String,panes: List<Pair<String,Pair<Int,Int>>>) {
+        if(session.isBlank()) return
+        command("mirror","session" to session,"window" to window,"panes" to org.json.JSONArray(panes.map {(block,size)->
+            org.json.JSONObject().put("block",block).put("columns",size.first).put("rows",size.second)
+        }))
+    }
+    internal fun scrollMirror(window: String,block: String,lines: Int) {
+        val current=state.value
+        if(!navigationRequest.pending) command("scroll","mirror" to true,"session" to current.selectedSession,"window" to window,"block" to block,
+            "navigationId" to current.navigationId,"connectionEpoch" to current.connectionEpoch,"lines" to lines)
+    }
     private fun findCommand(type: String,vararg args: Pair<String,Any>) {
         val current=state.value
         if(visible && !navigationRequest.pending && current.selectedBlock.isNotBlank()) command(type,"session" to current.selectedSession,

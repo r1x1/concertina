@@ -4,6 +4,7 @@ package io.github.r1x1.concertina
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +48,9 @@ class MainActivity : ComponentActivity() {
     private val model: RexModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The manifest keeps phones upright. Tablets and open foldables follow the way they are held.
+        requestedOrientation = if (resources.configuration.smallestScreenWidthDp >= 600) ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         // A restored activity gets its first intent again. That share was already handled.
         if (savedInstanceState != null && intent?.isShare() == true) intent.action = null
         consumeAlert(intent)
@@ -285,7 +290,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val noPane = ready && selected.isBlank() && recovery == null
     val disconnected = !model.activeServer.enabled ||
         (!preview && !state.connected && !client.hasScreen && !model.hasRequestedConnections)
-    val browsing = (browserOpen && !model.openFocusedPane) || noPane || disconnected
+    val windowSize = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.let { it.width / density to it.height / density } }
+    val wide = windowSize.first >= WideWorkspaceWidth
+    val pinned = wide && model.sidebarShown
+    LaunchedEffect(pinned) { model.pinWorkspace(pinned) }
+    val browsing = (browserOpen && !model.openFocusedPane && !pinned) || noPane || disconnected
     val canReturnToPane = browserReturnTarget == paneTarget && when {
         recovery != null -> true
         ready || preview -> block != null
@@ -334,6 +343,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         go(Page.SERVER_EDITOR)
     }
     fun showBrowser(returnTarget: Pair<String,String>? = null, fromSwipe: Boolean = false) {
+        if (wide) {
+            go(Page.WORKSPACE)
+            model.showSidebar(true)
+            return
+        }
         swipeSidebar = fromSwipe
         go(Page.WORKSPACE)
         browserReturnTarget=returnTarget
@@ -349,7 +363,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) { RejectedPasteNotice(dismiss) }
     }
     fun showPane() {
-        model.showActivity(false)
+        if (!pinned) model.showActivity(false)
         browserReturnTarget=null
         pages.value = listOf(Page.WORKSPACE)
         browserOpen=false
@@ -410,7 +424,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null &&
         creationTarget == null && actionTarget == null && model.requests.selected == null
-    val showingPane=!browsing && workspaceVisible && !model.activityOpen
+    val showingPane=!browsing && workspaceVisible && (pinned || !model.activityOpen)
     if (state.connected && (recovery == null || browsing)) {
         key(state.errorCommand) {
             MessageNotice(state.error, error = true, active = workspaceVisible && state.showCommandError(browsing))
@@ -434,6 +448,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         MessageNotice(model.terminalNotice) { model.terminalNotice = "" }
     }
     val visibleBlocks = remember(window) { window?.visiblePanes().orEmpty() }
+    val tiles = remember(window, selected, windowSize, pinned) {
+        window?.paneTiles(selected, windowSize.first - if (pinned) PinnedWorkspaceWidth else 0f, windowSize.second)
+    }.takeIf { currentSession && recovery == null }
     val frozen = if (recovery != null && !nav.pending && selected.isNotBlank()) {
         remember(client, session, selected) { client.screenForLayout(layout) }
     } else null
@@ -450,14 +467,15 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     LaunchedEffect(showingPane, ready, selected) {
         if (showingPane && ready && selected.isNotBlank()) client.rememberFocus(true)
     }
-    DisposableEffect(model,model.activeServerId,session,selected,paneReady,showingPane,layout.hasScreen) {
+    DisposableEffect(model,model.activeServerId,session,selected,paneReady,showingPane,layout.hasScreen,tiles) {
         model.setVisibleActivityPanes(if(paneReady && showingPane && selected==state.selectedBlock && layout.hasScreen)
-            WatchedPanes(model.activeServerId,model.activeServer.endpoint,session,selected,setOf(selected)) else null)
+            WatchedPanes(model.activeServerId,model.activeServer.endpoint,session,selected,
+                setOf(selected) + tiles.orEmpty().map { it.id }.filter { it in client.paneFrames }) else null)
         onDispose {model.setVisibleActivityPanes(null)}
     }
-    BackHandler(enabled=workspaceVisible && !keyboardShown && (!browsing || browserQuery.isNotEmpty() || sidebarOverPane)) {
+    BackHandler(enabled=workspaceVisible && !keyboardShown && (!browsing && !wide || browserQuery.isNotEmpty() || sidebarOverPane)) {
         when {
-            !browsing -> showBrowser()
+            !browsing && !wide -> showBrowser()
             browserQuery.isNotEmpty() -> onBrowserQuery("")
             sidebarOverPane -> returnToPane()
         }
@@ -552,6 +570,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                     gesturesEnabled = showingPane && recovery == null && !restoring && !overviewOpen,
                     onOpen = { showBrowser(paneTarget, fromSwipe = true) },
                     sidebar = sidebarOverPane,
+                    pinned = pinned,
                     onReturn = ::returnToPane,
                     pane = pane@{ swipe ->
                         if (recovery != null && !restoring) {
@@ -628,7 +647,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             directory = block?.details?.subtitle(state.directories[selected].orEmpty())
                                 ?: destination?.pane?.directory ?: pendingTab?.directory.orEmpty(),
                             sessionLabel = sessionLabel,
-                            siblings = siblingItems,
+                            siblings = if (tiles == null) siblingItems else emptyList(),
                             others = remember(model.activitySources, model.visibleActivityPanes) {
                                 otherTasks(model.activitySources, model.visibleActivityPanes)
                             },
@@ -640,7 +659,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 overviewOpen = !overviewOpen
                             }) else null,
                             onNewTab = { overviewOpen = false; client.createTab(afterTab = window?.id) },
-                            onBrowser = ::openWorkspaceFromPane,
+                            onBrowser = { if (pinned) model.showSidebar(false) else openWorkspaceFromPane() },
                             onSelectPane = { id ->
                                 overviewOpen = false
                                 if (id != selected && focusPaneTarget(id)) {
@@ -707,35 +726,38 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 BlockPlaceholder(block) { client.refresh() }
                                 return@terminal
                             }
-                            if (recovery == null) FocusedPane(
-                                client, state, selected, model.fontSize, paneControlled, terminalInteractive, model.enterSubmits,
-                                imageCommit, ::pasteClipboard, {openLink(it)}, { terminalView = it },
-                                onSaveFile = {openLink(it,save=true)},
-                                onSwipe = { step ->
-                                    if (canNavigatePanes) {
-                                        resolveSwipeNeighbor(swipeTabs, selected, step) { client.rememberedPane(session, it) }
-                                            ?.let { focusPaneTarget(it.pane.id) }
-                                    }
-                                },
-                                onNotice = { if (showingPane) model.terminalNotice = it },
-                                motion = motion, transition = transition,
-                                pendingTab = pendingTab,
-                                onTextEntry = find?.let { text -> { text.wantsFocus = true } } ?: composer?.let { it::show },
-                                tabs = if (canNavigatePanes) swipeTabs else emptyList(),
-                                onOpenPane = ::focusPaneTarget,
-                                swipeSession = currentSwipeSession,
-                                adjacentSession = { step -> sessionEdges[step] },
-                                onOpenSwipe = { target ->
-                                    if (target.crossesSession || nav.session != null) model.openSessionSwipe(client, paneTarget, target).also {
-                                        if (it) sessionSwipe = target
-                                    }
-                                    else focusPaneTarget(target.pane.id)
-                                },
-                                swipeThumbnail = { id, pane -> client.paneFrames[catalogThumbnailKey(id, pane)] },
-                                pickerSelection = pickerSelection,
-                                swipeIndicatorTop = with(LocalDensity.current) { noticeHeight.toDp() },
-                                terminalVoiceTyping = model.terminalVoiceTyping,
-                            )
+                            if (recovery == null) PaneTiles(client, state, window, tiles, selected, siblingItems, model.fontSize,
+                                streaming = paneControlled && showingPane && !nav.pending, onSelect = { focusPaneTarget(it) }) {
+                                FocusedPane(
+                                    client, state, selected, model.fontSize, paneControlled, terminalInteractive, model.enterSubmits,
+                                    imageCommit, ::pasteClipboard, {openLink(it)}, { terminalView = it },
+                                    onSaveFile = {openLink(it,save=true)},
+                                    onSwipe = { step ->
+                                        if (canNavigatePanes) {
+                                            resolveSwipeNeighbor(swipeTabs, selected, step) { client.rememberedPane(session, it) }
+                                                ?.let { focusPaneTarget(it.pane.id) }
+                                        }
+                                    },
+                                    onNotice = { if (showingPane) model.terminalNotice = it },
+                                    motion = motion, transition = transition,
+                                    pendingTab = pendingTab,
+                                    onTextEntry = find?.let { text -> { text.wantsFocus = true } } ?: composer?.let { it::show },
+                                    tabs = if (canNavigatePanes) swipeTabs else emptyList(),
+                                    onOpenPane = ::focusPaneTarget,
+                                    swipeSession = currentSwipeSession,
+                                    adjacentSession = { step -> sessionEdges[step] },
+                                    onOpenSwipe = { target ->
+                                        if (target.crossesSession || nav.session != null) model.openSessionSwipe(client, paneTarget, target).also {
+                                            if (it) sessionSwipe = target
+                                        }
+                                        else focusPaneTarget(target.pane.id)
+                                    },
+                                    swipeThumbnail = { id, pane -> client.paneFrames[catalogThumbnailKey(id, pane)] },
+                                    pickerSelection = pickerSelection,
+                                    swipeIndicatorTop = with(LocalDensity.current) { noticeHeight.toDp() },
+                                    terminalVoiceTyping = model.terminalVoiceTyping,
+                                )
+                            }
                             if (restoreFrame != null) {
                                 FocusedPanePreview(restoreFrame, model.fontSize, program.supportsHiddenCursorInput)
                                 return@terminal
@@ -799,10 +821,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                 ) { compact ->
                     // Keep the filtered rows in the departing drawer even after clearing the next search.
                     var lastQuery by remember { mutableStateOf(browserQuery) }
-                    if (browsing) SideEffect { lastQuery = browserQuery }
+                    if (browsing || pinned) SideEffect { lastQuery = browserQuery }
                     browserState.SaveableStateProvider("workspaceBrowser") {
                         WorkspaceBrowser(model,client,state,windows,session,selected,sessionLabel,ready,
-                            if (browsing) browserQuery else lastQuery, onBrowserQuery,
+                            if (browsing || pinned) browserQuery else lastQuery, onBrowserQuery,
                             onPane=::openPane,onOpenCatalog={ target ->
                                 model.openCatalogPane(target).also { if (it && sidebarOverPane) onBrowserQuery("") }
                             }, onSelectSession = { key ->
@@ -818,8 +840,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                             onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
                             onEditServer=::openServerEditor,
                             onNewSession={server->dismissInput();newSessionServer=server},
-                            onClose={closeTarget=it},visibleToUser=workspaceVisible && browsing,
-                            onReturnToTerminal=if(compact || canReturnToPane) ::returnToPane else null)
+                            onClose={closeTarget=it},visibleToUser=workspaceVisible && (browsing || pinned),besideTerminal=pinned && !browsing,
+                            onReturnToTerminal=if(!pinned && (compact || canReturnToPane)) ::returnToPane else null)
                     }
                 }
                 CalmActivityHairline(recovery == null && (state.creating || nav.pending))

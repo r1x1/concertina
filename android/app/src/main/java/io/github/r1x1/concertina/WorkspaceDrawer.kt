@@ -10,7 +10,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -93,9 +96,22 @@ private fun Modifier.workspaceSwipe(
     onOpen: () -> Unit,
     sidebar: Boolean = false,
     onReturn: () -> Unit = {},
+    pinned: Boolean = false,
     pane: @Composable ColumnScope.(swipe: Modifier) -> Unit,
     workspace: @Composable (sidebar: Boolean) -> Unit,
 ) {
+    if (pinned) {
+        Row(Modifier.fillMaxSize()) {
+            Surface(Modifier.width(PinnedWorkspaceWidth.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.background) { workspace(true) }
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+                if (open) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No terminal open", style = SettingsType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else pane(Modifier)
+            }
+        }
+        return
+    }
     val progress = remember { Animatable(if (open) 1f else 0f) }
     val scope = rememberCoroutineScope()
     val openWorkspace by rememberUpdatedState(onOpen)

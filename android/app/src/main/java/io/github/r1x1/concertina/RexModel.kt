@@ -39,7 +39,16 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         connections.values.forEach { it.reviewing = reviewing }
         updateActivity()
     }
-    private val reviewing: Boolean get() = activityOpen || requests.selected != null
+    // Beside the terminal, Activity covers nothing and must not hold back typing.
+    private val reviewing: Boolean get() = (activityOpen && !workspacePinned) || requests.selected != null
+    internal var workspacePinned by mutableStateOf(false)
+        private set
+    internal fun pinWorkspace(pinned: Boolean) {
+        if (workspacePinned == pinned) return
+        workspacePinned = pinned
+        connections.values.forEach { it.reviewing = reviewing }
+        updateActivity()
+    }
     internal var activitySources by mutableStateOf<List<ActivitySource>>(emptyList())
         private set
     internal var networkAvailable by mutableStateOf<Boolean?>(null)
@@ -232,7 +241,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             return
         }
         // The normal visibility policy marks reports read once the pane is on screen.
-        showActivity(false)
+        if (!workspacePinned) showActivity(false)
         openFocusedPane = true
     }
 
@@ -268,6 +277,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var keepScreenAwake by mutableStateOf(runCatching {KeepScreenAwake.valueOf(preferences.getString("keep_screen_awake","SYSTEM")!!)}.getOrDefault(KeepScreenAwake.SYSTEM))
         private set
     internal fun changeKeepScreenAwake(value: KeepScreenAwake) {keepScreenAwake=value;preferences.edit {putString("keep_screen_awake",value.name)}}
+    internal var sidebarShown by mutableStateOf(preferences.getBoolean("workspace_sidebar_shown", true))
+        private set
+    internal fun showSidebar(shown: Boolean) {
+        sidebarShown = shown
+        preferences.edit { putBoolean("workspace_sidebar_shown", shown) }
+    }
     internal var immersiveStatusBar by mutableStateOf(preferences.getBoolean("immersive_status_bar",false))
         private set
     internal fun changeImmersiveStatusBar(value: Boolean) {

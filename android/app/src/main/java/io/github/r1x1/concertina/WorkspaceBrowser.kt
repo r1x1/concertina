@@ -153,6 +153,7 @@ internal fun mergeWorkspaceCatalog(
     targets: List<SessionTarget> = model.sessionTargets,
     activeServer: ServerProfile = model.activeServer,
     visibleToUser: Boolean = true,
+    besideTerminal: Boolean = false,
     onReturnToTerminal: (() -> Unit)? = null,
     onEditServer: ((String) -> Unit)? = null,
     onCreateTab: () -> Unit = { client.createTab() },
@@ -369,7 +370,7 @@ internal fun mergeWorkspaceCatalog(
             )
         }
 
-    val resume: (@Composable () -> Unit)? = if (onReturnToTerminal == null && multiple && !search && ready && currentPane != null) ({
+    val resume: (@Composable () -> Unit)? = if (onReturnToTerminal == null && !besideTerminal && multiple && !search && ready && currentPane != null) ({
         val colors = MaterialTheme.colorScheme
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
             .clip(RoundedCornerShape(14.dp)).background(colors.primaryContainer)
@@ -490,7 +491,7 @@ internal fun mergeWorkspaceCatalog(
             color = colors.outline.copy(alpha = 0.65f),
         )
         // A partial swipe composes the drawer before the terminal loses focus.
-        if (visibleToUser) ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
+        if (visibleToUser && !besideTerminal) ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
         if (activityMode) {
             BackHandler(enabled = visibleToUser && query.isBlank()) { model.showActivity(false) }
             ActivityList(model.activitySources, query, onServers, compact, model.requests) { profile, report ->
