@@ -10,6 +10,20 @@ import org.junit.Test
 class RemoteFilesTest {
     private val pane = RemotePane(ServerProfile("server", "Dev", "https://dev.example"), "session", "pane", false)
 
+    @Test fun hostedBrowsersRouteByRecordAndCheckUploadConflictsByFilesystem() {
+        val details = BlockDetails(host = "host:one", hostLabel = "Build", hostId = "fs")
+        val remote = pane.copy(route = details.route, filesystem = details.hostId)
+        assertEquals("host:one", remote.request().getString("route"))
+        val files = RemoteBrowser(remote, RemoteListing("/work", emptyList()))
+        val target = files.target(RemoteItem("log", false))
+        assertEquals(remote.route, target.route)
+        assertEquals("Dev · Build", target.location)
+        fun upload(from: RemotePane) = FolderTransfer(from, true, "/dir", "/dir")
+        val alias = remote.copy(route = RexHost("host:two", "Alias"))
+        assertTrue(upload(remote).conflicts(upload(alias)))
+        assertFalse(upload(remote).conflicts(upload(alias.copy(filesystem = "different"))))
+    }
+
     @Test fun simultaneousFolderJobsProtectTheirOwnDestinations() {
         fun upload(dir: String) = FolderTransfer(pane, true, dir, dir)
         fun save(tree: String) = FolderTransfer(pane, false, "/", tree)

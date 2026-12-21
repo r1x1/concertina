@@ -34,7 +34,8 @@ import java.io.File
 import java.util.UUID
 
 internal data class FileDownloadTarget(val server: ServerProfile,val session: String,val block: String,val path: String,
-    val wsl: Boolean=false,val line: Int?=null,val endLine: Int?=null) {
+    val wsl: Boolean=false,val line: Int?=null,val endLine: Int?=null, val route: RexHost = RexHost.Local) {
+    val location get() = route.location(server.label)
     val source: String get()=if(wsl) wslFilePath(path,server.wslDistribution) else path
     val name=path.substringAfterLast('/').substringAfterLast('\\').takeUnless {it.isBlank() || it=="." || it==".."} ?: "Download"
 }
@@ -224,13 +225,13 @@ internal fun downloadError(target: FileDownloadTarget,error: Exception): String 
     return when {
         "is a directory" in message || "not a regular file" in message -> "${target.name} isn’t a regular file."
         "code=not_found" in message || "does not exist" in message ->
-            "Couldn’t find ${target.name} on ${target.server.label}." +
+            "Couldn’t find ${target.name} on ${target.location}." +
                 if(target.wsl) " Check the path and WSL distribution (${target.server.wslDistribution})." else ""
         "staging limit" in message -> "There isn’t enough temporary space for this file."
         "code=too_large" in message -> "This file exceeds the Rex server’s download limit."
         "code=" in message || "com.superlogical." in message -> "Rex couldn’t read ${target.name}. Check the file and its permissions."
         error is IllegalStateException && message.isNotBlank() -> message
-        else -> "Couldn’t open ${target.name} on ${target.server.label}. Try the link again."
+        else -> "Couldn’t open ${target.name} on ${target.location}. Try the link again."
     }
 }
 
@@ -241,7 +242,7 @@ private suspend fun receiveDownload(target: FileDownloadTarget,output: TransferF
         is TransferFile.Document -> output.availableBytes()
     }
     val request=JSONObject().put("endpoint",target.server.endpoint)
-        .put("session",target.session).put("block",target.block)
+        .put("session",target.session).put("block",target.block).put("route",target.route.id)
         .put("max_bytes",budget)
         .put("source",target.source).put("ref","download:${UUID.randomUUID()}")
     val handle=output.start(request,NativeBridge::downloadCreate)
@@ -297,7 +298,7 @@ private suspend fun receiveDownload(target: FileDownloadTarget,output: TransferF
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(failure.message,style=SettingsType.body)
                 if(fallback!=null) FilledTonalButton(onClick={viewText=true}) {Text("View as text")}
-                Text(failure.target.server.label,style=SettingsType.section,color=scheme.primary)
+                Text(failure.target.location,style=SettingsType.section,color=scheme.primary)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text(failure.target.path,Modifier.weight(1f),style=SettingsType.paneDetail.copy(fontFamily=MonoUi))
                     ChromeButton(ChromeIcon.COPY,"Copy path") {context.copyPreviewText("Path",failure.target.path)}
@@ -326,7 +327,7 @@ private suspend fun receiveDownload(target: FileDownloadTarget,output: TransferF
         AlertDialog(onDismissRequest={downloads.prompt=null},title={Text("Download file?", style = SettingsType.title)},
             text={
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text("Save ${target.name} from ${target.server.label}?")
+                    Text("Save ${target.name} from ${target.location}?")
                     Text(target.path,style=SettingsType.detail.copy(fontFamily=MonoUi),
                         color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -359,7 +360,7 @@ private suspend fun receiveDownload(target: FileDownloadTarget,output: TransferF
 ) {
     val scheme = MaterialTheme.colorScheme
     val sizeDetail = formatTransferProgress(bytesReceived, bytesTotal)
-    val detail = listOf(target.server.label, sizeDetail).filter { it.isNotBlank() }.joinToString(" · ")
+    val detail = listOf(target.location, sizeDetail).filter { it.isNotBlank() }.joinToString(" · ")
     TransferNotice(
         title = "Downloading",
         fileName = target.name,
@@ -384,7 +385,7 @@ private suspend fun receiveDownload(target: FileDownloadTarget,output: TransferF
     val accent = noticeToneColor(NoticeTone.SUCCESS)
     val detail = listOf(
         bytesTotal.takeIf { it > 0L }?.let(::formatTransferBytes).orEmpty(),
-        target.server.label,
+        target.location,
     ).filter { it.isNotBlank() }.joinToString(" · ")
     NoticeLayout(
         accent = accent,

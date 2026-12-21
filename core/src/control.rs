@@ -146,7 +146,7 @@ impl Control {
         Self::connect_helper(endpoint, 19).await
     }
     pub async fn connect_forward(endpoint: Endpoint, token: Option<&str>) -> Result<Self> {
-        Self::connect_revision(endpoint, token, Trace::default(), 14, "other").await
+        Self::connect_revision(endpoint, token, Trace::default(), BLOCK_HOST_API_REVISION, "other").await
     }
     async fn connect_revision(endpoint: Endpoint, token: Option<&str>, trace: Trace, revision: u64, kind: &str) -> Result<Self> {
         let mut ws = endpoint.open("/api/control", CONTROL).await?;
@@ -411,6 +411,25 @@ impl Control {
             self.drain_events();
         }
         Ok(results)
+    }
+
+    /// A host record is an instruction for Rex to route a block. A filesystem
+    /// ID may be shared by several records and must never be used for routing.
+    pub async fn describe_block(&mut self, session: &str, id: &str) -> Result<Value> {
+        let mut response = self.call("session.describe_block",
+            json!({"session_id":session,"block_id":id})).await?;
+        let block = response["block"].take();
+        ensure!(block.is_object() && block["block_id"].as_str().is_none_or(|value| value == id),
+            "Rex returned a different block");
+        Ok(block)
+    }
+
+    pub async fn verify_route(&mut self, session: &str, id: &str, route: &str) -> Result<()> {
+        if route.is_empty() { return Ok(()); }
+        ensure!(self.revision() >= BLOCK_HOST_API_REVISION, "Hosted panes require Rex API 48");
+        let block = self.describe_block(session, id).await?;
+        ensure!(block["host"] == route, "The pane is now on a different host");
+        Ok(())
     }
 
     pub async fn attach(&mut self, session: &str) -> Result<Value> {

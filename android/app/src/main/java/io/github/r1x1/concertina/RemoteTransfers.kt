@@ -12,8 +12,13 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-internal data class RemotePane(val server: ServerProfile, val session: String, val block: String, val wsl: Boolean) {
+internal data class RemotePane(
+    val server: ServerProfile, val session: String, val block: String, val wsl: Boolean,
+    val route: RexHost = RexHost.Local, val filesystem: String = "",
+) {
+    val location get() = route.location(server.label)
     fun request(): JSONObject = JSONObject().put("endpoint", server.endpoint).put("session", session).put("block", block)
+        .put("route", route.id)
 }
 
 internal class FolderTransfer(val pane: RemotePane, val upload: Boolean, val directory: String, val destination: String) {
@@ -26,7 +31,9 @@ internal class FolderTransfer(val pane: RemotePane, val upload: Boolean, val dir
     fun conflicts(other: FolderTransfer): Boolean {
         if (upload != other.upload) return false
         if (!upload) return destination == other.destination
-        if (pane.server.endpoint != other.pane.server.endpoint) return false
+        if (pane.filesystem.isNotEmpty() && other.pane.filesystem.isNotEmpty()) {
+            if (pane.filesystem != other.pane.filesystem) return false
+        } else if (pane.server.endpoint != other.pane.server.endpoint) return false
         fun path(directory: String) = directory.replace('\\', '/').trimEnd('/') + "/"
         val a = path(directory)
         val b = path(other.directory)
@@ -118,6 +125,8 @@ internal class RemoteTransfers(private val context: Context, private val scope: 
                     "unsupported" -> error("This Rex server doesn’t offer filesystem transfers.")
                     "uncertain" -> error("Check the remote folder before trying again.")
                     "failed", "canceled" -> error(when {
+                        "different host" in status.optString("error") ->
+                            "The selected files are on a different host. Reopen Files from the original pane."
                         "staging limit" in status.optString("error") -> "Not enough temporary space for this download."
                         "code=too_large" in status.optString("error") -> "This selection exceeds the Rex server’s $direction limit."
                         "literal paths" in status.optString("error") -> "Rex can’t copy paths containing *, ? or [ as a group."

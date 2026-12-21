@@ -404,9 +404,9 @@ internal data class PortForwardNotificationSpec(
                 val item = running.single()
                 val localPort = item.boundPort.takeIf { it > 0 } ?: item.localPort
                 val title = when {
-                    localPort > 0 && localPort != item.port -> "Forwarding :$localPort → ${item.server} :${item.port}"
-                    localPort > 0 -> "Forwarding :$localPort → ${item.server}"
-                    else -> "Forwarding :${item.port} → ${item.server}"
+                    localPort > 0 && localPort != item.port -> "Forwarding :$localPort → ${item.location} :${item.port}"
+                    localPort > 0 -> "Forwarding :$localPort → ${item.location}"
+                    else -> "Forwarding :${item.port} → ${item.location}"
                 }
                 val isActive = item.phase == "active" && item.address.isNotBlank()
                 val subText = when (item.phase) {
@@ -429,7 +429,7 @@ internal data class PortForwardNotificationSpec(
                     title = title,
                     subText = subText,
                     collapsedText = collapsedText,
-                    lines = listOf("$lineAddress → ${item.server} (${item.target})"),
+                    lines = listOf("$lineAddress → ${item.location} (${item.target})"),
                     summaryText = "Reachable by apps on this phone · stop when finished",
                     accentColor = accent,
                     singleActive = item.takeIf { isActive },
@@ -451,7 +451,7 @@ internal data class PortForwardNotificationSpec(
             val subText = if (reconnecting > 0) "Reconnecting" else "${running.size} listeners open"
             val preview = running.take(4).joinToString(", ") { item ->
                 val p = item.boundPort.takeIf { it > 0 } ?: item.port
-                ":$p (${item.server})"
+                ":$p (${item.location})"
             } + if (running.size > 4) " +${running.size - 4} more" else ""
             val lines = running.take(6).map { item ->
                 val p = item.boundPort.takeIf { it > 0 } ?: item.port
@@ -460,7 +460,7 @@ internal data class PortForwardNotificationSpec(
                     "reconnecting" -> "Reconnecting…"
                     else -> "Starting…"
                 }
-                ":$p → ${item.server} · $state"
+                ":$p → ${item.location} · $state"
             }
             val accent = if (reconnecting > 0) NotificationAccents.AMBER else NotificationAccents.GREEN
             val chip = if (reconnecting > 0) "$active/${running.size}" else "${running.size} ports"

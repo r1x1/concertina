@@ -30,7 +30,7 @@ internal class RexImageUpload(private val batch: Long=0): RexUploadBackend {
     }
     override fun endSelection() {if(batch!=0L) NativeBridge.uploadBatchDestroy(batch)}
     override suspend fun upload(target: ImageTarget,image: PreparedUpload,onProgress: (String,Long,Long)->Unit): RexUploadResult {
-        val request=JSONObject().put("endpoint",target.endpoint).put("session",target.session).put("block",target.block)
+        val request=JSONObject().put("endpoint",target.endpoint).put("session",target.session).put("block",target.block).put("route",target.route.id)
             .put("name",image.name).put("ref","upload:${UUID.randomUUID()}")
         val handle=image.source.start(request.put("batch",batch),NativeBridge::uploadCreate)
         check(handle!=0L) {"Could not start file upload"}

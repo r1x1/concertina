@@ -21,7 +21,7 @@ import androidx.lifecycle.withResumed
         AlertDialog(onDismissRequest=PortForwards::cancelApproval,
             title={Text("Open phone port${item.localPort.takeIf {it>0}?.let {" $it"}.orEmpty()}?", style = SettingsType.title)},
             text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Text("Forward to ${item.target} on ${item.server}.")
+                Text("Forward to ${item.target} on ${item.location}.")
                 Text("Only apps on this phone can reach the listener. The remote service still controls authentication.",
                     style=SettingsType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }},
@@ -50,7 +50,7 @@ import androidx.lifecycle.withResumed
         val ready = message.url.isNotBlank() && !failed
         val choosingPort = PortForwards.conflict?.id == message.id
         val record = PortForwards.items.firstOrNull { it.id == message.id }
-        val serverName = record?.server?.takeIf { it.isNotBlank() }
+        val serverName = record?.location?.takeIf { it.isNotBlank() }
             ?: message.title.substringBefore(" · ").takeIf { it.isNotBlank() && it != "Port forwarding" }.orEmpty()
         val endpoint = record?.target ?: message.url.substringAfter("://").substringBefore('/')
         val remappedPort = record?.takeIf { ready && it.boundPort > 0 && it.boundPort != it.port }
@@ -123,7 +123,7 @@ import androidx.lifecycle.withResumed
         val owner=PortForwards.items.firstOrNull {it.id==conflict.owner}
         AlertDialog(onDismissRequest=PortForwards::cancelConflict,
             title={Text("Phone port ${target.localPort} is unavailable",style=SettingsType.title)},
-            text={Text(if(owner!=null) "${owner.server} is forwarding ${owner.target} on this port."
+            text={Text(if(owner!=null) "${owner.location} is forwarding ${owner.target} on this port."
                 else "This port is reserved or in use by another app.",style=SettingsType.body)},
             confirmButton={Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.End,
                 verticalArrangement=Arrangement.spacedBy(4.dp)) {

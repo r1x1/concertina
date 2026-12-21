@@ -28,6 +28,7 @@ pub struct Request<'a> {
     pub endpoint: Endpoint,
     pub session: &'a str,
     pub block: &'a str,
+    pub route: &'a str,
     pub source: &'a str,
     pub max_bytes: u64,
     pub destination: LocalFile,
@@ -41,12 +42,16 @@ pub async fn download(
 ) -> (Phase, String) {
     let mut connection = None;
     let operation = async {
-        let control = connection.insert(Control::connect_download(request.endpoint.clone()).await?);
+        let control = connection.insert(if request.route.is_empty() {
+            Control::connect_download(request.endpoint.clone()).await?
+        } else {
+            Control::connect_reader(request.endpoint.clone()).await?
+        });
         control.attach(request.session).await?;
-        let reservation = control.terminal(
-            request.session,
-            request.block,
-            "download_begin",
+        control.verify_route(request.session, request.block, request.route).await?;
+        let reservation = crate::files::reserve(
+            control, request.session, request.block, request.route,
+            "com.superlogical.terminal.download_begin",
             json!({"ref":request.reference,"path":request.source}),
         );
         let (ticket, upgrade) = match request

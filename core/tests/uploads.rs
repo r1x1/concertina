@@ -197,6 +197,7 @@ async fn run(mode: &'static str) -> (Phase, String, Vec<(Phase, u64, u64)>) {
         endpoint: endpoint.clone(),
         session: "session:original",
         block: "block:original",
+        route: "",
         file: if mode == "document" {
             use std::io::{Seek, SeekFrom};
             let mut file = std::fs::File::open(&path).unwrap();
@@ -378,7 +379,8 @@ async fn files_list_the_original_pane_with_a_prefix() {
 #[tokio::test]
 async fn files_use_detached_blocks_and_close_them_even_on_failure_or_cancel() {
     use concertina_core::files::{Archive, Transfer};
-    for mode in ["download", "upload", "mismatch", "cancel", "glob"] {
+    for mode in ["download", "upload", "mismatch", "cancel", "glob", "wrong-route"] {
+        let route = if matches!(mode, "download" | "wrong-route") { "host:build" } else { "" };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = Endpoint::new(
             &format!("http://{}", listener.local_addr().unwrap()),
@@ -397,11 +399,13 @@ async fn files_use_detached_blocks_and_close_them_even_on_failure_or_cancel() {
                 } else {
                     "local"
                 };
-                reply(&mut control, &describe, json!({"block":{"host_id":host}})).await;
+                let actual = if mode == "wrong-route" && id == "fs" { "host:other" } else { route };
+                reply(&mut control, &describe, json!({"block":{"host_id":host,"host":actual}})).await;
                 if id == "pane" {
                     let create = request(&mut control).await;
                     assert_eq!(create["method"], "session.new_block");
                     assert_eq!(create["payload"]["flavor"], "com.superlogical.fs.fs");
+                    assert_eq!(create["payload"]["host"].as_str(), (!route.is_empty()).then_some(route));
                     if mode == "cancel" {
                         tx.send(()).unwrap();
                         reply(&mut control, &create, json!({"block_id":"fs"})).await;
@@ -428,9 +432,17 @@ async fn files_use_detached_blocks_and_close_them_even_on_failure_or_cancel() {
                 reply(
                     &mut control,
                     &begin,
-                    json!({"ticket":"MDEyMzQ1Njc4OWFiY2RlZg","roots":2,"entries":3,"size":2}),
+                    json!({"ticket":if route.is_empty() { "MDEyMzQ1Njc4OWFiY2RlZg" } else { "remote-only" },
+                        "roots":2,"entries":3,"size":2}),
                 )
                 .await;
+                if !route.is_empty() {
+                    let proxy = request(&mut control).await;
+                    assert_eq!(proxy["method"], "data.connect");
+                    assert_eq!(proxy["payload"], json!({"session_id":"s","block_id":"fs",
+                        "data_ref_id":"ref","subprotocol":BYTES}));
+                    reply(&mut control, &proxy, json!({"ticket":"MDEyMzQ1Njc4OWFiY2RlZg"})).await;
+                }
                 let mut stream = accept(&listener, BYTES).await;
                 assert_eq!(
                     stream.next().await.unwrap().unwrap(),
@@ -494,6 +506,7 @@ async fn files_use_detached_blocks_and_close_them_even_on_failure_or_cancel() {
             endpoint,
             session: "s",
             pane: "pane",
+            route,
             reference: "ref",
             staged: &path,
             archive,
@@ -504,7 +517,7 @@ async fn files_use_detached_blocks_and_close_them_even_on_failure_or_cancel() {
             phase,
             match mode {
                 "cancel" => Phase::Canceled,
-                "mismatch" | "glob" => Phase::Failed,
+                "mismatch" | "glob" | "wrong-route" => Phase::Failed,
                 _ => Phase::Done,
             },
             "{mode}: {error}"

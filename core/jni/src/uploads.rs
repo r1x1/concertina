@@ -82,6 +82,7 @@ pub fn create(value: Value, receiving: bool, document: Option<File>) -> Result<u
     };
     let session = field("session")?;
     let block = field("block")?;
+    let route = value["route"].as_str().unwrap_or_default().to_owned();
     let file = match document {
         Some(file) => LocalFile::Document(file),
         None => LocalFile::Staged(field("path")?.into()),
@@ -176,6 +177,7 @@ pub fn create(value: Value, receiving: bool, document: Option<File>) -> Result<u
                             endpoint,
                             session: &session,
                             pane: &block,
+                            route: &route,
                             reference: &reference,
                             staged: &path,
                             archive,
@@ -187,6 +189,7 @@ pub fn create(value: Value, receiving: bool, document: Option<File>) -> Result<u
                                 endpoint,
                                 session: &session,
                                 block: &block,
+                                route: &route,
                                 max_bytes,
                                 destination: file,
                                 source: &name,
@@ -202,6 +205,7 @@ pub fn create(value: Value, receiving: bool, document: Option<File>) -> Result<u
                                 endpoint,
                                 session: &session,
                                 block: &block,
+                                route: &route,
                                 file,
                                 name: &name,
                                 reference: &reference,

@@ -48,6 +48,24 @@ pub async fn list_dir(
         .await
 }
 
+/// A hosted block issues a ticket on its own Rex server. Reserve the same
+/// stream by ref on the session server, which is the phone's only endpoint.
+/// Keep the original metadata and never repeat the upload/download operation.
+pub(crate) async fn reserve(
+    control: &mut Control, session: &str, block: &str, route: &str, method: &str, args: Value,
+) -> Result<Value> {
+    let mut result = control.call(method, json!({
+        "session_id":session,"block_id":block,"args":args
+    })).await?;
+    if !route.is_empty() {
+        let mut proxy = control.call("data.connect", json!({
+            "session_id":session,"block_id":block,"data_ref_id":args["ref"],"subprotocol":BYTES
+        })).await?;
+        result["ticket"] = proxy["ticket"].take();
+    }
+    Ok(result)
+}
+
 pub enum Archive {
     Download {
         paths: Vec<String>,
@@ -65,23 +83,15 @@ pub struct Transfer<'a> {
     pub endpoint: Endpoint,
     pub session: &'a str,
     pub pane: &'a str,
+    pub route: &'a str,
     pub reference: &'a str,
     pub staged: &'a Path,
     pub archive: Archive,
 }
 
-async fn host(control: &mut Control, session: &str, block: &str) -> Result<String> {
-    let reply = control
-        .call(
-            "session.describe_block",
-            json!({"session_id":session,"block_id":block}),
-        )
-        .await?;
-    Ok(reply["block"]["host_id"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .context("Rex did not identify the filesystem host.")?
-        .to_owned())
+fn filesystem(block: &Value) -> Result<&str> {
+    block["host_id"].as_str().filter(|s| !s.is_empty())
+        .context("Rex did not identify the filesystem host.")
 }
 
 impl Transfer<'_> {
@@ -126,12 +136,7 @@ impl Transfer<'_> {
             }
         };
         let method = format!("com.superlogical.fs.{method}");
-        let reservation = control.call(
-            &method,
-            json!({
-                "session_id":self.session,"block_id":block,"args":args
-            }),
-        );
+        let reservation = reserve(control, self.session, block, self.route, &method, args);
         let (ticket, upgrade) = self
             .endpoint
             .reserve_stream(BYTES, large, reservation)
@@ -172,9 +177,14 @@ impl Transfer<'_> {
         let mut phase = Phase::Preparing;
         let operation = async {
             let setup = async {
-                let mut control = Control::connect_helper(self.endpoint.clone(), 37).await?;
+                let mut control = Control::connect_reader(self.endpoint.clone()).await?;
                 control.attach(self.session).await?;
-                let pane_host = host(&mut control, self.session, self.pane).await?;
+                let source = control.describe_block(self.session, self.pane).await?;
+                ensure!(self.route.is_empty() || control.revision() >= crate::control::BLOCK_HOST_API_REVISION,
+                    "Hosted file transfers require Rex API 48");
+                ensure!(source["host"].as_str().unwrap_or_default() == self.route,
+                    "The selected pane is on a different host.");
+                let pane_host = filesystem(&source)?.to_owned();
                 Ok::<_, anyhow::Error>((control, pane_host))
             };
             let (mut control, pane_host) = tokio::select! {
@@ -183,9 +193,14 @@ impl Transfer<'_> {
                 result=setup => result?,
             };
             // Once creation starts, wait for the ID even on cancellation so we can close it.
-            let reply=control.create("session.new_block",json!({
-                "session_id":self.session, "flavor":"com.superlogical.fs.fs","idempotency_key":self.reference
-            })).await?;
+            let mut args = json!({
+                "session_id":self.session, "flavor":"com.superlogical.fs.fs"
+            });
+            if control.revision() >= crate::control::IDEMPOTENT_CREATION_API_REVISION {
+                args["idempotency_key"] = json!(self.reference);
+            }
+            if !self.route.is_empty() { args["host"] = json!(self.route); }
+            let reply = control.create("session.new_block", args).await?;
             let block = reply["block_id"]
                 .as_str()
                 .filter(|id| !id.is_empty() && *id != self.pane)
@@ -194,7 +209,8 @@ impl Transfer<'_> {
                 biased;
                 _=&mut cancel => Ok(Phase::Canceled),
                 result=async {
-                    ensure!(host(&mut control,self.session,block).await? == pane_host,
+                    let helper = control.describe_block(self.session, block).await?;
+                    ensure!(helper["host"].as_str().unwrap_or_default() == self.route && filesystem(&helper)? == pane_host,
                         "The filesystem and terminal are on different hosts.");
                     self.stream(&mut control,block,&mut phase,&progress).await?;
                     Ok::<_,anyhow::Error>(Phase::Done)

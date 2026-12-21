@@ -88,6 +88,8 @@ Connect to a server with a session and Rex API revision 14 or later. Tap a local
 
 Open **Port forwarding** from the terminal menu or **Workspace → ⋮**. On supported servers, **Detected in this terminal** lists TCP services running in the selected terminal. Rex sends updates while the list is open. Tap refresh to check again. Choose a service, review the server and port, then tap **Forward → Open port**. For a web service, tap **Open** once the forward is running.
 
+For a hosted pane, Files, attachments, detected ports and localhost links follow the pane to its Rex host. **Run forward on** chooses the machine for a manual forward. The saved entry keeps this host even if you switch panes. If that host disappears, the entry stays unavailable until the host returns.
+
 To forward a port manually, open **Workspace → ⋮ → Port forwarding → +** and enter the remote port. Under **Advanced**, set the phone port to `0` to use any available port. Leaving it blank requests the same port as the remote service. Confirm with **Open port**.
 
 Up to 64 saved forwards can run together. They share a connection budget. Other apps on the phone can reach the listener. Use services with their own authentication. Forwarding can continue in the background, so tap **Stop** in **Port forwarding** when finished.

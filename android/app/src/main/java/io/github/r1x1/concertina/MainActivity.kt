@@ -461,8 +461,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         val active=ready && showingPane && selected==state.selectedBlock && session.isNotBlank()
         val server=model.activeServer
         when {
-            file!=null && active -> {
-                val target=FileDownloadTarget(server,session,selected,file.path,state.usesWsl(server,selected),file.line,file.endLine)
+            file!=null && active && block?.details?.shell != true ->
+                model.terminalNotice="Open this file from a shell pane."
+            file!=null && active && block != null -> {
+                val target=FileDownloadTarget(server,session,selected,file.path,state.usesWsl(server,selected),file.line,file.endLine,block.details.route)
                 if(save) model.downloads.offer(target)
                 else withUploadNetwork {
                     if(model.servers.any {it.enabled && it.id==server.id && it.endpoint==server.endpoint}) model.downloads.open(target)
@@ -470,7 +472,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             }
             file!=null -> model.terminalNotice="Reconnect to open this file."
             local==null -> PortForwards.openBrowser(context,url) { model.terminalNotice = it }
-            active -> withUploadNetwork({if(model.servers.any {it.enabled && it.id==server.id && it.endpoint==server.endpoint}) PortForwards.openLink(server,session,local)})
+            active && block != null -> withUploadNetwork {
+                if (model.servers.any { it.enabled && it.id == server.id && it.endpoint == server.endpoint })
+                    PortForwards.openLink(server, session, local, block.details.route)
+            }
             else -> model.terminalNotice="Reconnect to forward this link."
         }
     }
@@ -610,7 +615,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         onForwards = { go(Page.FORWARDS) },
                                         onFiles = {
                                             val server = model.activeServer
-                                            val pane = RemotePane(server, session, block.id, state.usesWsl(server, block.id))
+                                            val pane = RemotePane(server, session, block.id, state.usesWsl(server, block.id),
+                                                block.details.route, block.details.hostId)
                                             withUploadNetwork {
                                                 if (model.activeServer == server) {
                                                     model.files = RemoteBrowser(pane)
@@ -745,7 +751,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             }
         }
     }
-    val discoverPorts = page == Page.FORWARDS && ready && block != null && currentSession &&
+    val discoverPorts = page == Page.FORWARDS && ready && block?.details?.shell == true && currentSession &&
         selected == state.selectedBlock && !preview
     if (discoverPorts) DisposableEffect(client, session, selected, state.connectionEpoch, state.navigationId) {
         client.watchPorts(state, true)
@@ -819,7 +825,12 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                     val saved=PortForwards.items.firstOrNull {it.id==id}
                     val target=saved?.let {connectedForwardServer(model.forwardServers(),it.serverId,it.endpoint)}
                     if(saved!=null && target!=null) {
-                        PortForwards.update(saved.copy(session=target.session,server=target.profile.label))
+                        val route = target.resolve(saved.route.id)
+                        if (route == null) {
+                            PortForwards.notice = "The Rex host for ${saved.location} is unavailable."
+                            return@withUploadNetwork
+                        }
+                        PortForwards.update(saved.copy(session=target.session,server=target.profile.label,route=route))
                         PortForwards.requestStart(id)
                     } else PortForwards.notice=if(saved==null) "That saved forward is no longer available."
                         else "Connect ${saved.server} to start this forward."
@@ -829,7 +840,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                 val endpoint=requested.profile.endpoint
                 withUploadNetwork({
                     val target=connectedForwardServer(model.forwardServers(),serverId,endpoint)
-                    if(target!=null) PortForwards.start(target.profile,target.session,host,port,local)
+                    val route = target?.resolve(requested.route.id)
+                    if (target != null && route != null) PortForwards.start(target.profile,target.session,host,port,local,route)
+                    else if (target != null) PortForwards.notice="The selected Rex host is no longer available."
                     else PortForwards.notice="Reconnect ${requested.profile.label} before adding this forward."
                 })
             }

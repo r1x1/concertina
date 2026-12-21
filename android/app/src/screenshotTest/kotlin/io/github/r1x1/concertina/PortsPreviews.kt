@@ -17,10 +17,12 @@ fun ListeningPorts() {
         DetectedPort("::1", 5173, "vite"),
         DetectedPort("127.0.0.1", 8000, "python"),
     ))
-    val saved = PortForward("one", server.label, "::1", 5173, "active", endpoint = server.endpoint)
+    val route = RexHost("host:build", "Build VM")
+    val saved = PortForward("one", server.label, "::1", 5173, "active", serverId = server.id,
+        endpoint = server.endpoint, route = route)
     PreviewTheme {
         LazyColumn {
-            detectedPorts(discovery, server, listOf(saved), false, {}, {}, {})
+            detectedPorts(discovery, server, listOf(saved), false, {}, {}, {}, route)
         }
     }
 }

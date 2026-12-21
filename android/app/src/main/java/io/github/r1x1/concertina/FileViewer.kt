@@ -62,7 +62,7 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
                         when(preview) {
                             null -> {
-                                ViewerHeader(file,target.server.label)
+                                ViewerHeader(file,target.location)
                                 Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                                     Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                         TransferProgressRing(fraction ?: 0f,fraction==null,MaterialTheme.colorScheme.primary,false)
@@ -197,7 +197,7 @@ internal class ViewerAction(val icon: ChromeIcon,val label: String,val enabled: 
                 Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Text(file.name,style=SettingsType.paneTitle)
                     Text(listOf(detail,file.size).filter {it.isNotBlank()}.distinct().joinToString(" · "),style=SettingsType.detail)
-                    Text(file.target.server.label,style=SettingsType.section,color=MaterialTheme.colorScheme.primary)
+                    Text(file.target.location,style=SettingsType.section,color=MaterialTheme.colorScheme.primary)
                     Text(file.target.path,style=SettingsType.paneDetail.copy(fontFamily=MonoUi))
                 }
             }

@@ -27,6 +27,7 @@ async fn downloads_file_from_a_rex_terminal() {
             endpoint,
             session: &session,
             block: &block,
+            route: "",
             source: &source,
             max_bytes: size,
             destination: LocalFile::Staged(destination.clone().into()),

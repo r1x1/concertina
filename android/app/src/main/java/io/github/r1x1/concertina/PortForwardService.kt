@@ -65,7 +65,7 @@ class PortForwardService: Service() {
                 workers.remove(id);it.job.cancel();NativeBridge.forwardDestroy(it.handle)
             }
             val request=JSONObject().put("id","$id-${UUID.randomUUID().toString().replace("-", "").take(16)}").put("endpoint",item.endpoint)
-                .put("session",item.session).put("host",item.host).put("port",item.port).put("local_port",item.localPort)
+                .put("session",item.session).put("route",item.route.id).put("host",item.host).put("port",item.port).put("local_port",item.localPort)
             val handle=NativeBridge.forwardCreate(request.toString())
             check(handle!=0L) {"Could not start forward"}
             val job=scope.launch {

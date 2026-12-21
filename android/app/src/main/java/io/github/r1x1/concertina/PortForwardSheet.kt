@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.dp
                 contentPadding=PaddingValues(bottom=20.dp)) {
                 if (discovery != null && source != null) {
                     detectedPorts(discovery, source.profile, PortForwards.items, expanded,
-                        onExpand = { expanded = !expanded }, onRefresh = onRefresh,
+                        onExpand = { expanded = !expanded }, onRefresh = onRefresh, route = source.route,
                         onSelect = { editor = it.host to it.port.toString() })
                 }
                 PortForwards.items.groupBy {it.serverId.ifBlank {it.endpoint}}.forEach {(serverId,entries)->
@@ -71,7 +71,8 @@ import androidx.compose.ui.unit.dp
                     }
                     items(entries,key={it.id}) {item->
                         val connection=connectedForwardServer(servers,item.serverId,item.endpoint)
-                        val canStart=item.running || connection!=null
+                        val hostMissing = connection != null && connection.resolve(item.route.id) == null
+                        val canStart=item.running || connection!=null && !hostMissing
                         Column(Modifier.fillMaxWidth()) {
                             Row(Modifier.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
                                 val stateColor=when(item.phase) {
@@ -98,8 +99,12 @@ import androidx.compose.ui.unit.dp
                                     ChromeSymbol(ChromeIcon.CLOSE,Modifier.size(18.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
+                            if (item.route.id.isNotEmpty()) Text(
+                                if (hostMissing) "${item.route.label} is unavailable" else item.route.label,
+                                Modifier.padding(start=68.dp,end=16.dp,bottom=6.dp), style=SettingsType.detail,
+                                color=if (hostMissing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                             if(item.error.isNotBlank()) Text(item.error,Modifier.padding(start=68.dp,bottom=4.dp),style=SettingsType.detail,color=MaterialTheme.colorScheme.error)
-                            else if(!item.running && !canStart) Text(
+                            else if(!item.running && connection == null) Text(
                                 if (profile?.enabled == false) "${profile.label} is disabled." else "Connect ${item.server} to start this forward.",
                                 Modifier.padding(start=68.dp,end=16.dp,bottom=6.dp),style=SettingsType.detail,
                                 color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -145,6 +150,8 @@ private enum class ForwardError(val message: String) {
     }
     var serverMenu by remember {mutableStateOf(false)}
     val server=servers.firstOrNull {it.profile.id==serverId}
+    var routeId by rememberSaveable(serverId) { mutableStateOf(server?.route?.id.orEmpty()) }
+    val route = server?.resolve(routeId)
     var host by rememberSaveable {mutableStateOf(initialHost)}
     var port by rememberSaveable {mutableStateOf(initialPort)}
     var local by rememberSaveable {mutableStateOf("")}
@@ -165,8 +172,8 @@ private enum class ForwardError(val message: String) {
             remote==null || remote !in 1..65535 -> ForwardError.REMOTE_PORT
             name.isBlank() || name.length>253 || name.any {it.isWhitespace() || it=='/' || it.isISOControl()} -> ForwardError.REMOTE_HOST
             localPort==null || localPort !in 0..65535 -> ForwardError.PHONE_PORT
-            server==null || !serverAvailable -> ForwardError.SERVER_UNAVAILABLE
-            else -> {onSave(server,name,remote,localPort);return}
+            server==null || !serverAvailable || route==null -> ForwardError.SERVER_UNAVAILABLE
+            else -> {onSave(server.copy(route=route),name,remote,localPort);return}
         }
         if(error==ForwardError.PHONE_PORT || error==ForwardError.REMOTE_HOST) advanced=true
         validationError=error
@@ -217,6 +224,15 @@ private enum class ForwardError(val message: String) {
                     }
                 }
             }
+            if (server != null && (server.hosts.isNotEmpty() || routeId.isNotEmpty())) {
+                LaunchSelector("Run forward on", routeId, listOf("" to server.profile.label) +
+                    server.hosts.map { it.id to it.label }) {
+                    routeId = it
+                    clearError(ForwardError.SERVER_UNAVAILABLE)
+                }
+                if (route == null) Text("This Rex host is unavailable. Choose another host.",
+                    style=SettingsType.detail,color=colors.error)
+            }
             if(visibleError==ForwardError.SERVER_UNAVAILABLE) {
                 Text(visibleError.message,Modifier.bringIntoViewRequester(errorLocations.getValue(visibleError)),
                     style=SettingsType.detail,color=colors.error)
@@ -258,6 +274,7 @@ internal fun LazyListScope.detectedPorts(
     onExpand: () -> Unit,
     onRefresh: () -> Unit,
     onSelect: (DetectedPort) -> Unit,
+    route: RexHost = RexHost.Local,
 ) {
     val ports = discovery.items
     val message = when (discovery.state) {
@@ -271,7 +288,7 @@ internal fun LazyListScope.detectedPorts(
         val colors = MaterialTheme.colorScheme
         Column(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 4.dp)) {
             Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Detected in this terminal · ${server.label}", Modifier.weight(1f),
+                Text("Detected in this terminal · ${route.location(server.label)}", Modifier.weight(1f),
                     style = SettingsType.section, color = colors.onSurfaceVariant)
                 if (discovery.state != "unsupported") {
                     ChromeButton(ChromeIcon.REFRESH, "Refresh detected ports",
@@ -286,7 +303,7 @@ internal fun LazyListScope.detectedPorts(
     }
     val limit = 4
     items(if (expanded) ports else ports.take(limit), key = { "detected:${it.target}" }) { port ->
-        val existing = saved.firstOrNull { it.endpoint == server.endpoint && it.host == port.host && it.port == port.port }
+        val existing = saved.firstOrNull { it.matches(server, route, port.host, port.port) }
         val enabled = existing == null && saved.size < 64
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clickable(enabled = enabled, onClickLabel = "Add port forward") { onSelect(port) }

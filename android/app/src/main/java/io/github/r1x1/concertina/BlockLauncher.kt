@@ -136,7 +136,7 @@ internal fun CreationTarget.valid(state: AppState) = state.connected && !state.c
     }
 }
 
-@Composable private fun LaunchSelector(
+@Composable internal fun LaunchSelector(
     label: String, selected: String, choices: List<Pair<String,String>>, onSelect: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }

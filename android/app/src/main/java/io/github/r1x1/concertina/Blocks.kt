@@ -44,6 +44,7 @@ data class BlockDetails(
     val shell get() = renderable && creator == ShellCreator
     val browser get() = flavor == FileBrowserFlavor
     val hostName get() = hostLabel.ifBlank { host }
+    val route get() = if (host.isEmpty()) RexHost.Local else RexHost(host, hostName)
     val status get() = when {
         state == "starting" -> "Starting"
         state.isNotBlank() -> "Unavailable"

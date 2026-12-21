@@ -58,6 +58,7 @@ pub fn create(value: Value) -> Result<u64> {
     let request = forward::Request {
         endpoint,
         session: field("session")?,
+        route: value["route"].as_str().unwrap_or_default().into(),
         host: field("host")?,
         port,
         local_port: local_port as u16,

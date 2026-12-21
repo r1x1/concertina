@@ -87,8 +87,10 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal fun imageTarget(): ImageTarget? {
         val client=activeClient;val state=client.state.value
         if(!foreground || client.openingSession || !state.connected || !state.controlled || state.creating || client.navigationRequest.pending || state.selectedBlock.isBlank()) return null
+        val route = state.activeBlock?.details?.takeIf { it.shell }?.route ?: return null
         val program=state.programs[state.selectedBlock] ?: ProgramIdentity.Terminal
-        return ImageTarget(activeServerId,activeServer.endpoint,state.selectedSession,state.selectedBlock,client.selectionVersion,serverSwitchSerial,program.kind,"${program.title} · ${activeServer.label}")
+        return ImageTarget(activeServerId,activeServer.endpoint,state.selectedSession,state.selectedBlock,
+            client.selectionVersion,serverSwitchSerial,program.kind,"${program.title} · ${route.location(activeServer.label)}",route)
     }
     internal fun attachImage(uri: android.net.Uri,target: ImageTarget?,onCopied: ()->Unit={}): Boolean =
         attachFiles(listOf(uri), target, onCopied)
@@ -587,7 +589,10 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val knownSessions=sessionTargets
         return servers.map {server->
         val state=connections[server.id]?.state?.value
-        ForwardServer(server,state?.selectedSession?.takeIf {it.isNotBlank()} ?: knownSessions.firstOrNull {it.server.id==server.id}?.session?.id.orEmpty(),serverStatuses[server.id]?.connected==true)
+        ForwardServer(server, state?.selectedSession?.takeIf { it.isNotBlank() }
+            ?: knownSessions.firstOrNull { it.server.id == server.id }?.session?.id.orEmpty(),
+            serverStatuses[server.id]?.connected == true, state?.activeBlock?.details?.route ?: RexHost.Local,
+            state?.catalog?.hosts.orEmpty())
         }
     }
     private fun removeConnection(id: String) {

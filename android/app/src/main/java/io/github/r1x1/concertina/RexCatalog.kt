@@ -3,7 +3,13 @@ package io.github.r1x1.concertina
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class RexHost(val id: String, val label: String)
+data class RexHost(val id: String, val label: String) {
+    fun location(server: String): String = if (id.isEmpty()) server else "$server · ${label.ifBlank { id }}"
+
+    companion object {
+        val Local = RexHost("", "")
+    }
+}
 data class RexOption(
     val name: String,
     val type: String,

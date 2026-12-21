@@ -220,3 +220,105 @@ fn live_launch_and_split_on_another_host() {
     });
     assert_eq!(rejected["windows"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+#[ignore = "requires a disposable mixed-host server with REX_TEST_HOST and a remote REX_TEST_FILE"]
+fn live_hosted_archive_downloads_from_the_pane_and_cleans_up() {
+    use concertina_core::{
+        files::{Archive, Transfer},
+        upload::Phase,
+    };
+    let mut workspace = Workspace::new();
+    let route = std::env::var("REX_TEST_HOST").unwrap();
+    let path = std::env::var("REX_TEST_FILE").unwrap();
+    let (session, _, pane) = workspace.session(json!({
+        "flavor":"com.superlogical.terminal.shell","host":route
+    }));
+    let staged = std::env::temp_dir().join(format!("concertina-test-{}.tar", std::process::id()));
+    std::fs::File::create_new(&staged).unwrap();
+    let transfer = Transfer {
+        endpoint: Endpoint::new(&workspace.server, Duration::from_secs(10)).unwrap(),
+        session: &session,
+        pane: &pane,
+        route: &route,
+        reference: "download:00000000-0000-4000-8000-000000000001",
+        staged: &staged,
+        archive: Archive::Download {
+            paths: vec![path],
+            max_bytes: 65536,
+        },
+    };
+    let (_stop, rx) = tokio::sync::oneshot::channel();
+    let result = workspace.runtime.block_on(transfer.run(rx, |_, _, _| {}));
+    let bytes = std::fs::read(&staged).unwrap();
+    std::fs::remove_file(&staged).unwrap();
+    assert_eq!(result, (Phase::Done, String::new()));
+    assert!(String::from_utf8_lossy(&bytes).contains("remote archive fixture"));
+    let blocks = workspace
+        .runtime
+        .block_on(
+            workspace
+                .writer
+                .call("session.list_blocks", json!({"session_id":session})),
+        )
+        .unwrap();
+    assert_eq!(blocks["blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(blocks["blocks"][0]["block_id"], pane);
+}
+
+#[test]
+#[ignore = "requires disposable Rex servers with a remote file containing the archive fixture"]
+fn live_hosted_terminal_download_and_attachment_use_the_proxy() {
+    use concertina_core::{
+        download,
+        files::LocalFile,
+        upload::{self, Phase},
+    };
+    let mut workspace = Workspace::new();
+    let route = std::env::var("REX_TEST_HOST").unwrap();
+    let path = std::env::var("REX_TEST_FILE").unwrap();
+    let (session, _, pane) = workspace.session(json!({
+        "flavor":"com.superlogical.terminal.shell","host":route
+    }));
+    let staged = std::env::temp_dir().join(format!("concertina-test-{}.txt", std::process::id()));
+    std::fs::File::create_new(&staged).unwrap();
+    let endpoint = Endpoint::new(&workspace.server, Duration::from_secs(10)).unwrap();
+    let (_stop, rx) = tokio::sync::oneshot::channel();
+    let download = workspace.runtime.block_on(download::download(
+        download::Request {
+            endpoint: endpoint.clone(),
+            session: &session,
+            block: &pane,
+            route: &route,
+            reference: "download:00000000-0000-4000-8000-000000000002",
+            destination: LocalFile::Staged(staged.clone()),
+            source: &path,
+            max_bytes: 65536,
+        },
+        rx,
+        |_, _, _| {},
+    ));
+    let text = std::fs::read_to_string(&staged).unwrap();
+    let upload = if download.0 == Phase::Done {
+        let (_stop, rx) = tokio::sync::oneshot::channel();
+        workspace.runtime.block_on(upload::upload(
+            upload::Request {
+                endpoint,
+                session: &session,
+                block: &pane,
+                route: &route,
+                reference: "upload:00000000-0000-4000-8000-000000000003",
+                file: LocalFile::Staged(staged.clone()),
+                name: "fixture.txt",
+            },
+            rx,
+            |_, _, _| {},
+        ))
+    } else {
+        (Phase::Canceled, String::new())
+    };
+    std::fs::remove_file(&staged).unwrap();
+    assert_eq!(download, (Phase::Done, String::new()));
+    assert_eq!(text.trim(), "remote archive fixture");
+    assert_eq!(upload, (Phase::Done, String::new()));
+}

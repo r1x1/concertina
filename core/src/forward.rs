@@ -1,6 +1,6 @@
 //! Phone-local TCP listeners carried by owned Rex API 14 tunnel blocks.
 use crate::{
-    control::{Control, RpcError},
+    control::{BLOCK_HOST_API_REVISION, Control, RpcError},
     transport::{self, Endpoint, Ws},
     upload::BYTES,
 };
@@ -20,6 +20,8 @@ use tokio_tungstenite::tungstenite::Message;
 pub struct Request {
     pub endpoint: Endpoint,
     pub session: String,
+    /// Session-server host record for the tunnel. The inner host is the TCP destination.
+    pub route: String,
     pub host: String,
     pub port: u16,
     pub local_port: u16,
@@ -36,9 +38,38 @@ fn missing(error: &anyhow::Error) -> bool {
                 | "unauthorized"
                 | "revision_too_low"
                 | "method_not_found"
+                | "host_unavailable"
+                | "block_unavailable"
+                | "not_supported"
                 | "conflict"
         )
     })
+}
+
+const DIAL: &str = "com.superlogical.tunnel.dial";
+const WRONG_TUNNEL: &str = "Tunnel or host changed";
+const OWNERSHIP_CHANGED: &str = "Tunnel ownership changed";
+
+impl Request {
+    fn matches(&self, block: &Value) -> bool {
+        block["label"] == format!("Concertina forward {}", self.id)
+            && block["placement"] == "detached"
+            && block["flavor"] == DIAL
+            && block["host"].as_str().unwrap_or_default() == self.route
+    }
+
+    async fn check(&self, control: &mut Control, id: &str) -> Result<Value> {
+        let block = control.describe_block(&self.session, id).await?;
+        ensure!(self.matches(&block), WRONG_TUNNEL);
+        Ok(block)
+    }
+
+    async fn find(&self, control: &mut Control) -> Result<Option<String>> {
+        let blocks = control.call("session.list_blocks", json!({"session_id":self.session})).await?;
+        Ok(blocks["blocks"].as_array().into_iter().flatten()
+            .find(|block| self.matches(block))
+            .and_then(|block| block["block_id"].as_str()).map(str::to_owned))
+    }
 }
 
 pub async fn run(
@@ -62,7 +93,7 @@ pub async fn run(
     let mut block: Option<String> = None;
     let mut token: Option<String> = None;
     let mut owner_id: Option<String> = None;
-    let label = format!("Concertina forward {}", request.id);
+    let key = connection_ref()?;
     let mut delay = 1;
     let mut created = false;
     let mut taken_over = false;
@@ -76,30 +107,29 @@ pub async fn run(
                     control.revision() >= 14,
                     "Port forwarding requires Rex API 14 or newer"
                 );
+                ensure!(
+                    request.route.is_empty() || control.revision() >= BLOCK_HOST_API_REVISION,
+                    "Hosted forwards require Rex API 48"
+                );
                 token = control.token().map(str::to_owned);
                 control.attach(&request.session).await?;
                 if block.is_none() {
                     // Reconcile a lost creation reply before creating another block.
-                    let blocks = control
-                        .call("session.list_blocks", json!({"session_id":request.session}))
-                        .await?;
-                    block = blocks["blocks"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|b| b["label"] == label)
-                        .and_then(|b| b["block_id"].as_str())
-                        .map(str::to_owned);
+                    block = request.find(&mut control).await?;
                 }
                 if block.is_none() {
-                    let result = control
-                        .call(
-                            "session.new_block",
-                            json!({"session_id":request.session,
-                    "flavor":"com.superlogical.tunnel.dial","label":label,
-                    "options":{"host":request.host,"port":request.port,"client_address":address}}),
-                        )
-                        .await?;
+                    let mut payload = json!({
+                        "session_id":request.session, "flavor":DIAL,
+                        "label":format!("Concertina forward {}", request.id),
+                        "options":{"host":request.host,"port":request.port,"client_address":address}
+                    });
+                    if !request.route.is_empty() {
+                        payload["host"] = json!(request.route);
+                    }
+                    if control.revision() >= crate::control::IDEMPOTENT_CREATION_API_REVISION {
+                        payload["idempotency_key"] = json!(key);
+                    }
+                    let result = control.create("session.new_block", payload).await?;
                     block = Some(
                         result["block_id"]
                             .as_str()
@@ -109,6 +139,10 @@ pub async fn run(
                 }
                 let block_id = block.as_deref().unwrap();
                 let client_id=control.client_id().context("Missing tunnel client identity")?.to_owned();
+                let info = request.check(&mut control, block_id).await?;
+                if let Some(owner) = info["owner"].as_str().filter(|id| !id.is_empty()) {
+                    ensure!(owner == client_id || owner_id.as_deref() == Some(owner), OWNERSHIP_CHANGED);
+                }
                 let ownership = control
                 .call(
                     "session.own_block",
@@ -120,7 +154,7 @@ pub async fn run(
                         .as_array()
                         .is_some_and(|blocks| blocks.iter().any(|b| b["block_id"] == block_id
                             && b["owner"].as_str() == Some(client_id.as_str()))),
-                    "Tunnel ownership changed"
+                    OWNERSHIP_CHANGED
                 );
                 owner_id=Some(client_id);
                 created = true;
@@ -132,9 +166,10 @@ pub async fn run(
         if let Err(error) = result {
             if missing(&error)
                 || error.to_string().contains("requires Rex API 14")
-                || error.to_string().contains("Tunnel ownership changed")
+                || error.to_string().contains("require Rex API 48")
+                || matches!(error.to_string().as_str(), OWNERSHIP_CHANGED | WRONG_TUNNEL)
             {
-                taken_over = error.to_string().contains("Tunnel ownership changed");
+                taken_over = matches!(error.to_string().as_str(), OWNERSHIP_CHANGED | WRONG_TUNNEL);
                 status(json!({"phase":"failed","error":error.to_string(),"address":address}));
                 break;
             }
@@ -153,23 +188,19 @@ pub async fn run(
         let mut control =
             Control::connect_forward(request.endpoint.clone(), token.as_deref()).await?;
         control.attach(&request.session).await?;
+        if !request.route.is_empty() && control.revision() < BLOCK_HOST_API_REVISION {
+            return Ok(());
+        }
         if block.is_none() {
-            let blocks = control
-                .call("session.list_blocks", json!({"session_id":request.session}))
-                .await?;
-            block = blocks["blocks"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|b| b["label"] == label)
-                .and_then(|b| b["block_id"].as_str())
-                .map(str::to_owned);
+            block = request.find(&mut control).await?;
         }
         if let Some(id) = &block {
             // A stop may race the ownership event on the original control socket.
-            let info=control.call("com.superlogical.tunnel.info",json!({"session_id":request.session,"block_id":id,"args":{}})).await?;
-            if let Some(current)=info["last_owner"].as_str().filter(|id|!id.is_empty())
-                && owner_id.as_deref()!=Some(current) && control.client_id()!=Some(current) {return Ok(());}
+            let info = request.check(&mut control, id).await?;
+            if let Some(current) = info["owner"].as_str().filter(|id| !id.is_empty())
+                && owner_id.as_deref() != Some(current) && control.client_id() != Some(current) {
+                return Ok(());
+            }
             control
                 .call(
                     "block.close",
@@ -198,7 +229,7 @@ async fn serve(
         let interval = Duration::from_secs(if active {10} else {60});
         let changed = control.events.drain(..).any(|message| ownership_event(&message, &request.session));
         if changed || verified.elapsed() >= interval {
-            verify_owner(control, &request.session, block).await?;
+            verify_owner(control, request, block).await?;
             verified = tokio::time::Instant::now();
             continue;
         }
@@ -209,7 +240,7 @@ async fn serve(
             }, if tickets.len()<8 && tickets.len()+connections.len()<32 => {
                 let (socket, permit) = accepted?;
                 if verified.elapsed() >= Duration::from_secs(10) {
-                    verify_owner(control, &request.session, block).await?;
+                    verify_owner(control, request, block).await?;
                     verified = tokio::time::Instant::now();
                 }
                 let pending = control.start_call("data.connect", json!({"session_id":request.session,"block_id":block,
@@ -234,9 +265,11 @@ fn ownership_event(message: &Value, session: &str) -> bool {
         (event["type"] == "session_destroyed" ||
         matches!(event["payload"]["event"]["type"].as_str(),Some("block_owner_changed" | "block_closed")))
 }
-async fn verify_owner(control: &mut Control, session: &str, block: &str) -> Result<()> {
-    let info = control.call("com.superlogical.tunnel.info",json!({"session_id":session,"block_id":block,"args":{}})).await?;
-    ensure!(control.client_id().is_some() && info["last_owner"].as_str()==control.client_id(),"Tunnel ownership changed");
+async fn verify_owner(control: &mut Control, request: &Request, block: &str) -> Result<()> {
+    // A remote tunnel reports the inter-server connection as last_owner. Only
+    // the session server knows which phone or desktop owns the placed proxy.
+    let info = request.check(control, block).await?;
+    ensure!(control.client_id().is_some() && info["owner"].as_str() == control.client_id(), OWNERSHIP_CHANGED);
     Ok(())
 }
 fn connection_ref() -> Result<String> {
@@ -300,6 +333,23 @@ async fn pipe(ws: &mut Ws, socket: TcpStream) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_label_cannot_adopt_a_different_route_or_an_unrelated_block() {
+        let mut request = Request {
+            endpoint: Endpoint::new("http://127.0.0.1:1", Duration::from_secs(1)).unwrap(),
+            session: "s".into(), route: "host:remote".into(), host: "localhost".into(),
+            port: 3000, local_port: 0, id: "test".into(),
+        };
+        let mut block = json!({"label":"Concertina forward test","placement":"detached","flavor":DIAL});
+        assert!(!request.matches(&block));
+        block["host"] = json!("host:remote");
+        assert!(request.matches(&block));
+        request.route.clear();
+        assert!(!request.matches(&block));
+        block["host"] = Value::Null;
+        block["flavor"] = json!("com.superlogical.terminal.shell");
+        assert!(!request.matches(&block));
+    }
     #[tokio::test]
     async fn forwards_request_independent_tickets_and_stop_on_remote_takeover() {
         use tokio_tungstenite::{accept_hdr_async,tungstenite::handshake::server::{Request as Upgrade,Response}};
@@ -323,14 +373,14 @@ mod tests {
             ws.send(Message::text(json!({"type":"event","seq":1,"payload":{"type":"session_event","payload":{
                 "session_id":"session:test","event":{"type":"block_owner_changed"}}}}).to_string())).await.unwrap();
             let check:Value=serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
-            assert_eq!(check["method"],"com.superlogical.tunnel.info");
-            ws.send(Message::text(json!({"type":"response","id":check["id"],"payload":{"last_owner":"desktop"}}).to_string())).await.unwrap();
+            assert_eq!(check["method"],"session.describe_block");
+            ws.send(Message::text(json!({"type":"response","id":check["id"],"payload":{"block":{"label":"Concertina forward test","placement":"detached","flavor":DIAL,"owner":"desktop"}}}).to_string())).await.unwrap();
         });
         let mut control=Control::connect_forward(endpoint.clone(),None).await.unwrap();
         let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut sockets=Vec::new();
         for _ in 0..6 {sockets.push(TcpStream::connect(listener.local_addr().unwrap()).await.unwrap());}
-        let request=Request {endpoint,session:"session:test".into(),host:"localhost".into(),port:3000,local_port:0,id:"test".into()};
+        let request=Request {endpoint,session:"session:test".into(),route:String::new(),host:"localhost".into(),port:3000,local_port:0,id:"test".into()};
         let result=tokio::time::timeout(Duration::from_secs(3),serve(&request,&listener,&mut control,"tunnel")).await.unwrap();
         assert_eq!(result.unwrap_err().to_string(),"Tunnel ownership changed");
         peer.await.unwrap();
@@ -342,6 +392,7 @@ mod tests {
         let request = Request {
             endpoint: Endpoint::new("http://127.0.0.1:1", Duration::from_millis(100)).unwrap(),
             session: "unused".into(),
+            route: String::new(),
             host: "127.0.0.1".into(),
             port: 3000,
             local_port: port,
@@ -361,7 +412,7 @@ mod tests {
     #[tokio::test]
     async fn cancelling_releases_the_phone_port_before_slow_remote_cleanup() {
         let upstream=TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let request=Request {endpoint:Endpoint::new(&format!("http://{}",upstream.local_addr().unwrap()),Duration::from_secs(2)).unwrap(),session:"unused".into(),host:"127.0.0.1".into(),port:3000,local_port:0,id:"release-test".into()};
+        let request=Request {endpoint:Endpoint::new(&format!("http://{}",upstream.local_addr().unwrap()),Duration::from_secs(2)).unwrap(),session:"unused".into(),route:String::new(),host:"127.0.0.1".into(),port:3000,local_port:0,id:"release-test".into()};
         let (tx,rx)=oneshot::channel();let (frames,mut received)=tokio::sync::mpsc::unbounded_channel();
         let task=tokio::spawn(run(request,rx,move |value|{let _=frames.send(value);}));
         let frame=tokio::time::timeout(Duration::from_secs(1),received.recv()).await.unwrap().unwrap();

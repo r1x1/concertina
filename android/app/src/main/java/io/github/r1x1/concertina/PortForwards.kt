@@ -30,14 +30,41 @@ private fun forwardTarget(host: String, port: Int) = if (':' in host) "[$host]:$
 internal data class PortForward(
     val id: String,val server: String,val host: String,val port: Int,
     val phase: String="connecting",val address: String="",val error: String="",
-    val serverId: String="",val endpoint: String="",val session: String="",val localPort: Int=0,val generation: Long=0,val scheme: String="http"
+    val serverId: String="",val endpoint: String="",val session: String="",val localPort: Int=0,val generation: Long=0,val scheme: String="http",
+    val route: RexHost = RexHost.Local,
 ) {
+    val location get() = route.location(server)
+    fun matches(profile: ServerProfile, origin: RexHost, host: String, port: Int) =
+        serverId == profile.id && endpoint == profile.endpoint && route.id == origin.id &&
+            this.host == host && this.port == port
+
+    fun saved() = JSONObject().put("id",id).put("server",server).put("server_id",serverId)
+        .put("endpoint",endpoint).put("session",session).put("host",host).put("port",port)
+        .put("local_port",localPort).put("scheme",scheme).put("route",route.id).put("route_label",route.label)
+
+    companion object {
+        fun restore(v: JSONObject): PortForward {
+            val route = if (v.has("route")) {
+                val id = v.getString("route")
+                RexHost(id, v.optString("route_label").rexLabel().ifBlank { id })
+            } else RexHost.Local
+            return PortForward(v.getString("id"),v.getString("server"),v.getString("host"),v.getInt("port"),"stopped",
+                serverId=v.getString("server_id"),endpoint=ServerProfile.normalizeEndpoint(v.getString("endpoint")),
+                session=v.getString("session"),localPort=v.optInt("local_port"),
+                scheme=v.optString("scheme","http").takeIf {it in listOf("http","https")} ?: "http",route=route)
+        }
+    }
     val url get()="$scheme://$address"
     val target get()=forwardTarget(host, port)
     val running get()=phase in listOf("connecting","active","reconnecting")
     val boundPort get()=address.substringAfterLast(':').toIntOrNull() ?: localPort
 }
-internal data class ForwardServer(val profile: ServerProfile,val session: String,val connected: Boolean)
+internal data class ForwardServer(
+    val profile: ServerProfile, val session: String, val connected: Boolean,
+    val route: RexHost = RexHost.Local, val hosts: List<RexHost> = emptyList(),
+) {
+    fun resolve(id: String) = if (id.isEmpty()) RexHost.Local else hosts.find { it.id == id }
+}
 internal data class ForwardConflict(val id: String,val owner: String?)
 internal data class ForwardLinkNotice(
     val id: String,val title: String,val url: String="",val error: String="",val autoOpen: Boolean=false
@@ -66,8 +93,7 @@ internal object PortForwards {
             val saved=JSONArray(preferences.getString("saved","[]"))
             repeat(minOf(saved.length(),64)) {index->runCatching {
                 val v=saved.getJSONObject(index)
-                val item=PortForward(v.getString("id"),v.getString("server"),v.getString("host"),v.getInt("port"),"stopped",
-                    serverId=v.getString("server_id"),endpoint=ServerProfile.normalizeEndpoint(v.getString("endpoint")),session=v.getString("session"),localPort=v.optInt("local_port"),scheme=v.optString("scheme","http").takeIf {it in listOf("http","https")} ?: "http")
+                val item = PortForward.restore(v)
                 require(item.port in 1..65535 && item.localPort in 0..65535 && item.host.isNotBlank())
                 if(items.none {it.id==item.id}) items.add(item)
             }}
@@ -75,31 +101,29 @@ internal object PortForwards {
     }
     fun changePolicy(value: PortConflictPolicy) {policy=value;preferences.edit().putString("conflict_policy",value.name).apply()}
     fun persist() {
-        preferences.edit().putString("saved",JSONArray(items.map {v->JSONObject().put("id",v.id).put("server",v.server)
-            .put("server_id",v.serverId).put("endpoint",v.endpoint).put("session",v.session).put("host",v.host)
-            .put("port",v.port).put("local_port",v.localPort).put("scheme",v.scheme)}).toString()).apply()
+        preferences.edit().putString("saved", JSONArray(items.map { it.saved() }).toString()).apply()
     }
     fun update(value: PortForward) {val at=items.indexOfFirst {it.id==value.id};if(at>=0) items[at]=value}
-    fun start(server: ServerProfile,session: String,host: String,port: Int,localPort: Int): String {
-        val existing=items.firstOrNull {it.endpoint==server.endpoint && it.host==host && it.port==port}
+    fun start(server: ServerProfile,session: String,host: String,port: Int,localPort: Int,route: RexHost=RexHost.Local): String {
+        val existing=items.firstOrNull { it.matches(server, route, host, port) }
         if(existing?.running==true) return existing.id
         val item=PortForward(existing?.id ?: UUID.randomUUID().toString(),server.label,host,port,"stopped",
-            serverId=server.id,endpoint=server.endpoint,session=session,localPort=localPort,generation=existing?.generation ?: 0,scheme=existing?.scheme ?: "http")
+            serverId=server.id,endpoint=server.endpoint,session=session,localPort=localPort,generation=existing?.generation ?: 0,scheme=existing?.scheme ?: "http",route=route)
         if(existing==null) {if(items.size>=64) {notice="Remove a saved forward before adding another.";return ""};items.add(item)} else update(item)
         persist();requestStart(item.id)
         return item.id
     }
-    fun openLink(server: ServerProfile,session: String,link: LoopbackLink) {
+    fun openLink(server: ServerProfile,session: String,link: LoopbackLink,route: RexHost=RexHost.Local) {
         dismissLinkNotice()
-        val existing=items.firstOrNull {it.endpoint==server.endpoint && it.host==link.host && it.port==link.port}
+        val existing=items.firstOrNull { it.matches(server, route, link.host, link.port) }
         val id=existing?.id ?: UUID.randomUUID().toString()
         if(existing==null) {
             if(items.size>=64) {linkNotice=ForwardLinkNotice("limit","Port forwarding",error="Remove a saved forward before adding another.");return}
-            items.add(PortForward(id,server.label,link.host,link.port,"stopped",serverId=server.id,endpoint=server.endpoint,session=session,localPort=link.port,scheme=java.net.URI(link.original).scheme.lowercase()));persist()
-        } else {update(existing.copy(session=if(existing.running) existing.session else session,scheme=java.net.URI(link.original).scheme.lowercase()));persist()}
+            items.add(PortForward(id,server.label,link.host,link.port,"stopped",serverId=server.id,endpoint=server.endpoint,session=session,localPort=link.port,route=route,scheme=java.net.URI(link.original).scheme.lowercase()));persist()
+        } else {update(existing.copy(route=route,session=if(existing.running) existing.session else session,scheme=java.net.URI(link.original).scheme.lowercase()));persist()}
         if(existing?.running!=true && conflict?.id!=id) requestStart(id)
         pendingLinks[id]=link
-        linkNotice=ForwardLinkNotice(id,"${server.label} · ${link.port}")
+        linkNotice=ForwardLinkNotice(id,"${route.location(server.label)} · ${link.port}")
         if(existing?.phase=="active") ready(existing)
     }
     fun requestStart(id: String) {
@@ -177,12 +201,12 @@ internal object PortForwards {
     fun forgetServer(context: Context,serverId: String) {items.filter {it.serverId==serverId}.map {it.id}.forEach {remove(context,it)}}
     fun ready(item: PortForward) {
         val link=pendingLinks.remove(item.id) ?: return
-        linkNotice=ForwardLinkNotice(item.id,"${item.server} · ${item.port} → ${item.boundPort}",
+        linkNotice=ForwardLinkNotice(item.id,"${item.location} · ${item.port} → ${item.boundPort}",
             link.forwarded(item.address),autoOpen=true)
     }
     fun failed(item: PortForward) {
         if(pendingLinks.remove(item.id)!=null) {
-            linkNotice=ForwardLinkNotice(item.id,item.server,error=item.error)
+            linkNotice=ForwardLinkNotice(item.id,item.location,error=item.error)
             if(notice==item.error) notice=null
         }
     }

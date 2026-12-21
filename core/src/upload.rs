@@ -51,6 +51,7 @@ pub struct Request<'a> {
     pub endpoint: Endpoint,
     pub session: &'a str,
     pub block: &'a str,
+    pub route: &'a str,
     pub file: LocalFile,
     pub name: &'a str,
     pub reference: &'a str,
@@ -59,7 +60,7 @@ pub struct Request<'a> {
 /// An attached control connection belongs to one target and one file selection.
 #[derive(Default)]
 pub struct UploadSession {
-    target: Option<(String,String,String)>,
+    target: Option<(String,String,String,String)>,
     control: Option<Control>,
 }
 impl UploadSession {
@@ -102,21 +103,30 @@ pub async fn upload_in_session(
         };
         let size = file.metadata()?.len();
         ensure!(size > 0, "Choose a nonempty file");
-        let target=(request.endpoint.address().to_owned(), request.session.to_owned(),request.block.to_owned());
+        let target=(request.endpoint.address().to_owned(), request.session.to_owned(),request.block.to_owned(),request.route.to_owned());
         if session.control.is_none() || session.target.as_ref()!=Some(&target) {
             session.close().await;
-            let mut control=Control::connect_upload(request.endpoint.clone()).await?;
+            let mut control = if request.route.is_empty() {
+                Control::connect_upload(request.endpoint.clone()).await?
+            } else {
+                Control::connect_reader(request.endpoint.clone()).await?
+            };
             if control.welcome()["api_revision"].as_u64().unwrap_or(0) < 11 {
                 phase=Phase::Unsupported;
                 return Ok::<(), anyhow::Error>(());
             }
             control.attach(request.session).await?;
+            control.verify_route(request.session, request.block, request.route).await?;
             session.control=Some(control);
             session.target=Some(target);
         }
         let control=session.control.as_mut().unwrap();
         control.drain_events();
-        let reservation=control.call("com.superlogical.terminal.upload_begin",json!({"session_id":request.session,"block_id":request.block,"args":{"ref":request.reference,"name":request.name,"size":size}}));
+        let reservation = crate::files::reserve(
+            control, request.session, request.block, request.route,
+            "com.superlogical.terminal.upload_begin",
+            json!({"ref":request.reference,"name":request.name,"size":size}),
+        );
         let result=request.endpoint.reserve_stream(BYTES,size>=1024*1024,reservation).await;
         let (ticket,upgrade) = match result {
             Ok(value) => value,

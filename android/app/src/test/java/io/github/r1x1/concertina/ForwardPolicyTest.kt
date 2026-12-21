@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ForwardPolicyTest {
+    @Test fun savedForwardsKeepTheRexRouteSeparateFromTheTcpDestination() {
+        val server = ServerProfile.create("Dev", "https://dev.example", "dev")
+        val route = RexHost("host:vm", "Build VM")
+        val item = PortForward("one", server.label, "127.0.0.1", 3000, "active",
+            serverId = server.id, endpoint = server.endpoint, session = "s", route = route)
+        val saved = item.saved()
+        val restored = PortForward.restore(saved)
+        assertEquals(route, restored.route)
+        assertEquals("Dev · Build VM", restored.location)
+        assertFalse(restored.running)
+        assertTrue(restored.matches(server, route.copy(label = "Renamed"), item.host, 3000))
+        assertFalse(restored.matches(server, RexHost.Local, item.host, 3000))
+        assertFalse(restored.matches(server.copy(id = "another"), route, item.host, 3000))
+        assertNull(ForwardServer(server, "s", true).resolve(route.id))
+        saved.remove("route")
+        saved.remove("route_label")
+        assertEquals(RexHost.Local, PortForward.restore(saved).route)
+    }
+
     @Test fun discoveryKeepsPartialResultsAndFormatsAddressesWithoutInventingAProcess() {
         val state = AppState.parse("""{"ports":{"state":"partial","items":[
             {"host":"::1","port":5173,"process":"vite"},

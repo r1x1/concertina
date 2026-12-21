@@ -301,7 +301,7 @@ import kotlinx.coroutines.withContext
         }
         Text(playback.title.ifBlank {file.name},style=SettingsType.title,textAlign=TextAlign.Center,
             maxLines=2,overflow=TextOverflow.Ellipsis)
-        Text(playback.artist.ifBlank {file.target.server.label},color=Color.White.copy(.72f),style=SettingsType.body,
+        Text(playback.artist.ifBlank {file.target.location},color=Color.White.copy(.72f),style=SettingsType.body,
             maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }

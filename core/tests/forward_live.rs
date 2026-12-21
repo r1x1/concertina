@@ -68,7 +68,9 @@ async fn forwards_concurrent_tcp_connections_and_half_closes_then_removes_its_bl
         Endpoint::new(&format!("http://{proxy_address}"), Duration::from_secs(5)).unwrap();
     let (stop, cancel) = oneshot::channel();
     let (events, mut updates) = mpsc::unbounded_channel();
+    let route = std::env::var("REX_TEST_HOST").unwrap_or_default();
     let request = forward::Request {
+        route: route.clone(),
         endpoint,
         session: session.clone(),
         host: "127.0.0.1".into(),
@@ -94,6 +96,15 @@ async fn forwards_concurrent_tcp_connections_and_half_closes_then_removes_its_bl
     })
     .await
     .unwrap();
+    let tunnels = control
+        .call("session.list_blocks", json!({"session_id":session}))
+        .await
+        .unwrap();
+    assert_eq!(tunnels["blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        tunnels["blocks"][0]["host"].as_str().unwrap_or_default(),
+        route
+    );
     let mut clients = tokio::task::JoinSet::new();
     for i in 0..8 {
         let address = address.clone();
@@ -156,4 +167,86 @@ async fn forwards_concurrent_tcp_connections_and_half_closes_then_removes_its_bl
         .unwrap();
     echo.abort();
     proxy.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated Rex server"]
+async fn losing_ownership_stops_the_listener_and_leaves_the_new_owners_tunnel_intact() {
+    let endpoint = Endpoint::new(
+        &std::env::var("REX_TEST_SERVER").unwrap(),
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    let mut desktop = Control::connect_forward(endpoint.clone(), None)
+        .await
+        .unwrap();
+    let session = desktop
+        .create(
+            "session.create",
+            json!({"label":"concertina-forward-takeover"}),
+        )
+        .await
+        .unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    desktop.attach(&session).await.unwrap();
+    let (_stop, cancel) = oneshot::channel();
+    let (events, mut updates) = mpsc::unbounded_channel();
+    let request = forward::Request {
+        endpoint,
+        session: session.clone(),
+        route: std::env::var("REX_TEST_HOST").unwrap_or_default(),
+        host: "127.0.0.1".into(),
+        port: 8000,
+        local_port: 0,
+        id: "live-takeover".into(),
+    };
+    let worker = tokio::spawn(async move {
+        forward::run(request, cancel, |state| {
+            let _ = events.send(state);
+        })
+        .await
+    });
+    let active = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let state = updates.recv().await.unwrap();
+            assert_ne!(state["phase"], "failed", "{state}");
+            if state["phase"] == "active" {
+                break state;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let id = active["block"].as_str().unwrap();
+    desktop
+        .call(
+            "session.own_block",
+            json!({
+                "session_id":session,"block_ids":[id],"mode":"take"
+            }),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), worker)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        updates.recv().await.unwrap()["error"],
+        "Tunnel ownership changed"
+    );
+    let info = desktop.describe_block(&session, id).await.unwrap();
+    assert_eq!(info["owner"].as_str(), desktop.client_id());
+    assert!(
+        TcpListener::bind(active["address"].as_str().unwrap())
+            .await
+            .is_ok()
+    );
+    desktop
+        .call("session.destroy", json!({"session_id":session}))
+        .await
+        .unwrap();
 }

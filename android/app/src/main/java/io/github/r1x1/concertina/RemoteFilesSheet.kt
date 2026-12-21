@@ -68,7 +68,7 @@ import androidx.compose.ui.unit.dp
             picker { destination.launch(null) }
         }
     }
-    SettingsDrawer("Files", "Close files", onClose, subtitle = pane.server.label,
+    SettingsDrawer("Files", "Close files", onClose, subtitle = pane.location,
         headerActions = {
             Box {
                 ChromeButton(ChromeIcon.UPLOAD, "Upload", enabled = available && canTransfer) { uploadMenu = true }
@@ -131,7 +131,7 @@ import androidx.compose.ui.unit.dp
             title = { Text("Upload $what?", style = SettingsType.title) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(pane.server.label, style = SettingsType.section, color = MaterialTheme.colorScheme.primary)
+                    Text(pane.location, style = SettingsType.section, color = MaterialTheme.colorScheme.primary)
                     Text(selection.directory, style = SettingsType.detail.copy(fontFamily = PaneMono))
                     Text("Folders with the same name will merge. Matching files will be replaced.")
                 }
@@ -149,7 +149,7 @@ import androidx.compose.ui.unit.dp
 @Composable internal fun RemoteTransferNotices(transfers: RemoteTransfers) {
     transfers.active.forEach { transfer -> key(transfer) {
         FloatingNotice(transfer, timeout = null) {
-            TransferNotice(transfer.title, "${transfer.pane.server.label} · ${transfer.directory}",
+            TransferNotice(transfer.title, "${transfer.pane.location} · ${transfer.directory}",
                 if (transfer.total > 0) transfer.bytes.toFloat() / transfer.total else null,
                 MaterialTheme.colorScheme.primary, direction = if (transfer.upload) ChromeIcon.UP else ChromeIcon.DOWN,
                 actions = { if (!transfer.finishing) NoticeAction("Cancel") { transfer.job?.cancel() } }) {

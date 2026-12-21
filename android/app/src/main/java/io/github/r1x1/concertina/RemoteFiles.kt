@@ -198,6 +198,6 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
 
     fun target(item: RemoteItem): FileDownloadTarget {
         val path = checkNotNull(listing).directory + item.name
-        return FileDownloadTarget(pane.server, pane.session, pane.block, path)
+        return FileDownloadTarget(pane.server, pane.session, pane.block, path, route = pane.route)
     }
 }
