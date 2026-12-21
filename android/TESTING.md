@@ -86,3 +86,7 @@ REX_TEST_SERVER=https://your-rex-host \
   cargo test --locked --manifest-path core/Cargo.toml \
     -p concertina-jni live_activity_ -- --ignored
 ```
+
+Use the same command with `live_inspection_` to exercise output capture while a second Rex client owns the terminal. The test checks grid dimensions, focus, ownership, Unicode and capture limits. To cover a mixed session, also set `REX_TEST_HOST` to a disposable host record on the test server.
+
+For the Android side, `InspectionDeviceTest` covers filtering and selection. Its live case accepts instrumentation arguments `inspection_server`, `inspection_session`, `inspection_block` and `inspection_owner`. Use a disposable desktop-owned 94 × 29 terminal with a root Program Status report, a blocked child named `worker` with message `Review this`, and the text `ACTIVITY_READY` on screen. The test follows a notification, checks the owner and unread state, searches output and takes control at the end.

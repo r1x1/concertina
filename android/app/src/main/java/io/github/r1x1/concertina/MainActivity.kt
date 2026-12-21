@@ -173,6 +173,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             }
         }
     }
+    model.inspection?.let { view ->
+        key(view) { InspectionScreen(model, view, ::withUploadNetwork) }
+    }
     model.images.state?.let { upload ->
         val outcome = upload.phase.takeIf { it == ImagePhase.SUCCESS || it == ImagePhase.FAILED }
         FloatingNotice(upload.target to outcome, timeout = if (outcome == ImagePhase.FAILED && upload.totalFiles == 1) 12_000L else null,
@@ -321,6 +324,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) { RejectedPasteNotice(dismiss) }
     }
     fun showPane() {
+        model.showActivity(false)
         browserReturnTarget=null
         pages.value = listOf(Page.WORKSPACE)
         browserOpen=false
@@ -359,6 +363,11 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     LaunchedEffect(model.pendingNotificationRoute) {
         when(model.pendingNotificationRoute) {
+            RexModel.NotificationRoute.ACTIVITY -> {
+                model.pendingNotificationRoute = null
+                showBrowser()
+                model.showActivity(true)
+            }
             RexModel.NotificationRoute.WORKSPACE -> {
                 model.pendingNotificationRoute=null
                 showBrowser(paneTarget.takeIf { block != null && (ready || preview) })
@@ -376,8 +385,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null &&
-        creationTarget == null && actionTarget == null
-    val showingPane=!browsing && workspaceVisible
+        creationTarget == null && actionTarget == null && model.inspection == null
+    val showingPane=!browsing && workspaceVisible && !model.activityOpen
     if (state.connected && (recovery == null || browsing)) {
         key(state.errorCommand) {
             MessageNotice(state.error, error = true, active = workspaceVisible && state.showCommandError(browsing))
@@ -633,6 +642,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         programResume = if (resume) state.programResume else null,
                                         triggerBounds = trigger,
                                         block = block.details,
+                                        onInspect = if (!preview) ({
+                                            dismissInput()
+                                            model.inspect(PaneInspection(model.activeServer,session,block.id))
+                                        }) else null,
                                         onNewTab = if (state.catalog.customizable) ({ launchPane(afterTab = window.id) }) else null,
                                         onSplit = if (state.catalog.customizable) ({ launchPane(anchor = block.id) }) else null,
                                         onActions = if (state.catalog.forBlock(block.details).isNotEmpty())

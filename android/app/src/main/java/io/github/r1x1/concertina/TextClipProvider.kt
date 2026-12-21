@@ -20,7 +20,26 @@ class TextClipProvider: ContentProvider() {
     private data class Clip(val uri: Uri,val text: String)
     companion object {
         @Volatile private var current: Clip?=null
+        @Volatile private var shared: Clip? = null
         private val readers=Semaphore(2)
+        internal fun share(context: Context, text: String) {
+            require(text.length <= MAX_CLIP_CHARS)
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+            if (text.length <= 64 * 1024) {
+                send.putExtra(Intent.EXTRA_TEXT, text)
+            } else {
+                val uri = Uri.parse("content://${context.packageName}.clipboard/${UUID.randomUUID()}/output.txt")
+                shared = Clip(uri, text)
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (shared?.uri == uri) shared = null
+                }, 10 * 60 * 1000L)
+                send.putExtra(Intent.EXTRA_STREAM, uri)
+                send.clipData = ClipData.newRawUri("Terminal output", uri)
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(send, "Share output"))
+        }
+        private fun lookup(uri: Uri) = current?.takeIf { it.uri == uri } ?: shared?.takeIf { it.uri == uri }
         internal fun publish(context: Context,label: String,text: String) {
             require(text.length<=MAX_CLIP_CHARS)
             val manager=context.getSystemService(ClipboardManager::class.java)
@@ -46,9 +65,9 @@ class TextClipProvider: ContentProvider() {
     }
 
     override fun onCreate()=true
-    override fun getType(uri: Uri)=if(current?.uri==uri) "text/plain" else null
+    override fun getType(uri: Uri)=if(lookup(uri)!=null) "text/plain" else null
     override fun openFile(uri: Uri,mode: String): ParcelFileDescriptor {
-        val clip=current?.takeIf {it.uri==uri && mode=="r"} ?: throw FileNotFoundException()
+        val clip=lookup(uri)?.takeIf {mode=="r"} ?: throw FileNotFoundException()
         if(!readers.tryAcquire()) throw FileNotFoundException("Clipboard busy")
         try {
             return openPipeHelper(uri,"text/plain",null,clip) {pipe,_,_,_,_->

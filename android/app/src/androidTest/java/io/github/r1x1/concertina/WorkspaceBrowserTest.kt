@@ -101,7 +101,7 @@ class WorkspaceBrowserTest {
     }
 
     private fun openActions(label: String) {
-        val row = hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
+        val row = hasText(label) and !hasSetTextAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
         scrollTo(row)
         ui.onNode(row).performSemanticsAction(SemanticsActions.OnLongClick)
     }
@@ -568,7 +568,7 @@ class WorkspaceBrowserTest {
         ui.onNodeWithText("Test Mac").assertIsDisplayed()
     }
 
-    @Test fun workingPanesUseCalmStatusWithoutIndeterminateProgressBarsAndActivityIsRemoved() {
+    @Test fun workingPanesUseCalmStatusWithoutIndeterminateProgressBars() {
         val workingState = state.copy(workingBlocks = setOf("p1", "logs"))
         show(current = { workingState })
         ui.onNodeWithText("Workspace").assertIsDisplayed()
@@ -736,10 +736,10 @@ class WorkspaceBrowserTest {
         }
         for (scale in listOf(1f, 1.5f)) {
             ui.runOnIdle { fontScale = scale }
-            val statuses = ui.onAllNodesWithText("Offline").assertCountEquals(profiles.size)
+            val statuses = ui.onAllNodesWithText("Offline", useUnmergedTree = true).assertCountEquals(profiles.size)
             profiles.forEachIndexed { index, server ->
                 val status = statuses[index].assertIsDisplayed().getUnclippedBoundsInRoot()
-                val url = ui.onNodeWithText(server.endpoint).assertIsDisplayed()
+                val url = ui.onNodeWithText(server.endpoint, useUnmergedTree = true).assertIsDisplayed()
                 assertTrue(url.getUnclippedBoundsInRoot().top >= status.bottom)
                 val connect = ui.onNodeWithContentDescription("Connect to ${server.label}")
                     .assertIsEnabled().getUnclippedBoundsInRoot()
@@ -897,6 +897,8 @@ class WorkspaceBrowserTest {
         show(onReturnToTerminal = { returned = true })
         val title = ui.onNodeWithText("Workspace", useUnmergedTree = true)
         val position = title.fetchSemanticsNode().positionInRoot
+        ui.onNodeWithText("Test Mac").performClick()
+        ui.onNodeWithText("Work").performClick()
         openActions("Tab 1")
         ui.onNodeWithText("Reorder tabs").performClick()
         assertEquals(position, ui.onNodeWithText("Reorder tabs").fetchSemanticsNode().positionInRoot)
@@ -953,7 +955,7 @@ class WorkspaceBrowserTest {
         ui.onNodeWithContentDescription("Reorder Chosen pane").assertIsDisplayed()
         ui.onNodeWithText("Done").performClick()
         search.assertTextContains("Chosen pane")
-        ui.onNodeWithText("Chosen pane").assertIsDisplayed()
+        ui.onNode(hasText("Chosen pane") and !hasSetTextAction()).assertIsDisplayed()
     }
 
     @Test fun workspaceMenuGroupsAppDestinationsAndKeepsPaneActionsInTheTerminal() {
@@ -965,7 +967,20 @@ class WorkspaceBrowserTest {
             ui.onNodeWithText(it).assertIsDisplayed()
         }
         ui.onNodeWithText("Take control").assertDoesNotExist()
-        ui.onNodeWithText("Activity").assertDoesNotExist()
+        ui.onNodeWithText("Activity").assertIsNotSelected()
+        ui.onNodeWithText("Sessions").assertIsSelected()
+    }
+
+    @Test fun activityHasIndependentSearchAndReturnsToSessions() {
+        show()
+        ui.onNodeWithText("Activity").performClick().assertIsSelected()
+        val activity = ui.onNodeWithContentDescription("Search activity")
+        activity.performTextInput("Test")
+        activity.performImeAction()
+        ui.onNodeWithText("Sessions").performClick()
+        val search = ui.onNodeWithContentDescription("Search workspace").fetchSemanticsNode()
+        assertEquals("",search.config[SemanticsProperties.EditableText].text)
+        ui.onNodeWithText("Test Mac").assertIsDisplayed()
     }
 
     @Test fun expandedSessionShowsItsTabsAndPanesDirectlyBeneathIt() {
@@ -1011,19 +1026,26 @@ class WorkspaceBrowserTest {
 
         fun row(label: String) = ui.onNodeWithText(label).getUnclippedBoundsInRoot()
         fun title(label: String) = ui.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(title("Personal").left.value, title("Work").left.value, 1f)
-        assertEquals(title("Work").left.value, title("Builds").left.value, 1f)
-        assertTrue(title("Test Mac").left < title("Work").left)
+        // A short landscape window only composes a few rows at once.
+        val serverLeft = title("Test Mac").left
+        scrollTo(hasText("Work"))
+        val workLeft = title("Work").left
+        assertEquals(title("Personal").left.value, workLeft.value, 1f)
+        assertTrue(serverLeft < workLeft)
         val siblingGap = row("Work").top - row("Personal").bottom
-        val groupGap = row("Ubuntu").top - row("Builds").bottom
-        assertTrue(groupGap > siblingGap)
         val add = ui.onNodeWithContentDescription("New tab in Work").getUnclippedBoundsInRoot()
         assertTrue(add.right - add.left >= 47.9.dp)
+        scrollTo(hasText("Ubuntu"))
+        val buildsLeft = title("Builds").left
+        assertEquals(workLeft.value, buildsLeft.value, 1f)
+        val groupGap = row("Ubuntu").top - row("Builds").bottom
+        assertTrue(groupGap > siblingGap)
 
         ui.onNodeWithText("Builds").performClick()
+        scrollTo(hasText("Logs"))
         ui.onNodeWithText("Logs").performClick()
         ui.onNodeWithText("Release log").assertDoesNotExist()
-        assertTrue(title("Logs").left > title("Builds").left)
+        assertTrue(title("Logs").left > buildsLeft)
         assertEquals(buildPane, catalogPane)
     }
 

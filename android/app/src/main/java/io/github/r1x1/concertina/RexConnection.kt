@@ -283,6 +283,17 @@ internal class RexConnection(application: Application, private val scope: Corout
         sendInput(action.input, submit = action != ToolbarEnterAction.NEWLINE)
     }
     private var seen=runCatching {JSONObject(preferences.getString("activity_seen:$savedEndpoint","{}").orEmpty())}.getOrDefault(JSONObject())
+    private var deferredTheme: TerminalPalette? = null
+    internal var reviewing = false
+        set(value) {
+            if (value == field) return
+            field = value
+            if (value) detachInput() else {
+                deferredTheme?.let(::updateTerminalTheme)
+                if (foreground && restoreWorkspace) openPreferredTerminal()
+            }
+        }
+    internal fun watchActivity(open: Boolean) = command("activity", "open" to open)
     fun isActivitySeen(record: ActivityRecord)=record.attentionKey.isNotBlank() && seen.optString(record.attentionKey)==record.attentionVersion
     fun syncAttentionSeen() {
         val disk=runCatching {JSONObject(preferences.getString("activity_seen:$savedEndpoint","{}").orEmpty())}.getOrDefault(JSONObject())
@@ -363,7 +374,7 @@ internal class RexConnection(application: Application, private val scope: Corout
                                 }
                                 pendingTabOrder=pendingTabOrder?.keepFor(next)
                                 pendingPaneOrder=pendingPaneOrder?.keepFor(next)
-                                clipboardDelivery.deliver(next,visible && foreground && !navigationRequest.pending,
+                                clipboardDelivery.deliver(next,visible && foreground && !reviewing && !navigationRequest.pending,
                                     NetworkSettings.remoteClipboardAllowed(savedEndpoint))?.let {serial->
                                     command("clipboard_consumed","serial" to serial)
                                 }
@@ -411,7 +422,11 @@ internal class RexConnection(application: Application, private val scope: Corout
                                 hasScreen=next.screen!=null
                                 screenDimensions=next.screen?.let {it.columns to it.rows}
 
-                                openPreferredTerminal();rememberCurrentTerminal();claimActivePane()
+                                if (!reviewing) {
+                                    openPreferredTerminal()
+                                    rememberCurrentTerminal()
+                                    claimActivePane()
+                                }
                             }
                         } catch (error: Exception) {
                             withContext(Dispatchers.Main.immediate) {
@@ -464,6 +479,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     private fun setState(next: AppState) {mutableState.value=next;mutableChrome.value=presentation.chrome(next)}
     private fun command(type: String, vararg args: Pair<String, Any>): Boolean {
         if (handle == 0L) return false
+        if (reviewing && type in listOf("input","paste","click","wheel","take","resize","mirror","theme")) return false
         val request = JSONObject().put("type", type)
         args.forEach { (key, value) -> request.put(key, value) }
         val error = NativeBridge.command(handle, request.toString())
@@ -589,6 +605,8 @@ internal class RexConnection(application: Application, private val scope: Corout
         }
     }
     fun updateTerminalTheme(palette: TerminalPalette) {
+        deferredTheme = palette.takeIf { reviewing }
+        if (reviewing) return
         fun hex(color: Int) = "#%06x".format(java.util.Locale.ROOT, color and 0xffffff)
         command("theme", "args" to JSONObject()
             .put("scheme", if(palette.dark) "dark" else "light")
@@ -710,7 +728,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun refresh() = command("refresh")
     fun claimActivePane() {
         val current=state.value
-        if(!restoreWorkspace && activation.shouldTake(current,navigationRequest,
+        if(!reviewing && !restoreWorkspace && activation.shouldTake(current,navigationRequest,
             visible && foreground && boundInteractive && boundTarget==frameTarget(current) && boundView?.get()?.isAttachedToWindow==true,lastSize)) sendTake(current)
     }
     private fun sendTake(current: AppState) = command("take","session" to current.selectedSession,"block" to current.selectedBlock,
@@ -793,7 +811,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun type(text: String) = sendInput(text)
 
     private fun sendInput(text: String, submit: Boolean = false, applyModifiers: Boolean = true) {
-        if (pasteRejected(state.value)) return
+        if (reviewing || pasteRejected(state.value)) return
         if (!visible || !foreground || openingSession || !state.value.connected || !state.value.controlled || state.value.creating || navigationRequest.pending || text.isEmpty()) return
         flushImeComposition()
         val hideKeyboard = submit && !controlModifier && !altModifier && !shiftModifier &&
@@ -816,7 +834,7 @@ internal class RexConnection(application: Application, private val scope: Corout
     fun scrollToBottom() {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"bottom" to true)}
     fun paste(text: String) {
         val current = state.value
-        if (!visible || !foreground || openingSession || !current.connected || current.creating ||
+        if (reviewing || !visible || !foreground || openingSession || !current.connected || current.creating ||
             !current.controlled || navigationRequest.pending || pasteRejected(current)) return
         flushImeComposition()
         if (!command("paste", "text" to text, "session" to current.selectedSession, "block" to current.selectedBlock,
@@ -837,11 +855,11 @@ internal class RexConnection(application: Application, private val scope: Corout
         resizeJob?.cancel()
         claimActivePane()
         val current=state.value
-        if (!visible || !foreground || !current.controlled || navigationRequest.pending) return
+        if (reviewing || !visible || !foreground || !current.controlled || navigationRequest.pending) return
         resizeJob = scope.launch {
             if (settleMillis > 0) delay(settleMillis)
             val latest=state.value
-            if(!visible || !foreground || !latest.controlled || navigationRequest.pending || lastSize!=size ||
+            if(reviewing || !visible || !foreground || !latest.controlled || navigationRequest.pending || lastSize!=size ||
                 frameTarget(latest)!=frameTarget(current) || boundTarget!=frameTarget(current) || boundView?.get()?.isAttachedToWindow!=true) return@launch
             command("resize", "session" to latest.selectedSession,"block" to latest.selectedBlock,"navigationId" to latest.navigationId,
                 "columns" to size.first, "rows" to size.second)

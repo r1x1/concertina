@@ -159,6 +159,7 @@ internal fun mergeWorkspaceCatalog(
     onCreatePane: (String) -> Unit = { client.createPane(it) },
 ) {
     val preview = state.phase == "preview"
+    val activityMode = model.activityOpen && !preview
     val server = if (preview && activeServer == ServerProfile.Empty) activeServer.copy(label = "On this device") else activeServer
     val currentId = if (preview) "preview" else session
     val search = query.isNotBlank()
@@ -184,11 +185,11 @@ internal fun mergeWorkspaceCatalog(
     }
     var collapsedResults by rememberSaveable(query) { mutableStateOf<List<String>>(emptyList()) }
     var missedPane by remember(query) { mutableStateOf(false) }
-    val loading = !preview && sources.any { it.loading }
+    val loading = if (activityMode) model.activitySources.any { it.loading } else !preview && sources.any { it.loading }
     val partial = !preview && sources.any { it.incomplete }
-    DisposableEffect(model, preview) {
-        if (!preview) model.showPaneCatalog(true)
-        onDispose { if (!preview) model.showPaneCatalog(false) }
+    DisposableEffect(model, preview, activityMode) {
+        if (!preview && !activityMode) model.showPaneCatalog(true)
+        onDispose { if (!preview && !activityMode) model.showPaneCatalog(false) }
     }
 
     val catalog = remember(server, state, windows, currentId, sessionLabel, preview, sources, targets, model.servers) {
@@ -279,6 +280,10 @@ internal fun mergeWorkspaceCatalog(
             .mapValues { (_, records) -> records.minBy { it.state.priority } }
     }
     fun refresh() {
+        if (activityMode) {
+            model.refreshActivity()
+            return
+        }
         missedPane = false
         model.refreshWorkspace()
     }
@@ -289,7 +294,14 @@ internal fun mergeWorkspaceCatalog(
         allGroups.sumOf { group -> group.sessions.sumOf { section -> section.tabs.size } }
     }
     val hasSessionData = totalSessions > 0 || ready || sources.isNotEmpty()
-    val subtitle = if (!hasSessionData && !preview) {
+    val unread = remember(model.activitySources) {
+        model.activitySources.sumOf { source ->
+            source.items.distinctBy { it.key }.count { it.notifiable && it.key !in source.seen }
+        }
+    }
+    val subtitle = if (activityMode) {
+        "$unread unread · ${connectedActivity.size} connected"
+    } else if (!hasSessionData && !preview) {
         if (allGroups.size == 1) "1 saved server" else "${allGroups.size} saved servers"
     } else workspaceHeaderSummary(
         preview = preview,
@@ -376,8 +388,8 @@ internal fun mergeWorkspaceCatalog(
 
     val haptics = LocalHapticFeedback.current
     val menuPress = remember { WorkspaceMenuPress() }
-    Column(Modifier.fillMaxSize()) {
-        Row(
+    WorkspaceBody { compact, wide ->
+        if (!compact || activeOrder != null) Row(
             Modifier
                 .fillMaxWidth()
                 .padding(start = if (onReturnToTerminal == null) 16.dp else 4.dp, end = 8.dp, top = 8.dp, bottom = 2.dp),
@@ -433,10 +445,10 @@ internal fun mergeWorkspaceCatalog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (!preview && (ready || sources.isNotEmpty() || loading)) {
-                    val canRefresh = !loading && (sources.isNotEmpty() || ready)
+                if (!preview && (ready || sources.isNotEmpty() || loading || activityMode)) {
+                    val canRefresh = !loading && if (activityMode) connectedActivity.isNotEmpty() else sources.isNotEmpty() || ready
                     HeaderActionButton(
-                        description = "Refresh workspace",
+                        description = if (activityMode) "Refresh activity" else "Refresh workspace",
                         enabled = canRefresh,
                         onClick = ::refresh,
                     ) {
@@ -460,20 +472,31 @@ internal fun mergeWorkspaceCatalog(
                 }
             }
         }
-        WorkspaceSearch(
-            query = query,
-            onQuery = onQuery,
-            enabled = activeOrder == null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-        )
+        WorkspaceSearchBar(
+            activityMode, unread, query, onQuery,
+            enabled = activeOrder == null, showTabs = !preview && activeOrder == null && !compact,
+            wide = wide,
+        ) { mode ->
+            if (mode != activityMode) {
+                focusManager.clearFocus()
+                onQuery("")
+                model.showActivity(mode)
+            }
+        }
         HorizontalDivider(
             Modifier.alpha(dividerAlpha),
             color = colors.outline.copy(alpha = 0.65f),
         )
         // A partial swipe composes the drawer before the terminal loses focus.
         if (visibleToUser) ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
+        if (activityMode) {
+            BackHandler(enabled = visibleToUser && query.isBlank()) { model.showActivity(false) }
+            ActivityList(model.activitySources, query, onServers, compact) { profile, report ->
+                focusManager.clearFocus()
+                model.inspect(PaneInspection(profile,report.session,report.block,report))
+            }
+            return@WorkspaceBody
+        }
         InlineNotices {
             model.sessionActionError?.let { notice ->
                 MessageNotice(notice.title, detail = notice.detail, tone = notice.tone, active = visibleToUser) {
@@ -670,6 +693,10 @@ internal fun mergeWorkspaceCatalog(
                                             if (window != null) onPane(pane.pane.block)
                                             else missedPane = !onOpenCatalog(pane)
                                         },
+                                        onInspect = if (connected && !preview) ({ pane ->
+                                            focusManager.clearFocus()
+                                            model.inspect(PaneInspection(pane.server,pane.session.id,pane.pane.block))
+                                        }) else null,
                                         onClose = onClose,
                                         onCreatePane = onCreatePane,
                                         expanded = !reorderTabs && (reorderPanes || branchOpen(tabKey)),
@@ -733,6 +760,32 @@ internal fun mergeWorkspaceCatalog(
                 )) { row.content(this@items) }
             }
         }
+    }
+}
+
+// Keep the search field mounted as the keyboard opens. In a short window
+// the header and filters would otherwise consume the entire list viewport.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun WorkspaceBody(content: @Composable ColumnScope.(compact: Boolean, wide: Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < 250.dp && WindowInsets.isImeVisible
+        val wide = maxWidth >= 600.dp
+        Column(Modifier.fillMaxSize()) { content(compact, wide) }
+    }
+}
+
+@Composable internal fun WorkspaceSearchBar(
+    activity: Boolean, unread: Int, query: String, onQuery: (String) -> Unit,
+    enabled: Boolean, showTabs: Boolean, wide: Boolean, select: (Boolean) -> Unit,
+) {
+    if (showTabs && !wide) WorkspaceTabs(activity, unread, select = select)
+    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+        if (showTabs && wide) WorkspaceTabs(activity, unread, Modifier.weight(1f), select)
+        WorkspaceSearch(query, onQuery,
+            modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 6.dp),
+            enabled = enabled,
+            placeholder = if (activity) "Search activity" else "Search workspace",
+        )
     }
 }
 

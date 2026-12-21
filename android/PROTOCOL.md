@@ -9,6 +9,7 @@ Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`.
 | Foreground workspace | 57 | Bootstrap with data tickets requires 8, minimizing a floating pane 9, tab transfer 22, pane undo 23, program resume status 24 and creation retry keys 26. |
 | Background monitor and URL check | 9 | These connections read metadata without taking control of a pane. |
 | Activity, program and pane catalogs | 48 | Read the block UI and placement on the same revision as the workspace when possible. |
+| [Read-only output](../core/jni/src/inspection.rs) | 48 | Requires a terminal renderer with `format`. Regions require 37 and the block’s own `area` support. |
 | [File upload](../docs/REX_UPLOADS.md) | 11 or 48 | Requires 11 and `upload_begin`. Hosted terminals use 48. |
 | [File download](../core/src/download.rs) | 19 or 48 | Requires `download_begin`. Hosted terminals use 48. |
 | [Files and archives](../core/src/files.rs) | 48 | Requires `list_dir` to browse and `fs.fs` for archive transfers. |
@@ -31,6 +32,12 @@ From revision 47, a block that advertises the terminal UI uses the same stream a
 The workspace refreshes `block_creator.list`, `hosts.list` and `server.status` after reconnect and capability changes. New panes inherit their anchor’s routing record unless a different target is selected. Only the session server's catalog is available up front. A remote server can still reject the chosen flavor. A host record is never replaced with a filesystem ID. The client uses per-pane process evidence for Windows terminals on other hosts and otherwise leaves the shell choice to the host.
 
 The pane menu exposes creator actions with fixed server-provided arguments. Both the selected pane and catalog generation must still match when the user confirms. Plugin restart is restricted to a matching local plugin and a Unix socket or named pipe peer reported by Rex. These actions are separate from custom server key bindings.
+
+## Activity and output
+
+A separate reader uses `session.attach_all` and `session.view` to locate the exact placed block, even after a tab moves. It never joins a session, changes focus, takes a block or resizes a terminal. `format` and `blob_read` use the same block and connection. Long responses must retain the original blob ID, byte offset and total. A region request fails if the pane’s own format schema lacks `area` since older hosts can otherwise silently return an entire transcript.
+
+Activity and notification routes bind to a saved server ID, endpoint, block, task key and reported version. Reading a report leaves other tasks and newer versions unread. Input stays detached during review. The switch to interactive mode requires explicit user action and a matching navigation response from the selected workspace.
 
 ## Native display updates
 

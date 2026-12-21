@@ -207,6 +207,7 @@ private fun workspacePaneInfo(
     remembered: String? = null,
     reordering: Boolean = false,
     separatePanes: Boolean = false,
+    onInspect: ((PaneCatalogTarget) -> Unit)? = null,
 ) {
     val title = tab.label
     val multi = fullTab.panes.size > 1
@@ -214,6 +215,10 @@ private fun workspacePaneInfo(
     val hasActivePane = window != null && fullTab.panes.any { it.pane.block == selected }
     val canLongPress = !reordering && !separatePanes && window != null && !preview && ready
     val canOpen = !reordering && !separatePanes && (window == null || ready || preview)
+    fun inspect(target: PaneCatalogTarget?): (() -> Unit)? =
+        if (target != null && canOpen && target.pane.details.renderable && onInspect != null)
+            ({ onInspect(target) }) else null
+    val inspectTab = if (multi) null else inspect(destination)
     val newPane = destination?.takeIf { canLongPress }?.let { anchor -> { onCreatePane(anchor.pane.block) } }
     var moving by remember(state.selectedSession, window?.id, state.connectionEpoch) { mutableStateOf(false) }
     var tabMenuOpen by remember(canLongPress, window?.id) { mutableStateOf(false) }
@@ -222,8 +227,8 @@ private fun workspacePaneInfo(
     var dock by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxWidth()) {
-        val longPress = if (canLongPress) ({ tabMenuPress.capture(); tabMenuOpen = true }) else null
-        val menuModifier = Modifier.observeWorkspaceMenuPress(tabMenuPress.takeIf { canLongPress })
+        val longPress = if (canLongPress || inspectTab != null) ({ tabMenuPress.capture(); tabMenuOpen = true }) else null
+        val menuModifier = Modifier.observeWorkspaceMenuPress(tabMenuPress.takeIf { longPress != null })
         if (!multi && destination != null) {
             val info = workspacePaneInfo(destination, window, state, selected, badges, activity)
             val tile = if (window != null) info.status else info.status.copy(
@@ -248,8 +253,10 @@ private fun workspacePaneInfo(
                 onReorderTabs.takeIf { windows.size > 1 }, { rename = it }, onClose,
                 onNewPane = newPane,
                 onMove = if (state.tabDestinations(window.id).isEmpty()) null else ({ moving = true }),
-                anchor = tabMenuPress.anchor,
+                anchor = tabMenuPress.anchor, onInspect = inspectTab,
             )
+        } else if (inspectTab != null) ContextActionMenu(tabMenuOpen, { tabMenuOpen = false }, tabMenuPress.anchor) {
+            InspectAction({ tabMenuOpen = false }, inspectTab)
         }
         if (!multi || separatePanes || reordering) return@Column
         WorkspacePaneBranch(expanded) {
@@ -263,7 +270,9 @@ private fun workspacePaneInfo(
                         menu = if (expanded && window != null && canLongPress) ({ open, dismiss, anchor ->
                             PaneActions(client, state, window, target, info.title, info.placement, open, dismiss,
                                 { onReorderPanes(target.pane.block) }, { rename = it }, { dock = target.pane.block },
-                                onClose, anchor)
+                                onClose, anchor, inspect(target))
+                        }) else if (expanded && inspect(target) != null) ({ open, dismiss, anchor ->
+                            ContextActionMenu(open,dismiss,anchor) { InspectAction(dismiss,inspect(target)) }
                         }) else null,
                     )
                 }
@@ -351,6 +360,13 @@ private fun workspacePaneInfo(
     )
 }
 
+@Composable private fun InspectAction(dismiss: () -> Unit, inspect: (() -> Unit)?) {
+    if (inspect != null) MenuAction("View output", ChromeIcon.READ) {
+        dismiss()
+        inspect()
+    }
+}
+
 @Composable private fun WorkspaceTabMenu(
     window: WindowItem,
     session: String,
@@ -363,8 +379,10 @@ private fun workspacePaneInfo(
     onMove: (() -> Unit)?,
     onNewPane: (() -> Unit)? = null,
     anchor: Offset? = null,
+    onInspect: (() -> Unit)? = null,
 ) {
     ContextActionMenu(expanded, onDismiss, anchor) {
+        InspectAction(onDismiss,onInspect)
         MenuAction("Rename tab", ChromeIcon.EDIT) {
             onDismiss()
             onRename(TerminalRenameTarget(window.id, window.id, true, window.label))
@@ -402,11 +420,13 @@ private fun workspacePaneInfo(
     onDock: () -> Unit,
     onClose: (TerminalCloseTarget) -> Unit,
     anchor: Offset?,
+    onInspect: (() -> Unit)?,
 ) {
     val id = target.pane.block
     val session = target.session.id
     Box {
         ContextActionMenu(expanded, onDismiss, anchor) {
+            InspectAction(onDismiss,onInspect)
             MenuAction("Rename pane", ChromeIcon.EDIT) {
                 onDismiss()
                 onRename(TerminalRenameTarget(window.id, id, false, target.pane.label))

@@ -3,6 +3,7 @@ package io.github.r1x1.concertina
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -87,7 +88,8 @@ class WorkspaceSidebarTest {
         var ordered: String? = null
         var closed: TerminalCloseTarget? = null
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
-            Column(Modifier.width(300.dp)) {
+            // Leave space for both menu directions inside the safe window.
+            Column(Modifier.safeDrawingPadding().padding(top = 16.dp).width(300.dp)) {
                 WorkspaceSession(model, SessionTarget(server, session, SessionDetail("", 2, 2)),
                     current = true, expanded = sessionExpanded, preview = false,
                     status = SessionRowStatus(), canCreateTab = true, onNewTab = {}, onReorder = { ordered = "session" },
@@ -265,7 +267,7 @@ class WorkspaceSidebarTest {
         var openedSettings = false
         ui.setContent {
             ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
-                Surface(Modifier.width(260.dp), color = MaterialTheme.colorScheme.background) {
+                Surface(Modifier.safeDrawingPadding().width(260.dp), color = MaterialTheme.colorScheme.background) {
                     WorkspaceBrowser(
                         model, model.activeClient, state, state.windows, session.id, pane.id, session.label,
                         ready = true, query = "", onQuery = {}, onPane = {}, onOpenCatalog = { false },

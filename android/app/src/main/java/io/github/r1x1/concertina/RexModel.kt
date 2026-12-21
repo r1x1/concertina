@@ -29,6 +29,11 @@ internal const val DEFAULT_SEPARATE_SEND_AND_NEWLINE = true
 
 class RexModel @JvmOverloads constructor(application: Application, preferenceName: String="rex") : AndroidViewModel(application) {
     internal var openFocusedPane by mutableStateOf(false)
+    internal var inspection by mutableStateOf<PaneInspection?>(null)
+        private set
+    internal var activityOpen by mutableStateOf(false)
+        private set
+    private val reviewing get() = activityOpen || inspection != null
     internal var activitySources by mutableStateOf<List<ActivitySource>>(emptyList())
         private set
     internal var networkAvailable by mutableStateOf<Boolean?>(null)
@@ -40,7 +45,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         updateActivity()
     }
     private fun updateActivity() {
-        val visible=visibleActivityPanes
+        val visible=visibleActivityPanes.takeUnless { reviewing }
         val active=connections[activeServerId]
         if(visible!=null && active!=null) {
             val app=getApplication<Application>()
@@ -86,7 +91,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     internal fun imageTarget(): ImageTarget? {
         val client=activeClient;val state=client.state.value
-        if(!foreground || client.openingSession || !state.connected || !state.controlled || state.creating || client.navigationRequest.pending || state.selectedBlock.isBlank()) return null
+        if(reviewing || !foreground || client.openingSession || !state.connected || !state.controlled || state.creating || client.navigationRequest.pending || state.selectedBlock.isBlank()) return null
         val route = state.activeBlock?.details?.takeIf { it.shell }?.route ?: return null
         val program=state.programs[state.selectedBlock] ?: ProgramIdentity.Terminal
         return ImageTarget(activeServerId,activeServer.endpoint,state.selectedSession,state.selectedBlock,
@@ -109,7 +114,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     internal var backgroundAlerts by mutableStateOf(preferences.getBoolean(BackgroundAlerts.ENABLED,false))
         private set
-    internal enum class NotificationRoute { WORKSPACE, ALERTS, FORWARDS }
+    internal enum class NotificationRoute { WORKSPACE, ACTIVITY, ALERTS, FORWARDS }
     internal data class AppNotice(
         val title: String,
         val detail: String = "",
@@ -119,7 +124,6 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var pendingNotificationRoute by mutableStateOf<NotificationRoute?>(null)
     internal var terminalNotice by mutableStateOf("")
     internal var appNotice by mutableStateOf<AppNotice?>(null)
-    private var pendingAlert: AlertDestination?=null
     private val alertsListener=SharedPreferences.OnSharedPreferenceChangeListener {_,key->
         if(key==BackgroundAlerts.ENABLED) {
             viewModelScope.launch {backgroundAlerts=preferences.getBoolean(BackgroundAlerts.ENABLED,false);updateActivity()}
@@ -140,32 +144,94 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             }
             return
         }
-        pendingAlert=target;connectServer(profile.id);tryOpenAlert()
+        val report = existingClient(profile)?.state?.value?.activity?.find { target.matches(it) }
+        if (target.session.isBlank() || target.block.isBlank()) return
+        pendingNotificationRoute = NotificationRoute.ACTIVITY
+        showActivity(true)
+        inspect(PaneInspection(profile,target.session,target.block,report,target))
     }
-    private fun tryOpenAlert() {
-        val target=pendingAlert ?: return
-        val client=connections[target.serverId] ?: return
-        val state=client.state.value
-        if(!state.connected || !foreground || state.creating) return
-        pendingAlert=null
-        val serverName=servers.firstOrNull {it.id==target.serverId}?.label?.takeIf {it.isNotBlank()}
-        if(state.sessions.none {it.id==target.session}) {
-            val detail=if(serverName!=null) "That session on $serverName was closed." else "That session is no longer available."
-            appNotice=AppNotice("Session ended",detail,NoticeTone.WARNING) {
-                pendingNotificationRoute=NotificationRoute.WORKSPACE
-            }
+
+    internal fun showActivity(show: Boolean) {
+        if (activityOpen == show) return
+        activityOpen = show
+        connections.values.forEach {
+            it.reviewing = reviewing
+            if (it.state.value.connected) it.watchActivity(show)
+        }
+        updateActivity()
+    }
+
+    internal fun refreshActivity() {
+        connections.values.filter { it.state.value.connected }.forEach { it.watchActivity(true) }
+    }
+
+    internal fun inspect(view: PaneInspection) {
+        if (servers.none { it.id == view.server.id && it.endpoint == view.server.endpoint && it.enabled }) return
+        openFocusedPane = false
+        inspection = view
+        connections.values.forEach { it.reviewing = true }
+        updateActivity()
+    }
+
+    internal fun closeInspection() {
+        inspection = null
+        connections.values.forEach { it.reviewing = reviewing }
+        updateActivity()
+    }
+
+    internal fun acknowledgeInspection(view: PaneInspection, record: ActivityRecord) {
+        if (inspection !== view || view.acknowledged || !foreground || !record.notifiable) return
+        if (record != view.report && view.alert?.matches(record) != true) return
+        val app = getApplication<Application>()
+        if (app.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
+            !app.getSystemService(android.os.PowerManager::class.java).isInteractive) return
+        val client = existingClient(view.server) ?: return
+        val current = client.state.value.activity.find { it.key == record.key } ?: return
+        if (current.attentionVersion != record.attentionVersion || current.block != view.block) return
+        view.acknowledged = true
+        client.markAttentionSeen(record.attentionKey,record.attentionVersion)
+        updateActivity()
+    }
+
+    internal fun takeInspected(view: PaneInspection) {
+        val output = view.snapshot ?: return
+        val server = servers.find { it.id == view.server.id && it.endpoint == view.server.endpoint && it.enabled } ?: return
+        if (inspection !== view || !foreground || view.takingControl || view.failure.isNotBlank()) return
+        val client = existingClient(server)
+        if (client == null || !client.state.value.connected) {
+            // Connecting is separate from consent to take control after a network change.
+            connectServer(server.id, select = false)
+            view.controlError = "Wait for the connection, then choose Take control."
             return
         }
-        if (client.openPane(target.session,target.block)) {
-            client.markAttentionSeen(target.attentionKey,target.attentionVersion)
-            openFocusedPane=true
-        } else {
-            val detail=if(serverName!=null) "Could not open that terminal on $serverName." else "Could not open that terminal."
-            appNotice=AppNotice("Terminal unavailable",detail,NoticeTone.WARNING) {
-                pendingNotificationRoute=NotificationRoute.WORKSPACE
-            }
+        if (client.state.value.creating || client.navigationRequest.pending) {
+            view.controlError = "Wait for the current workspace change to finish."
+            return
         }
+        view.watch(false)
+        connectServer(server.id)
+        view.controlError = ""
+        if (client.openPane(output.session,output.block,requireVisibleTab = output.window)) {
+            view.navigation = client.navigationRequest
+            view.takingControl = true
+        } else view.controlError = "Couldn’t open the terminal. Refresh and try again."
     }
+
+    private fun finishInspectionNavigation(client: RexConnection, state: AppState) {
+        val view = inspection?.takeIf { it.takingControl && client === activeClient } ?: return
+        val intent = view.navigation ?: return
+        if (client.navigationRequest.pending && client.navigationRequest.id == intent.id && state.connected) return
+        view.takingControl = false
+        view.navigation = null
+        if (foreground && state.connected && state.navigationId == intent.id && state.error.isBlank() &&
+            client.navigationRequest.id == intent.id && state.selectedSession == intent.session &&
+            state.selectedBlock == intent.block && state.activeBlock?.details?.renderable == true) {
+            showActivity(false)
+            closeInspection()
+            openFocusedPane = true
+        } else view.controlError = "The pane changed or disconnected. Refresh before taking control."
+    }
+
     internal val themes by lazy {ThemeCatalog.load(application)}
     private fun restoredTheme(key: String,dark: Boolean): String {
         val saved=preferences.getString(key,null).orEmpty()
@@ -330,7 +396,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     private var palette: TerminalPalette?=null
     private var windowFocused=false
     internal fun windowFocusChanged(focused: Boolean) {windowFocused=focused;updateActivity()}
-    private var foreground=true
+    internal var foreground by mutableStateOf(true)
+        private set
     private var networkJob: Job?=null
     private val networkMonitor=NetworkMonitor(application) {change->viewModelScope.launch {
         val wasOffline=networkAvailable==false;networkAvailable=change.available
@@ -370,6 +437,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     private fun connection(profile: ServerProfile): RexConnection = connections.getOrPut(profile.id) {
         RexConnection(getApplication(),viewModelScope,profile.endpoint,preferences).also {client->
             client.windowsShell = profile.windowsShell
+            client.reviewing = reviewing
             client.visible=profile.id==activeServerId || (profile==ServerProfile.Empty && activeServerId.isBlank())
             palette?.let(client::updateTerminalTheme)
             if(!foreground) client.pause()
@@ -391,7 +459,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
                         updatePaneCatalog(profile.id)
                     }
                     lastEpoch=state.connectionEpoch
-                    if(profile.id==pendingAlert?.serverId) tryOpenAlert()
+                    if (activityOpen && state.connected && !wasConnected) client.watchActivity(true)
+                    finishInspectionNavigation(client, state)
                     updateActivity()
                     sessionAction?.takeIf { it.target.server.id == profile.id }?.let { action ->
                         val session = state.sessions.firstOrNull { it.id == action.target.session.id }
@@ -567,7 +636,6 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         if (select || id !in desired) NetworkSettings.reviewHost(profile.endpoint)
         val client=connection(profile)
         if(select && activeServerId!=id) {
-            if (pendingAlert?.serverId != id) pendingAlert=null
             rememberLastSession();serverSwitchSerial++
             activeClient.releaseControl();activeClient.visible=false
             client.visible=true;activeServerId=id;activeClient=client
@@ -596,7 +664,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         }
     }
     private fun removeConnection(id: String) {
-        if (pendingAlert?.serverId == id) pendingAlert=null
+        if (inspection?.server?.id == id) closeInspection()
         if (sessionAction?.target?.server?.id == id) sessionAction = null
         observers.remove(id)?.cancel()
         dropPaneCatalog(id)
@@ -655,7 +723,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }.exceptionOrNull()?.message
 
     fun disconnectServer(id: String) {
-        if (pendingAlert?.serverId == id) pendingAlert=null
+        if (inspection?.server?.id == id) closeInspection()
         rememberedConnections=rememberedConnections-id;persist()
         connections[id]?.let {it.releaseControl();it.disconnect()}
         dropPaneCatalog(id)
@@ -703,7 +771,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         }
     }
 
-    fun pause() {foreground=false;updateActivity();networkJob?.cancel();networkMonitor.stop();connections.values.forEach {it.pause()}}
+    fun pause() {
+        inspection?.let { it.takingControl = false; it.navigation = null; it.watch(false) }
+        foreground=false;updateActivity();networkJob?.cancel();networkMonitor.stop();connections.values.forEach {it.pause()}}
     fun resume() {
         replacementTimeout?.cancel()
         replacementTimeout = null
@@ -713,7 +783,6 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             it.syncAttentionSeen()
             it.resume(networkAvailable)
         }
-        tryOpenAlert()
         updateActivity()
         BackgroundAlerts.reconcile(getApplication())
     }
