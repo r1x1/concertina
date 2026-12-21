@@ -275,6 +275,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     var editingServerId by rememberSaveable {mutableStateOf<String?>(null)}
     var preferencePage by rememberSaveable {mutableStateOf(PreferencesPage.INDEX)}
     var newSessionServer by remember {mutableStateOf<ServerProfile?>(null)}
+    var creationTarget by remember(client) { mutableStateOf<CreationTarget?>(null) }
+    var actionTarget by remember(client) { mutableStateOf<AppState?>(null) }
     var closeTarget by remember(session) {mutableStateOf<TerminalCloseTarget?>(null)}
     var lastClosedLabel by remember(session) {mutableStateOf("")}
     var terminalView by remember {mutableStateOf<TerminalView?>(null)}
@@ -328,6 +330,18 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         if (sidebarOverPane) onBrowserQuery("")
         showPane()
     }
+    fun launchPane(anchor: String = "", afterTab: String? = null) {
+        if (!state.catalog.customizable) {
+            if (anchor.isNotEmpty()) client.createPane(anchor)
+            else if (client.createTab(afterTab)) returnToPane()
+            return
+        }
+        dismissInput()
+        val source = if (anchor.isEmpty()) block else windows.firstNotNullOfOrNull { w -> w.blocks.find { it.id == anchor } }
+        val kind = if (anchor.isEmpty()) CreationKind.TAB else CreationKind.SPLIT
+        creationTarget = CreationTarget(kind, model.activeServer, state.connectionEpoch, session, anchor,
+            source?.details?.host.orEmpty(), afterTab)
+    }
     fun focusPaneTarget(id: String): Boolean {
         if (!preview && !client.focusPane(id)) return false
         if (browsing) dismissInput()
@@ -361,7 +375,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         }
     }
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
-    val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null
+    val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null &&
+        creationTarget == null && actionTarget == null
     val showingPane=!browsing && workspaceVisible
     if (state.connected && (recovery == null || browsing)) {
         key(state.errorCommand) {
@@ -612,6 +627,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                         programResume = if (resume) state.programResume else null,
                                         triggerBounds = trigger,
                                         block = block.details,
+                                        onNewTab = if (state.catalog.customizable) ({ launchPane(afterTab = window.id) }) else null,
+                                        onSplit = if (state.catalog.customizable) ({ launchPane(anchor = block.id) }) else null,
+                                        onActions = if (state.catalog.forBlock(block.details).isNotEmpty())
+                                            ({ dismissInput(); actionTarget = state }) else null,
                                     )
                                 }
                             },
@@ -713,7 +732,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                     }
                                 }
                             },
-                            onCreateTab = { if (client.createTab()) returnToPane() },
+                            onCreateTab = { launchPane() },
+                            onCreatePane = { launchPane(anchor = it) },
                             onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
                             onEditServer=::openServerEditor,
                             onNewSession={server->dismissInput();newSessionServer=server},
@@ -778,7 +798,16 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                 if (files == null || files.pane.server.id != model.activeServerId ||
                     files.pane.server.endpoint != model.activeServer.endpoint) {
                     LaunchedEffect(Unit) { back() }
-                } else RemoteFilesSheet(files, model.downloads, model.transfers, withUploadNetwork) {
+                } else RemoteFilesSheet(files, model.downloads, model.transfers, withUploadNetwork,
+                    onOpenPane = if (ready && files.pane.session == session && files.pane.block == block?.id &&
+                        state.catalog.flavors.any { it.id == FileBrowserFlavor && it.unavailable.isBlank() }) ({ path ->
+                        val launch = BlockLaunch(state.connectionEpoch, block.details.host, FileBrowserFlavor,
+                            org.json.JSONObject().put("working_dir", path))
+                        if (client.createTab(window.id, launch)) {
+                            model.files = null
+                            returnToPane()
+                        }
+                    }) else null) {
                     model.files = null
                     back()
                 }
@@ -809,8 +838,25 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     newSessionServer?.let {server->
         val connected=model.servers.any {it.id==server.id && it.endpoint==server.endpoint} && model.serverStatuses[server.id]?.connected==true
-        NewSessionDialog(server.label,connected && (server.id!=model.activeServerId || ready),
+        val source = model.existingClient(server)?.chromeState?.collectAsState()?.value
+        val enabled = connected && (server.id != model.activeServerId || ready)
+        if (source != null && source.catalog.customizable) {
+            val target = remember(server) { CreationTarget(CreationKind.SESSION, server, source.connectionEpoch) }
+            BlockLaunchDialog(target, source, { label, launch ->
+                enabled && model.createSessionOn(server, label, launch)
+            }) { newSessionServer = null }
+        } else NewSessionDialog(server.label,enabled,
             {label->model.createSessionOn(server,label)}) {newSessionServer=null}
+    }
+    creationTarget?.let { target ->
+        BlockLaunchDialog(target, state, { _, launch ->
+            if (!ready || model.activeServer != target.server) false
+            else if (target.kind == CreationKind.SPLIT) client.createPane(target.anchor, launch = launch)
+            else client.createTab(target.afterTab, launch).also { if (it) returnToPane() }
+        }) { creationTarget = null }
+    }
+    actionTarget?.let { target ->
+        PaneActionDialog(target, { client.runPaneAction(target, it) }) { actionTarget = null }
     }
     closeTarget?.let {target->
         val objectName=if(target.tab) "tab" else "pane"

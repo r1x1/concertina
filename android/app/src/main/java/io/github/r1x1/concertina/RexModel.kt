@@ -503,9 +503,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         }
     }
 
-    internal fun createSessionOn(server: ServerProfile,label: String): Boolean {
+    internal fun existingClient(server: ServerProfile): RexConnection? =
+        connections[server.id]?.takeIf { it.savedEndpoint == server.endpoint }
+
+    internal fun createSessionOn(server: ServerProfile,label: String,launch: BlockLaunch? = null): Boolean {
         val client=connections[server.id] ?: return false
-        if(!foreground || client.savedEndpoint!=server.endpoint || !client.createSession(label)) return false
+        if(!foreground || client.savedEndpoint!=server.endpoint || !client.createSession(label,launch)) return false
         if(activeServerId!=server.id) connectServer(server.id)
         openFocusedPane=true
         return true

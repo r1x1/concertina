@@ -30,6 +30,7 @@ data class BlockDetails(
     val host: String = "",
     val hostId: String = "",
     val hostLabel: String = "",
+    val windows: Boolean = false,
     val ui: List<String> = emptyList(),
     val terminal: Boolean = true,
     val state: String = "",
@@ -65,7 +66,7 @@ data class BlockDetails(
     fun subtitle(directory: String) = listOf(status, hostName, directory).filter(String::isNotBlank).joinToString(" · ")
 
     companion object {
-        fun parse(value: JSONObject?): BlockDetails {
+        internal fun parse(value: JSONObject?, catalog: RexCatalog = RexCatalog()): BlockDetails {
             if (value == null) return BlockDetails()
             val availability = value.optJSONObject("availability")
             val creator = value.optString("creator").rexLabel()
@@ -73,7 +74,8 @@ data class BlockDetails(
             return BlockDetails(
                 creator = creator, flavor = value.optString("flavor").rexLabel(),
                 owner = value.optString("owner"), host = value.optString("host"), hostId = value.optString("hostId"),
-                hostLabel = value.optString("hostLabel").rexLabel(), ui = strings("ui"),
+                hostLabel = catalog.hosts.find { it.id == value.optString("host") }?.label.orEmpty(),
+                windows = value.optBoolean("windows"), ui = strings("ui"),
                 terminal = value.optBoolean("terminal", creator == ShellCreator),
                 state = availability?.optString("state")?.ifBlank { "unavailable" }.orEmpty(),
                 reason = availability?.optString("reason").orEmpty().rexLabel(),

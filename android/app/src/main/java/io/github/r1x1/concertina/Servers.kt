@@ -229,9 +229,14 @@ internal fun migratedServerRoutes(routes: JSONObject,endpoints: List<String>,leg
     return result
 }
 
+internal fun AppState.paneWindows(block: String): Boolean {
+    val details = windows.firstNotNullOfOrNull { window -> window.blocks.find { it.id == block } }?.details
+    return if (details != null && details.host.isNotBlank()) details.windows else serverInfo.windows
+}
+
 /** The terminal can be running Linux while Rex itself resolves paths on Windows. */
 internal fun AppState.usesWsl(server: ServerProfile,block: String): Boolean {
-    if(!serverInfo.windows) return false
+    if(!paneWindows(block)) return false
     val cwd=directories[block].orEmpty()
     return cwd.startsWith('/') || cwd.startsWith("~") ||
         (cwd.isBlank() && server.windowsShell==WindowsShell.WSL)

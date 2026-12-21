@@ -15,10 +15,18 @@ Tap the four-window button or swipe right with two fingers to open **Workspace**
 | Split a tab | Long-press the tab and choose **New pane**. Once split, the tab also has a **+** button in Workspace. New panes open to the right. To stack them vertically, select **Settings → Display → Split direction → Below**. |
 | Switch panes | Tap the pane counter in the header, select a pane in the overview map or tap a pane in Workspace. |
 | Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. Closing a tab ends its programs. Supported servers offer **Undo** for individual pane closes only. |
-| Move a running tab | Long-press a tab in the active session, choose **Move to session…**, select another session on the same server and tap **Move**. Concertina follows the active tab and leaves other tabs running in the background. |
+| Move a running tab | Long-press a tab in the active session, choose **Move to session…**, select another session on the same server, choose the destination position and tap **Move**. Concertina follows the active tab and leaves other tabs running in the background. |
 | Reorder servers | Open **Workspace → ⋮ → Servers → Reorder**. |
 
 To reorder items, drag a grip or tap it for **Move up** and **Move down**. Moves save immediately. Tap **Done** to finish. Server and session order stays on this device. Moving tabs or panes changes the active Rex session for other clients too.
+
+### Choose a pane type and host
+
+When Rex advertises additional pane types or hosts, use **New session**, **New tab…** or **New pane…** in Workspace or the pane menu. Pick **Run on** to choose a machine from that Rex server’s host list. A split defaults to its anchor’s host. The header **+** is still a shortcut for a shell. A host can decline a type it doesn’t have.
+
+Choose **File browser** and optionally set the working directory. The browser stays in the Rex session. Navigate with arrows and Enter, use **h** for the parent directory, **r** to rename and **y** to copy a path with remote clipboard permission. In the Android Files view, **File options → Open folder in Rex tab** starts a persistent browser in the current folder.
+
+Panes that supply a terminal UI work with the same keyboard and touch controls as a shell. **Pane actions** lists available creator actions. Review the action before running it. A pane that’s starting, unavailable or unsupported keeps its place. **Refresh pane** checks its status again.
 
 ## Control a terminal
 

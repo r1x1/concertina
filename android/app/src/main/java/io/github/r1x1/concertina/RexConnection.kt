@@ -629,38 +629,51 @@ internal class RexConnection(application: Application, private val scope: Corout
         if(!current.connected || current.creating || navigationRequest.pending || current.sessions.none {it.id==id}) return false
         return command("close_session","id" to id)
     }
-    fun createSession(label: String): Boolean {
+    fun createSession(label: String, launch: BlockLaunch? = null): Boolean {
         val name=label.trim()
         if(openingSession || !state.value.connected || state.value.restoringStream || state.value.creating ||
             navigationRequest.pending || optionalSessionNameError(name)!=null) return false
         activation.navigate();resizeJob?.cancel();cancelKeyRepeats()
         val id = ++creationSerial
-        if (!command("new_session", "label" to name, "windowsShell" to windowsShell.key, "requestId" to id)) return false
+        if (!command("new_session", "label" to name, "launch" to (launch?.json() ?: JSONObject.NULL), "windowsShell" to windowsShell.key, "requestId" to id)) return false
         pendingCreation = id
         suspendInput()
         restoreWorkspace = false
         resetModifiers()
         return true
     }
-    fun createTab(afterTab: String? = null): Boolean {
+    fun createTab(afterTab: String? = null, launch: BlockLaunch? = null): Boolean {
         val current = state.value
         if (current.connected && !current.creating && !navigationRequest.pending && current.selectedSession.isNotBlank()) {
             activation.navigate();resizeJob?.cancel();cancelKeyRepeats()
             return command("new_tab", "session" to current.selectedSession, "windowsShell" to windowsShell.key,
-                "afterTab" to afterTab.orEmpty())
+                "afterTab" to afterTab.orEmpty(), "launch" to (launch?.json() ?: JSONObject.NULL))
         }
         return false
     }
-    fun createPane(anchor: String, keepTiled: Boolean = false) {
+    fun createPane(anchor: String, keepTiled: Boolean = false, launch: BlockLaunch? = null): Boolean {
         val current = state.value
         if (!current.connected || current.creating || navigationRequest.pending || current.selectedSession.isBlank() ||
-            current.windows.none { window -> window.blocks.any { it.id == anchor } }) return
+            current.windows.none { window -> window.blocks.any { it.id == anchor } }) return false
         activation.navigate()
         resizeJob?.cancel()
         cancelKeyRepeats()
-        command("new_pane", "session" to current.selectedSession, "anchor" to anchor,
+        return command("new_pane", "launch" to (launch?.json() ?: JSONObject.NULL), "session" to current.selectedSession, "anchor" to anchor,
             "direction" to PaneSplit.preferred(preferences).direction, "keepTiled" to keepTiled,
             "windowsShell" to windowsShell.key)
+    }
+    fun runPaneAction(target: AppState, action: RexPaneAction): Boolean {
+        val current = state.value
+        if (!foreground || !visible || !current.connected || current.creating || navigationRequest.pending ||
+            current.connectionEpoch != target.connectionEpoch || current.navigationId != target.navigationId ||
+            current.selectedSession != target.selectedSession || current.selectedBlock != target.selectedBlock ||
+            current.catalog.generation != target.catalog.generation) return false
+        val block = current.activeBlock ?: return false
+        if (action !in current.catalog.forBlock(block.details) || action.restart.isBlank() && !current.controlled) return false
+        return command("pane_action", "session" to target.selectedSession, "block" to target.selectedBlock,
+            "navigationId" to target.navigationId, "connectionEpoch" to target.connectionEpoch,
+            "generation" to target.catalog.generation, "action" to action.id,
+            "restart" to (action.restart.takeIf(String::isNotBlank) ?: JSONObject.NULL))
     }
     fun closePane(session: String,id: String) {
         val current=state.value

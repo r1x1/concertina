@@ -302,7 +302,7 @@ private data class PaneArrival(val target: SwipeNeighbor, val session: String, v
                             view.setFocusedAppearance(fontSize, palette)
                             view.onDimensions = client::resize
                             view.onImeDimensions = client::resizeAfterIme
-                            view.resizePullsScrollback = !state.serverInfo.windows
+                            view.resizePullsScrollback = !state.paneWindows(state.selectedBlock)
                             view.keepAwakeMode = awake
                             view.interactive = acceptInput
                             view.terminalVoiceTyping = terminalVoiceTyping

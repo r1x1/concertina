@@ -310,6 +310,11 @@ impl Mirror {
         }
     }
 
+    pub fn event_block(&self, event: &Event) -> &str {
+        let (Event::Data(index, _) | Event::Job(index, _)) = event;
+        &self.slots[*index].want.block
+    }
+
     pub async fn next(&mut self) -> Event {
         poll_fn(|context| {
             let count = self.slots.len();

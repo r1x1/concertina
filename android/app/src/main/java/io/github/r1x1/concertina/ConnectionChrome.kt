@@ -10,9 +10,9 @@ internal fun AppState.showCommandError(browsing: Boolean): Boolean {
     return when (errorCommand) {
         "rename_session", "close_session" -> false
         "refresh", "sessions_info", "pane_catalog", "move_tab", "move_pane", "transfer_tab",
-        "rename_tab", "rename_pane", "minimize_floating", "dock_pane", "new_pane" -> browsing
+        "rename_tab", "rename_pane", "minimize_floating", "dock_pane" -> browsing
         // Creation can take you into the terminal. Closing and Undo work in both views.
-        "new_session", "new_tab", "close_tab", "close_pane", "undo_close" -> true
+        "new_session", "new_tab", "new_pane", "close_tab", "close_pane", "undo_close" -> true
         "block", "session" -> !browsing || selectedBlock.isBlank()
         "" -> !browsing || awaitingPaneSelection
         else -> !browsing

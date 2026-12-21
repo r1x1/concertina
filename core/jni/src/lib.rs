@@ -1,5 +1,6 @@
 mod activity;
 mod blocks;
+mod discovery;
 mod metadata;
 mod metadata_reader;
 mod progress;

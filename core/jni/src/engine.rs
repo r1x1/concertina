@@ -309,8 +309,12 @@ impl ServerVersion {
         if self.is_windows() { ResizeMode::KeepActiveRows } else { ResizeMode::PullScrollback }
     }
 
+    #[cfg(test)]
     fn shell_layout(&self, cwd: Option<&str>, preference: Option<&str>) -> Value {
-        let windows = self.is_windows();
+        Self::shell_layout_for(self.is_windows(), cwd, preference)
+    }
+
+    fn shell_layout_for(windows: bool, cwd: Option<&str>, preference: Option<&str>) -> Value {
         let shell = if windows {
             match preference {
                 Some("server") => None,
@@ -567,6 +571,7 @@ struct Actor {
     identity: String,
     server_version: ServerVersion,
     server_version_reply: Option<ProgramTask>,
+    discovery: crate::discovery::Discovery,
     error: String,
     error_command: String,
     notice: String,
@@ -675,6 +680,7 @@ impl Actor {
             identity: String::new(),
             server_version: ServerVersion::default(),
             server_version_reply: None,
+            discovery: Default::default(),
             error: String::new(),
             error_command: String::new(),
             notice: String::new(),
@@ -796,6 +802,16 @@ impl Actor {
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled && !self.restoring_stream(),"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog_open.then_some(&self.pane_catalog),"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityInitialized":self.activity_initialized,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count});
             if let Some(control) = &self.control {
                 metadata["serverInfo"]["negotiatedRevision"] = json!(control.revision());
+            }
+            for item in metadata["windows"].as_array_mut().into_iter().flatten()
+                .flat_map(|window| window["blocks"].as_array_mut().into_iter().flatten()) {
+                if item["details"]["host"].is_string() && let Some(id) = item["id"].as_str() {
+                    let windows = self.pane_windows(id);
+                    item["details"]["windows"] = json!(windows);
+                }
+            }
+            if self.discovery.catalog.summary.is_object() {
+                metadata["catalog"] = self.discovery.catalog.summary.clone();
             }
             if !self.error.is_empty() { metadata["errorCommand"] = json!(self.error_command); }
             if let Some(watch) = ports { metadata["ports"] = watch.status.clone(); }
@@ -983,6 +999,12 @@ impl Actor {
                         self.publish();
                     }
                 },
+                catalog=self.discovery.next()=>{
+                    if self.discovery.accept(catalog) && let Some(c) = self.control.as_mut() {
+                        self.discovery.refresh(c).await;
+                    }
+                    self.publish();
+                },
                 result=PaneWatch::initial(&mut self.program_resume)=>{
                     let target = self.input_target();
                     if self.program_resume.as_mut().is_some_and(|watch| watch.finish(&target, result, program_resume_status)) {
@@ -1013,8 +1035,9 @@ impl Actor {
                 chunk=async {match &mut self.data{Some(d)=>d.read().await,None=>pending().await}}=>{
                     match chunk {
                         Ok(chunk)=>{
+                            let mode = self.pane_resize_mode(&self.selected_block);
                             let result=self.replica.as_mut().context("terminal replica missing")
-                                .and_then(|r|r.feed_with_resize_mode(&chunk, self.server_version.resize_mode()));
+                                .and_then(|r|r.feed_with_resize_mode(&chunk, mode));
                             if let Err(e)=result {
                                 self.set_error(format!("Terminal state could not be decoded: {e}"), "");
                                 self.cancel_stream_recovery();self.data=None;self.replica=None;self.data_resume=None;self.phase="error".into();self.controlled=false;self.publish();
@@ -1030,7 +1053,8 @@ impl Actor {
                 },
                 event = self.mirror.next(), if self.visible && active && self.control.is_some() => {
                     if let Some(endpoint) = self.endpoint.as_ref() {
-                        if let Some(block) = self.mirror.handle(event, endpoint, self.server_version.resize_mode()) {
+                        let mode = self.pane_resize_mode(self.mirror.event_block(&event));
+                        if let Some(block) = self.mirror.handle(event, endpoint, mode) {
                             self.refresh_after_stream_close(Some(block)).await;
                         } else {
                             self.publish_mirror_status();
@@ -1057,8 +1081,9 @@ impl Actor {
                         self.refresh_after_stream_close(Some(pane.block)).await;
                         continue;
                     }
-                    let keep=if let (Ok(bytes),Some(pane))=(chunk,self.retained_floating.as_mut()) {
-                        let ok=pane.replica.feed_with_resize_mode(&bytes, self.server_version.resize_mode()).is_ok();
+                    let mode = self.retained_floating.as_ref().map(|pane| self.pane_resize_mode(&pane.block));
+                    let keep=if let (Ok(bytes),Some(pane),Some(mode))=(chunk,self.retained_floating.as_mut(),mode) {
+                        let ok=pane.replica.feed_with_resize_mode(&bytes, mode).is_ok();
                         // Inactive terminals must not replay clipboard writes or old
                         // status events when restored; control events track status.
                         pane.replica.events.clear();pane.replica.clipboard_write=None;
@@ -1282,6 +1307,7 @@ impl Actor {
         self.ports = None;
         self.server_version = ServerVersion::default();
         self.server_version_reply = None;
+        self.discovery = Default::default();
         self.recent_close = None;
         let _ = tokio::time::timeout(Duration::from_secs(2), self.release_session_panes()).await;
         self.close_retained_floating().await;
@@ -1326,6 +1352,7 @@ impl Actor {
         self.ports = None;
         self.server_version = ServerVersion::default();
         self.server_version_reply = None;
+        self.discovery = Default::default();
         self.recent_close = None;
         self.owned_blocks.clear();
         self.retained_floating=None;
@@ -1515,6 +1542,11 @@ impl Actor {
         // Existing panes can open while server details load.
         if !self.monitoring && let Ok(reply) = control.start_call("server.version", json!({})).await {
             self.server_version_reply = Some(Box::pin(reply.receive()));
+        }
+        if !self.monitoring {
+            self.discovery.local = matches!(who["principal"]["transport"].as_str(), Some("unix" | "named_pipe"))
+                && matches!(who["principal"]["kind"].as_str(), Some("peer" | "windows_peer"));
+            self.discovery.refresh(&mut control).await;
         }
         self.control = Some(control);
         self.retry = None;
@@ -2065,6 +2097,16 @@ impl Actor {
     }
     async fn event(&mut self, event: Value) -> Result<()> {
         let event = &event["payload"];
+        if !self.monitoring && matches!(event["type"].as_str(), Some("hosts_changed" | "block_creators_changed"
+            | "plugins_changed" | "creator_changed" | "block_availability_changed")) {
+            if let Some(control) = self.control.as_mut() { self.discovery.refresh(control).await; }
+            if matches!(event["type"].as_str(), Some("creator_changed" | "block_availability_changed")) {
+                self.invalidate_pane_catalog();
+                self.activity_full = true;
+                self.refresh_view().await?;
+            }
+            return Ok(());
+        }
         if event["type"] == "session_destroyed"
             && event["payload"]["session_id"].as_str() == Some(self.selected_session.as_str())
         {
@@ -2080,6 +2122,10 @@ impl Actor {
         if event["type"] == "session_event" {
             let inner = &event["payload"]["event"];
             let sid = event["payload"]["session_id"].as_str().unwrap_or_default();
+            if !self.monitoring && matches!(inner["type"].as_str(), Some("creator_changed" | "block_availability_changed"))
+                && let Some(control) = self.control.as_mut() {
+                self.discovery.refresh(control).await;
+            }
             if inner["type"]=="session_label_changed" {
                 self.sessions=self.control.as_mut().context("not connected")?.call("session.list",json!({})).await?["sessions"].clone();
                 self.activity_full=true;
@@ -2429,6 +2475,16 @@ impl Actor {
         let kind=value["type"].as_str().context("command type missing")?;
         ensure!(!self.monitoring || matches!(kind,"monitor"|"connect"|"disconnect"|"network"|"retry"|"activity_seen"),"Background monitor is read-only");
         match kind {
+            "pane_action" => {
+                ensure!(self.phase == "connected" && self.visible && !self.paused && !self.creating
+                    && self.input_target().matches(&value), "The selected pane changed");
+                let block = blocks::find(&self.windows, &self.selected_block).context("Choose a pane first")?;
+                let (method, args) = self.discovery.catalog.action(&value, block)?;
+                ensure!(method == "server.plugin_restart" || self.controlled, "Take control before using this action");
+                self.control.as_mut().context("not connected")?.call(method, args).await?;
+                self.notice = if method == "server.plugin_restart" { "Plugin restarting" } else { "Action sent" }.into();
+                self.publish();
+            }
             "program_resume" | "ports" => {
                 let target = self.input_target();
                 let ports = kind == "ports";
@@ -2703,8 +2759,10 @@ impl Actor {
                     label.chars().count() <= 128,
                     "Use a session name of at most 128 characters"
                 );
-                let layout = self.new_shell_layout(value["windowsShell"].as_str()).await?;
-                let result=self.control.as_mut().context("not connected")?.create("session.create",json!({"label":label,"initial_windows":[{"window_label":"shell","layout":layout}]})).await?;
+                let layout = self.new_block_layout(&value).await?;
+                let mut initial = json!({"layout":layout});
+                if layout["block"]["flavor"] == crate::discovery::DEFAULT_FLAVOR { initial["window_label"] = json!("shell"); }
+                let result=self.control.as_mut().context("not connected")?.create("session.create",json!({"label":label,"initial_windows":[initial]})).await?;
                 let id = result["session_id"]
                     .as_str()
                     .context("No session ID")?
@@ -2975,7 +3033,10 @@ impl Actor {
                 self.creating = true;
                 self.error.clear();
                 self.publish();
-                args["layout"] = self.new_shell_layout(value["windowsShell"].as_str()).await?;
+                args["layout"] = self.new_block_layout(&value).await?;
+                if args["layout"]["block"]["flavor"] != crate::discovery::DEFAULT_FLAVOR {
+                    args.as_object_mut().unwrap().remove("window_label");
+                }
                 let result = self
                     .control
                     .as_mut()
@@ -2986,7 +3047,7 @@ impl Actor {
                     .as_str()
                     .context("Server created no terminal block")?;
                 let keep_tiled=value["type"]=="new_pane" && value["keepTiled"]==true;
-                if keep_tiled {self.refresh_view().await?;}
+                if keep_tiled || value["launch"].is_object() { self.refresh_view().await?; }
                 self.open_block_with_layout(block.to_owned(),keep_tiled).await?;
                 // Opening the shell refreshes the order, including edits from other clients.
                 if kind == "new_tab"
@@ -3178,6 +3239,7 @@ impl Actor {
                 }
             }
             "refresh" => {
+                if let Some(control) = self.control.as_mut() { self.discovery.refresh(control).await; }
                 self.sessions = self
                     .control
                     .as_mut()
@@ -3231,15 +3293,58 @@ impl Actor {
         }
         Ok(())
     }
-    async fn new_shell_layout(&mut self, preference: Option<&str>) -> Result<Value> {
-        let cwd = crate::shell_directory::resolve(
-            self.control.as_mut().context("not connected")?,
-            &self.selected_session,
-            &self.selected_block,
-            self.server_version.is_windows(),
-        ).await;
-        Ok(self.server_version.shell_layout(cwd.as_deref(), preference))
+    async fn new_block_layout(&mut self, value: &Value) -> Result<Value> {
+        let launch = &value["launch"];
+        let flavor = launch["flavor"].as_str().unwrap_or(crate::discovery::DEFAULT_FLAVOR);
+        let options = &launch["options"];
+        let revision = self.control.as_ref().context("not connected")?.revision();
+        if launch.is_object() {
+            ensure!(launch["connectionEpoch"] == self.connection_epoch, "The server connection changed");
+            ensure!(options.is_null() || options.is_object(), "Pane options must be an object");
+        }
+        let source = if value["type"] == "new_pane" {
+            value["anchor"].as_str().context("Choose a pane first")?
+        } else { &self.selected_block };
+        let route = |id: &str| blocks::find(&self.windows, id)
+            .and_then(|b| b["details"]["host"].as_str()).unwrap_or("");
+        let inherited = if value["type"] == "new_session" { "" } else { route(source) };
+        let host = launch["host"].as_str().unwrap_or(inherited);
+        self.discovery.catalog.check_launch(revision, host, flavor)?;
+        let mut layout = if flavor == crate::discovery::DEFAULT_FLAVOR {
+            // Preserve selected-directory inheritance only on the same host.
+            let mut pane = if route(&self.selected_block) == host { &self.selected_block } else { source };
+            if route(pane) != host || blocks::find(&self.windows,pane).is_some_and(|b| !blocks::shell(b)) {
+                pane = "";
+            }
+            let windows = if host.is_empty() { self.server_version.is_windows() }
+                else { !pane.is_empty() && self.pane_windows(pane) };
+            let cwd = match options["cwd"].as_str().filter(|s| !s.is_empty()) {
+                Some(path) => Some(path.to_owned()),
+                None => crate::shell_directory::resolve(self.control.as_mut().unwrap(),
+                    &self.selected_session, pane, windows).await,
+            };
+            ServerVersion::shell_layout_for(windows, cwd.as_deref(), value["windowsShell"].as_str())
+        } else {
+            let mut layout = json!({"block":{"flavor":flavor}});
+            if options.is_object() { layout["block"]["options"] = options.clone(); }
+            layout
+        };
+        if !host.is_empty() { layout["block"]["host"] = json!(host); }
+        Ok(layout)
     }
+
+    fn pane_windows(&self, id: &str) -> bool {
+        let block = blocks::find(&self.windows, id);
+        if block.is_none_or(|b| b["details"]["host"].is_null()) {
+            return self.server_version.is_windows();
+        }
+        self.metadata.get(&crate::activity::pane_key(&self.selected_session, id))
+            .is_some_and(|info| crate::shell_directory::windows_process(&info.process))
+    }
+    fn pane_resize_mode(&self, id: &str) -> ResizeMode {
+        if self.pane_windows(id) { ResizeMode::KeepActiveRows } else { ResizeMode::PullScrollback }
+    }
+
     async fn open_block(&mut self, block: String) -> Result<()> {
         self.open_block_with_layout(block,false).await
     }
@@ -3286,7 +3391,8 @@ impl Actor {
                 tokio::select! {
                     result = self.control.as_mut().unwrap().pump_until(&request) => result?,
                     chunk = self.data.as_mut().unwrap().read() => {
-                        self.replica.as_mut().unwrap().feed_with_resize_mode(&chunk?, self.server_version.resize_mode())?;
+                        let mode = self.pane_resize_mode(&self.selected_block);
+                        self.replica.as_mut().unwrap().feed_with_resize_mode(&chunk?, mode)?;
                         self.dirty=true;
                         self.update_apcs();
                     }
@@ -3449,6 +3555,7 @@ impl Actor {
     async fn release_selected(&mut self) -> Result<()> {
         if !self.selected_session.is_empty()
             && !self.selected_block.is_empty()
+            && (self.controlled || self.owned_blocks.contains(&self.selected_block))
             && let Some(control) = self.control.as_mut()
         {
             control
@@ -3519,13 +3626,21 @@ fn catalog_preview_batches(requests: &Value, catalog: &Value, current: &str, win
 fn preview_task(endpoint: Endpoint, session: String, ids: Vec<String>, mode: ResizeMode) -> PreviewTask {
     Box::pin(async move {
         tokio::time::timeout(Duration::from_secs(5), async {
-            let mut control = Control::connect(endpoint.clone(), None, Trace::default()).await?;
+            let mut control = Control::connect_reader(endpoint.clone()).await?;
             control
                 .call("client.set_label", json!({"label":"concertina-android-preview"}))
                 .await?;
-            control.attach(&session).await?;
+            let attached = control.attach(&session).await?;
             let mut frames = Vec::new();
             for id in ids {
+                let block = attached["view"]["windows"].as_array().into_iter().flatten()
+                    .flat_map(|w| w["layers"].as_array().into_iter().flatten())
+                    .flat_map(|l| l["blocks"].as_array().into_iter().flatten())
+                    .find(|b| b["block_id"] == id);
+                if block.is_some_and(|b| !blocks::ready(b, control.revision())) { continue; }
+                let mode = if block.is_some_and(|b| b["host"].is_string()) {
+                    ResizeMode::PullScrollback
+                } else { mode };
                 let result = async {
                     let mut data =
                         Data::open(&endpoint, &mut control, &session, &id, Trace::default())

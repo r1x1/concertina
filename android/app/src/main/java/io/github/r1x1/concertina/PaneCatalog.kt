@@ -18,7 +18,7 @@ data class PaneCatalogTab(val session: String, val id: String, val label: String
 
 data class PaneCatalogSnapshot(val items: List<PaneCatalogEntry>, val partial: Boolean, val error: Boolean, val tabs: List<PaneCatalogTab> = emptyList()) {
     companion object {
-        internal fun parse(value: JSONObject): PaneCatalogSnapshot {
+        internal fun parse(value: JSONObject, catalog: RexCatalog = RexCatalog()): PaneCatalogSnapshot {
             fun JSONObject.display(key: String, max: Int) =
                 optString(key).filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.take(max)
             val items = value.optJSONArray("items").objects { it as? JSONObject }.mapNotNull { pane ->
@@ -29,7 +29,7 @@ data class PaneCatalogSnapshot(val items: List<PaneCatalogEntry>, val partial: B
                     session, block, pane.display("label", 256),
                     ProgramIdentity.resolve(pane.optJSONArray("programs").objects { it as String }),
                     pane.display("title", 256), pane.display("directory", 1024), pane.optString("tab"), pane.optBoolean("minimized"),
-                    BlockDetails.parse(pane.optJSONObject("details")),
+                    BlockDetails.parse(pane.optJSONObject("details"), catalog),
                 )
             }
             val tabs=value.optJSONArray("tabs").objects {it as? JSONObject}.mapNotNull {tab->

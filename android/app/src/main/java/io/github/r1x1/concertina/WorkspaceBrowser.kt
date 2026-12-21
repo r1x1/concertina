@@ -156,6 +156,7 @@ internal fun mergeWorkspaceCatalog(
     onReturnToTerminal: (() -> Unit)? = null,
     onEditServer: ((String) -> Unit)? = null,
     onCreateTab: () -> Unit = { client.createTab() },
+    onCreatePane: (String) -> Unit = { client.createPane(it) },
 ) {
     val preview = state.phase == "preview"
     val server = if (preview && activeServer == ServerProfile.Empty) activeServer.copy(label = "On this device") else activeServer
@@ -670,7 +671,7 @@ internal fun mergeWorkspaceCatalog(
                                             else missedPane = !onOpenCatalog(pane)
                                         },
                                         onClose = onClose,
-                                        onCreatePane = client::createPane,
+                                        onCreatePane = onCreatePane,
                                         expanded = !reorderTabs && (reorderPanes || branchOpen(tabKey)),
                                         onToggle = {
                                             if (reorderPanes) finishReorder()

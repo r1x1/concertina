@@ -138,3 +138,85 @@ fn live_file_browser_stream_accepts_keys_clicks_and_path_copy() {
         v["selectedBlock"] == pane && !v["screen"].is_null()
     });
 }
+
+#[test]
+#[ignore = "requires an explicitly supplied owned Rex API 57 server"]
+fn live_create_browser_from_advertised_flavors() {
+    let mut workspace = Workspace::new();
+    let (session, _, pane) = workspace.session(json!({"flavor":crate::discovery::DEFAULT_FLAVOR}));
+    let app = workspace.restore(&session, &pane);
+    let opened = wait(&app, |v| {
+        v["catalog"]["flavors"]
+            .as_array()
+            .is_some_and(|entries| entries.iter().any(|f| f["flavor"] == blocks::BROWSER))
+    });
+    app.command(json!({"type":"new_tab","session":session,
+        "launch":{"flavor":blocks::BROWSER,"host":"","options":{"working_dir":"~"},
+        "connectionEpoch":opened["connectionEpoch"]}}))
+        .unwrap();
+    let browser = wait(&app, |v| {
+        !v["screen"].is_null()
+            && v["selectedBlock"] != pane
+            && v["windows"].as_array().is_some_and(|w| w.len() == 2)
+            && v["creating"] == false
+    });
+    assert_eq!(
+        browser["windows"][1]["blocks"][0]["details"]["flavor"],
+        blocks::BROWSER
+    );
+    assert!(
+        !browser["catalog"]["flavors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["flavor"] == "com.superlogical.fs.fs")
+    );
+}
+
+#[test]
+#[ignore = "requires an owned Rex API 57 server and REX_TEST_HOST on another machine"]
+fn live_launch_and_split_on_another_host() {
+    let mut workspace = Workspace::new();
+    let host = std::env::var("REX_TEST_HOST").expect("set REX_TEST_HOST");
+    let (session, _, pane) = workspace.session(json!({"flavor":crate::discovery::DEFAULT_FLAVOR}));
+    let app = workspace.restore(&session, &pane);
+    let opened = wait(&app, |v| {
+        v["catalog"]["hosts"]
+            .as_array()
+            .is_some_and(|entries| entries.iter().any(|h| h["id"] == host))
+    });
+    app.command(json!({"type":"new_tab","session":session,
+        "launch":{"flavor":crate::discovery::DEFAULT_FLAVOR,"host":host,
+        "connectionEpoch":opened["connectionEpoch"]}}))
+        .unwrap();
+    let tab = wait(&app, |v| {
+        !v["screen"].is_null() && v["selectedBlock"] != pane && v["creating"] == false
+    });
+    let first = &tab["windows"][1]["blocks"][0]["details"];
+    assert_eq!(first["host"], host);
+    assert_ne!(
+        first["hostId"],
+        tab["windows"][0]["blocks"][0]["details"]["hostId"]
+    );
+    app.command(json!({"type":"new_pane","session":session,"anchor":tab["selectedBlock"]}))
+        .unwrap();
+    let split = wait(&app, |v| {
+        !v["screen"].is_null()
+            && v["selectedBlock"] != tab["selectedBlock"]
+            && v["creating"] == false
+    });
+    let second = &split["windows"][1]["blocks"][1]["details"];
+    assert_eq!(second["host"], host);
+    assert_eq!(second["hostId"], first["hostId"]);
+    app.command(
+        json!({"type":"new_tab","session":session,"launch":{"host":"host:missing",
+        "connectionEpoch":opened["connectionEpoch"]}}),
+    )
+    .unwrap();
+    let rejected = wait(&app, |v| {
+        v["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("host is no longer available"))
+    });
+    assert_eq!(rejected["windows"].as_array().unwrap().len(), 2);
+}

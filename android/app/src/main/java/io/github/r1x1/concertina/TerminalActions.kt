@@ -33,6 +33,9 @@ internal fun WindowItem.terminalCloseTarget(session: String, block: String, titl
     programResume: ProgramResumeStatus?,
     triggerBounds: Rect,
     block: BlockDetails = BlockDetails(),
+    onNewTab: (() -> Unit)? = null,
+    onSplit: (() -> Unit)? = null,
+    onActions: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     ContextActionMenu(
@@ -66,6 +69,18 @@ internal fun WindowItem.terminalCloseTarget(session: String, block: String, titl
             programResume?.let { status ->
                 Text(status.summary(), style = SettingsType.detail, color = colors.onSurfaceVariant)
             }
+        }
+        if (onNewTab != null) MenuAction("New tab…", ChromeIcon.TAB, enabled = ready) {
+            onDismiss()
+            onNewTab()
+        }
+        if (onSplit != null) MenuAction("New pane…", ChromeIcon.SPLIT, enabled = ready) {
+            onDismiss()
+            onSplit()
+        }
+        if (onActions != null) MenuAction("Pane actions", ChromeIcon.CODE, enabled = ready) {
+            onDismiss()
+            onActions()
         }
         if (block.renderable) MenuAction("Copy viewport", ChromeIcon.COPY) {
             onCopy()

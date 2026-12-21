@@ -27,6 +27,10 @@ File transfers and forwarded TCP connections use `rex.data.bytes.v1` on the same
 
 From revision 47, a block that advertises the terminal UI uses the same stream as a shell, with renderer operations dispatched through `block.method` and input through `block.event`. Older revisions use the creator name. Placed blocks remain in the layout and close checks when unavailable or unsupported. They have no preview or input until an available, supported UI is reported. Detached helpers stay outside the pane list.
 
+The workspace refreshes `block_creator.list`, `hosts.list` and `server.status` after reconnect and capability changes. New panes inherit their anchor’s routing record unless a different target is selected. Only the session server's catalog is available up front. A remote server can still reject the chosen flavor. A host record is never replaced with a filesystem ID. The client uses per-pane process evidence for Windows terminals on other hosts and otherwise leaves the shell choice to the host.
+
+The pane menu exposes creator actions with fixed server-provided arguments. Both the selected pane and catalog generation must still match when the user confirms. Plugin restart is restricted to a matching local plugin and a Unix socket or named pipe peer reported by Rex. These actions are separate from custom server key bindings.
+
 ## Native display updates
 
 The [Rust encoder](../core/jni/src/updates.rs) sends `RXT8` packets over JNI to the [Kotlin decoder](app/src/main/java/io/github/r1x1/concertina/TerminalUpdates.kt). Each packet carries a revision, optional metadata, a main frame update and any pane previews.

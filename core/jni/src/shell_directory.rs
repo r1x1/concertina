@@ -64,6 +64,13 @@ pub(super) fn is_wsl(owner: &Value) -> bool {
         .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
 }
 
+pub(super) fn windows_process(process: &Value) -> bool {
+    needs_reported_directory(process) || process["home"].as_str().is_some_and(windows_path)
+        || ["child","foreground"].iter().any(|key| {
+            ["path","cwd"].iter().any(|field| process[*key][*field].as_str().is_some_and(windows_path))
+        })
+}
+
 pub(super) fn needs_reported_directory(process: &Value) -> bool {
     is_wsl(&process["foreground"]) || is_wsl(&process["child"])
 }

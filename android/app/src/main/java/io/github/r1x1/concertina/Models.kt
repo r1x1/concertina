@@ -78,12 +78,15 @@ data class AppState(
     internal val cachedPrograms: Set<String> = emptySet(),
     internal val awaitingPaneSelection: Boolean = false,
     internal val errorCommand: String = "",
+    internal val catalog: RexCatalog = RexCatalog(),
 ) {
     val connected: Boolean get() = phase == "connected"
     companion object {
         fun parse(text: String,previousActivity: List<ActivityRecord> = emptyList()): AppState {
             val root = JSONObject(text)
+            val catalog = RexCatalog.parse(root.optJSONObject("catalog"))
             return AppState(
+                catalog = catalog,
                 workingBlocks = root.optJSONArray("working").objects {it as String}.toSet(),
                 activity=if(root.has("activity")) root.optJSONArray("activity").objects {ActivityRecord.parse(it as JSONObject)}.filterNotNull().take(1024) else previousActivity,
                 activityInitialized=root.optBoolean("activityInitialized"),activityLoading=root.optBoolean("activityLoading"),activityError=root.optString("activityError"),activityPartial=root.optBoolean("activityPartial"),
@@ -108,7 +111,7 @@ data class AppState(
                 previewFrames = root.optJSONObject("previews")?.let { frames -> frames.keys().asSequence().associateWith { TerminalScreen.parse(frames.getJSONObject(it)) } } ?: emptyMap(),
                 sessionDetails = root.optJSONObject("sessionDetails")?.let { details -> details.keys().asSequence().associateWith { key ->
                     val d=details.getJSONObject(key);SessionDetail(d.optString("attachment"),d.optInt("tabs"),d.optInt("panes")) } } ?: emptyMap(),
-                paneCatalog=root.optJSONObject("paneCatalog")?.let(PaneCatalogSnapshot::parse),paneCatalogLoading=root.optBoolean("paneCatalogLoading"),
+                paneCatalog=root.optJSONObject("paneCatalog")?.let { PaneCatalogSnapshot.parse(it, catalog) },paneCatalogLoading=root.optBoolean("paneCatalogLoading"),
                 revision = root.optLong("revision"), navigationId = root.optLong("navigationId"),tabMoveId=root.optLong("tabMoveId"),paneMoveId=root.optLong("paneMoveId"),connectionEpoch=root.optLong("connectionEpoch"),otherOwner=root.optBoolean("otherOwner"),attentionCount=root.optInt("attentionCount").coerceIn(0,1024), phase = root.optString("phase", "disconnected"),
                 clipboardWrite=root.optJSONObject("clipboard")?.let {TerminalClipboardWrite(it.optLong("serial"),it.optString("text"),it.optString("block"),it.optLong("connection"),it.optLong("navigation"),it.optBoolean("local"))},
                 endpoint = root.optString("endpoint"), identity = root.optString("identity"),
@@ -131,7 +134,7 @@ data class AppState(
                 windows = root.optJSONArray("windows").objects { value ->
                     val w = value as JSONObject
                     val blocks=w.optJSONArray("blocks").objects { item ->
-                        val b = item as JSONObject; BlockItem(b.getString("id"), b.optString("label", "Terminal").rexLabel(), BlockDetails.parse(b.optJSONObject("details")))
+                        val b = item as JSONObject; BlockItem(b.getString("id"), b.optString("label", "Terminal").rexLabel(), BlockDetails.parse(b.optJSONObject("details"), catalog))
                     }
                     val ids=blocks.mapTo(hashSetOf()) {it.id}
                     val layout=w.optJSONArray("layout").objects {PanePlacement.parse(it as? JSONObject)}.filterNotNull()
