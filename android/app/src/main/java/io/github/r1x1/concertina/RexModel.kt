@@ -40,7 +40,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         private set
     internal var networkAvailable by mutableStateOf<Boolean?>(null)
         private set
-    private var visibleActivityPanes: WatchedPanes?=null
+    internal val taskNotices = TaskNotices()
+    internal var visibleActivityPanes by mutableStateOf<WatchedPanes?>(null)
+        private set
     internal fun setVisibleActivityPanes(panes: WatchedPanes?) {
         if(visibleActivityPanes==panes) return
         visibleActivityPanes=panes
@@ -64,6 +66,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             if(state.phase in listOf("disconnected","preview")) null else ActivitySource(server,state.connected,state.activityLoading,
                 if(state.connected) state.activityError else "Connection interrupted",state.activityPartial,state.activity,state.activity.filter {connections[server.id]?.isActivitySeen(it)==true}.map {it.key}.toSet())
         }}
+        val scanned = servers.map { it.id }.filterTo(hashSetOf()) { connections[it]?.state?.value?.activityInitialized == true }
+        if (foreground) taskNotices.update(activitySources, scanned, visibleActivityPanes, quiet = activityOpen)
     }
     private val publishesAlerts=preferenceName=="rex"
     private val preferences=application.getSharedPreferences(preferenceName,0)

@@ -375,6 +375,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             null -> Unit
         }
     }
+    // The Activity tab shows the same reports with a count.
+    LaunchedEffect(browsing) { if (browsing) model.taskNotices.clear() }
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null &&
         creationTarget == null && actionTarget == null && model.requests.selected == null
@@ -394,6 +396,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
             onDismiss = { if (model.appNotice == notice) model.appNotice = null },
         )
     }
+    WaitingTaskNotice(model.taskNotices.waiting, active = showingPane, onDismiss = model.taskNotices::clear,
+        onOpen = { model.openAlert(AlertDestination(it.server, it.record)) },
+        onShowAll = { dismissInput(); openWorkspaceFromPane(); model.showActivity(true) })
     if (showingPane) {
         DisposableEffect(client, paneTarget) { onDispose { model.terminalNotice = "" } }
         MessageNotice(model.terminalNotice) { model.terminalNotice = "" }
@@ -576,6 +581,9 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 ?: destination?.pane?.directory ?: pendingTab?.directory.orEmpty(),
                             sessionLabel = sessionLabel,
                             siblings = siblingItems,
+                            others = remember(model.activitySources, model.visibleActivityPanes) {
+                                otherTasks(model.activitySources, model.visibleActivityPanes)
+                            },
                             selectedId = selected,
                             overviewExpanded = overviewOpen,
                             onOverview = if (canInspect) ({

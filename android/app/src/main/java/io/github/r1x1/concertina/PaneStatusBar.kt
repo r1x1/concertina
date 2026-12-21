@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -220,6 +223,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     direction: Int = 0,
     motion: PaneSwipe? = null,
     transition: TerminalTransition? = null,
+    others: OtherTasks = OtherTasks(),
     menu: @Composable (Rect) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -259,6 +263,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
         modifier = modifier.restoreShade(restoring).background(colors.surfaceContainer),
         identity = identity,
         expanded = overviewExpanded.takeIf { onOverview != null || restoring },
+        others = others,
     ) {
         StatusBarIconButton(
             icon = ChromeIcon.ADD,
@@ -301,6 +306,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     modifier: Modifier = Modifier,
     identity: Modifier = Modifier,
     expanded: Boolean? = null,
+    others: OtherTasks = OtherTasks(),
     actions: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -330,11 +336,15 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(PaneHeaderSpacing),
             ) {
-                StatusBarIconButton(
-                    icon = ChromeIcon.GRID,
-                    description = "Workspace browser",
-                    onClick = onBrowser,
-                )
+                Box {
+                    StatusBarIconButton(
+                        icon = ChromeIcon.GRID,
+                        description = "Workspace browser",
+                        state = others.description.takeIf { others.count > 0 },
+                        onClick = onBrowser,
+                    )
+                    if (others.count > 0) OtherTasksBadge(others, Modifier.align(Alignment.TopEnd))
+                }
                 if (stackedIdentity) {
                     Spacer(Modifier.weight(1f))
                 } else {
@@ -461,10 +471,24 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     }
 }
 
+/** Drawn over the button so a new report never changes the header's layout. */
+@Composable private fun OtherTasksBadge(others: OtherTasks, modifier: Modifier) {
+    val color = if (others.state == ActivityState.DONE) MaterialTheme.colorScheme.primary else workspaceStatusColor(others.state)
+    val density = LocalDensity.current
+    // Larger text would cover the icon. The count is also in the button's state description.
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))) {
+        Badge(modifier.clearAndSetSemantics {}, containerColor = color,
+            contentColor = Color(LocalTerminalPalette.current.background)) {
+            Text(if (others.count > 99) "99+" else others.count.toString())
+        }
+    }
+}
+
 @Composable private fun StatusBarIconButton(
     icon: ChromeIcon,
     description: String,
     enabled: Boolean = true,
+    state: String? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -473,7 +497,10 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
             .size(width = PaneHeaderActionWidth, height = 36.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description },
+            .semantics {
+                contentDescription = description
+                if (state != null) stateDescription = state
+            },
         contentAlignment = Alignment.Center,
     ) {
         ChromeSymbol(icon, Modifier.size(19.dp), colors.onSurface.copy(alpha = if (enabled) 0.86f else 0.34f))
