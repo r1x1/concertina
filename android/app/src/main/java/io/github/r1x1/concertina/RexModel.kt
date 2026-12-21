@@ -328,19 +328,35 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         controlItems = items
         saveCatalog("control_shortcut_items", ControlShortcutConfig.editorText(items))
     }.exceptionOrNull()?.message
-    internal var toolbarRows by mutableStateOf(ToolbarLayout.decode(preferences.getString("keyboard_toolbar",null)))
+    internal var toolbarRows by mutableStateOf(restoreToolbar())
         private set
+    private fun restoreToolbar(): List<ToolbarRow> {
+        preferences.getString("toolbar_rows", null)?.let { return ToolbarLayout.decode(it) }
+        val old = preferences.getString("keyboard_toolbar", null)
+        val inFnMenu = preferences.getString("fn_menu", null)
+            ?.let { FnMenuLayout.decode(it, setOf(ToolbarKey.WRITE.id)) }.orEmpty().flatMapTo(mutableSetOf()) { it.buttons }
+        // Every earlier version saved the Fn menu on first launch, so without it this is a new install.
+        val rows = if (old == null && !preferences.contains("fn_menu")) ToolbarLayout.defaultRows
+            else ToolbarLayout.addActions(old?.let(ToolbarLayout::decode) ?: ToolbarLayout.oldDefaultRows, inFnMenu)
+        preferences.edit {
+            putString("toolbar_rows", ToolbarLayout.encode(rows))
+            remove("keyboard_toolbar")
+        }
+        return rows
+    }
     internal fun changeToolbar(rows: List<ToolbarRow>) {
         toolbarRows = ToolbarLayout.normalize(rows)
-        preferences.edit { putString("keyboard_toolbar", ToolbarLayout.encode(toolbarRows)) }
+        preferences.edit { putString("toolbar_rows", ToolbarLayout.encode(toolbarRows)) }
     }
     internal var fnMacros by mutableStateOf(FnMacroConfig.restore(preferences.getString("fn_macros", null)))
         private set
     internal val toolbarButtons by derivedStateOf { ToolbarLayout.catalog(controlItems, fnMacros) }
+    /** Fn cannot open itself, and the keyboard button also holds the settings menu. */
+    internal val fnMenuButtons by derivedStateOf { toolbarButtons - setOf(ToolbarKey.FN.id, ToolbarKey.KEYBOARD.id) }
     internal var fnMenu by mutableStateOf(restoreFnMenu())
         private set
     private fun restoreFnMenu(): List<FnMenuSection> {
-        val available = toolbarButtons.keys
+        val available = fnMenuButtons.keys
         preferences.getString("fn_menu", null)?.let { return FnMenuLayout.decode(it, available) }
         val menu = FnMenuLayout.migrate(preferences.getStringSet("hidden_fn_keys", null).orEmpty(),
             toolbarRows, preferences.getString("fn_macros", null), available)
@@ -351,11 +367,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         return menu
     }
     internal fun changeFnMenu(sections: List<FnMenuSection>) {
-        fnMenu = FnMenuLayout.normalize(sections, toolbarButtons.keys)
+        fnMenu = FnMenuLayout.normalize(sections, fnMenuButtons.keys)
         preferences.edit { putString("fn_menu", FnMenuLayout.encode(fnMenu)) }
     }
     private fun saveCatalog(key: String, value: String) {
-        fnMenu = FnMenuLayout.normalize(fnMenu, toolbarButtons.keys)
+        fnMenu = FnMenuLayout.normalize(fnMenu, fnMenuButtons.keys)
         preferences.edit {
             putString(key, value)
             putString("fn_menu", FnMenuLayout.encode(fnMenu))

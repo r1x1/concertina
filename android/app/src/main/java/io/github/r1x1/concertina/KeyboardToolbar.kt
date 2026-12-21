@@ -84,7 +84,9 @@ internal enum class ToolbarKey(
     ARROWS("arrows", "Arrows", ChromeIcon.ARROWS),
     ENTER("enter", "Enter", ChromeIcon.ENTER, "enter"),
     NEWLINE("newline", "Newline", ChromeIcon.WRAP),
-    WRITE("write", "Write", ChromeIcon.EDIT, isFunction = true),
+    WRITE("write", "Prompt editor", ChromeIcon.EDIT, isFunction = true),
+    FN("fn", "Fn menu", keyCap = "Fn", isFunction = true),
+    KEYBOARD("keyboard", "Keyboard", ChromeIcon.KEYBOARD, isFunction = true),
     PASTE("paste", "Paste", ChromeIcon.PASTE, isFunction = true),
     ATTACH_FILE("attach-file", "Attach file", ChromeIcon.FILE, isFunction = true),
     ATTACH_IMAGE("attach-image", "Attach image", ChromeIcon.IMAGE, isFunction = true),
@@ -152,20 +154,19 @@ internal enum class ToolbarKey(
     override val showsIcon: Boolean get() = icon != null && !preferTextCap
 }
 
-internal data class ToolbarRailPlan(val scrollable: Boolean, val gapDp: Float)
+/** [pinned] counts the trailing buttons that stay in place while the rest of an overfull row scrolls. */
+internal data class ToolbarRailPlan(val scrollable: Boolean, val gapDp: Float, val pinned: Int = 0)
 
 internal object ToolbarRailLayout {
     const val FIT_GAP_DP = 4f
     const val SCROLL_GAP_DP = 5f
 
     fun minKeyWidthDp(key: ToolbarButton, fontScale: Float = 1f): Float {
-        if (key.showsIcon) return 33f // 19 dp icon with 7 dp on each side
+        if (key.showsIcon) return 32f // 19 dp icon with at least 6 dp on each side
         val scale = fontScale.coerceIn(1f, 1.5f)
         val base = when {
             key !is ToolbarKey -> (key.keyCap.length.coerceAtMost(12) * 7f + 14f).coerceAtLeast(35f)
-            key.keyCap.length >= 4 -> 40f
-            key.keyCap.length == 3 -> 37f
-            else -> 35f
+            else -> (key.keyCap.length * 7f + 5f).coerceAtLeast(32f)
         }
         return base * scale
     }
@@ -178,10 +179,14 @@ internal object ToolbarRailLayout {
         if (keys.isEmpty()) return ToolbarRailPlan(scrollable = false, gapDp = FIT_GAP_DP)
         val fitWidth = keys.sumOf { minKeyWidthDp(it, fontScale).toDouble() }.toFloat() +
             FIT_GAP_DP * (keys.size - 1)
-        return if (fitWidth <= availableWidthDp) {
+        // Keys share the width equally, so the widest key cap has to fit in one share.
+        val share = (availableWidthDp - FIT_GAP_DP * (keys.size - 1)) / keys.size
+        val widestCap = keys.maxOf { if (it is ToolbarKey) minKeyWidthDp(it, fontScale) else 0f }
+        return if (fitWidth <= availableWidthDp && widestCap <= share) {
             ToolbarRailPlan(scrollable = false, gapDp = FIT_GAP_DP)
         } else {
-            ToolbarRailPlan(scrollable = true, gapDp = SCROLL_GAP_DP)
+            val pinned = keys.takeLastWhile { it in ToolbarLayout.actions }.size
+            ToolbarRailPlan(scrollable = true, gapDp = SCROLL_GAP_DP, pinned = if (pinned == keys.size) 0 else pinned)
         }
     }
 }
@@ -189,10 +194,14 @@ internal object ToolbarRailLayout {
 internal data class ToolbarRow(val id: String, val buttons: List<String> = emptyList())
 
 internal object ToolbarLayout {
-    const val MAX_KEYS=7
-    val defaults=listOf(ToolbarKey.ESCAPE,ToolbarKey.CONTROL,ToolbarKey.ALT,ToolbarKey.SHIFT,ToolbarKey.TAB,ToolbarKey.ARROWS,ToolbarKey.ENTER)
+    const val MAX_KEYS=10
+    val actions = listOf(ToolbarKey.WRITE, ToolbarKey.FN, ToolbarKey.KEYBOARD)
+    // Nine keys are the most that fit a 360 dp phone without scrolling.
+    val defaults=listOf(ToolbarKey.ESCAPE,ToolbarKey.CONTROL,ToolbarKey.SHIFT,ToolbarKey.TAB,ToolbarKey.ARROWS,ToolbarKey.ENTER)+actions
     private val keysById = ToolbarKey.entries.associateBy { it.id }
     val defaultRows = listOf(ToolbarRow("default", defaults.map { it.id }))
+    /** What an install that never edited its toolbar showed beside the fixed buttons. */
+    val oldDefaultRows = listOf(ToolbarRow("default", listOf("escape", "control", "alt", "shift", "tab", "arrows", "enter")))
 
     fun catalog(shortcuts: List<ControlShortcut>, macros: List<FnMacro>): Map<String, ToolbarButton> =
         (ToolbarKey.entries + shortcuts.map { ToolbarButton.Shortcut(it) } + macros.map { ToolbarButton.Macro(it) })
@@ -226,6 +235,18 @@ internal object ToolbarLayout {
             ToolbarRow(id, row.optJSONArray("buttons").objects { it as? String }.filterNotNull())
         }.filterNotNull())
     }
+
+    /** Older layouts drew these buttons outside the saved rows. Add them once, so they stay until you remove them. */
+    fun addActions(rows: List<ToolbarRow>, fnMenu: Set<String> = emptySet()): List<ToolbarRow> {
+        val placed = rows.flatMapTo(mutableSetOf()) { it.buttons }
+        if (ToolbarKey.WRITE.id in fnMenu) placed += ToolbarKey.WRITE.id
+        val missing = actions.map { it.id }.filter { it !in placed }
+        val last = rows.indexOfLast { it.buttons.isNotEmpty() }.takeIf { it >= 0 } ?: rows.lastIndex
+        return normalize(rows.mapIndexed { index, row ->
+            if (index == last) row.copy(buttons = row.buttons.take(MAX_KEYS - missing.size) + missing) else row
+        })
+    }
+
     fun <T> assign(keys: List<T>,index: Int,key: T): List<T> {
         if(index !in keys.indices) return if(keys.size<MAX_KEYS && key !in keys) keys+key else keys
         val result=keys.toMutableList();val previous=result.indexOf(key)

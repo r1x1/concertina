@@ -14,7 +14,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -125,7 +124,6 @@ internal val PaneSans = FontFamily(
 )
 internal val PaneMono = FontFamily(Font(R.font.fira_mono))
 internal val PaneStatusBarMinHeight = 48.dp
-internal val ToolbarActionGap = 5.dp
 internal val ToolbarRowGap = ToolbarRailLayout.FIT_GAP_DP.dp
 internal val ToolbarVerticalPadding = 5.dp
 internal val ToolbarRowHeight = 48.dp
@@ -138,18 +136,11 @@ internal val DockKeyLabelStyle = TextStyle(
 
 internal data class DockKeyPalette(val container: Color, val border: Color, val content: Color)
 
-internal fun Modifier.toolbarActionKey(palette: DockKeyPalette) =
-    width(48.dp)
-        .fillMaxHeight()
+internal fun Modifier.dockKeySurface(palette: DockKeyPalette) =
+    fillMaxSize()
         .clip(DockKeyShape)
         .background(palette.container)
         .border(1.dp, palette.border, DockKeyShape)
-
-internal fun ColorScheme.idleToolbarActionPalette() = DockKeyPalette(
-    container = surfaceContainerHigh.copy(alpha = 0.72f),
-    border = outline.copy(alpha = 0.48f),
-    content = onSurfaceVariant,
-)
 
 @Composable internal fun rememberDockKeyPalette(
     active: Boolean,
@@ -238,27 +229,18 @@ internal enum class KeyboardSettingsDestination(val label: String, val icon: Chr
     keyboardVisible: Boolean,
     readable: Boolean = enabled,
     inputKey: String = "",
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier.width(48.dp),
     onSettings: (KeyboardSettingsDestination) -> Unit,
     onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val idle = colors.idleToolbarActionPalette()
-    val targetBorder = if (keyboardVisible) colors.outline.copy(alpha = 0.55f) else idle.border
-    val targetIconColor = if (keyboardVisible) colors.onSurface.copy(alpha = 0.92f) else idle.content
-    val container by animateColorAsState(idle.container, tween(FeedbackMillis), label = "KeyboardToggleBg")
-    val border by animateColorAsState(targetBorder, tween(FeedbackMillis), label = "KeyboardToggleBorder")
-    val iconColor by animateColorAsState(
-        if (readable) targetIconColor else targetIconColor.copy(alpha = 0.36f),
-        tween(FeedbackMillis), label = "KeyboardToggleIcon",
-    )
+    val palette = rememberDockKeyPalette(active = false, readable = readable)
     val description = when {
         !controlled -> "Take control and show keyboard"
         keyboardVisible -> "Hide keyboard"
         else -> "Show keyboard"
     }
     Box(
-        modifier.toolbarActionKey(DockKeyPalette(container, border, iconColor)),
+        modifier.dockKeySurface(palette),
         contentAlignment = Alignment.Center,
     ) {
         key(inputKey, enabled) {
@@ -278,8 +260,8 @@ internal enum class KeyboardSettingsDestination(val label: String, val icon: Chr
             ) {
                 ChromeSymbol(
                     if (keyboardVisible) ChromeIcon.HIDE_KEYBOARD else ChromeIcon.KEYBOARD,
-                    Modifier.size(20.dp),
-                    iconColor,
+                    Modifier.size(19.dp),
+                    palette.content,
                 )
             }
             // Keep the terminal's IME focus until the user chooses a settings screen.

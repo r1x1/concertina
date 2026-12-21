@@ -1,5 +1,7 @@
 package io.github.r1x1.concertina
 
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +24,24 @@ fun ToolbarSymbols() = ToolbarPalettePreview(ToolbarPalette.SYMBOLS)
 @Preview(name = "keys", widthDp = 390, heightDp = 480)
 @Composable
 fun ToolbarKeys() = ToolbarPalettePreview(ToolbarPalette.KEYS)
+
+@PreviewTest
+@Preview(name = "phone", widthDp = 392)
+@Preview(name = "narrow", widthDp = 360, uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "large-text", widthDp = 360, fontScale = 1.5f)
+@Composable
+fun ToolbarRows() {
+    PreviewTheme {
+        Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (keys in listOf(ToolbarLayout.defaults, ToolbarLayout.defaults - ToolbarLayout.actions.toSet(), ToolbarLayout.actions)) {
+                ToolbarRail(keys, Modifier.toolbarRow()) { _, item, width ->
+                    DockKey(item.keyCap, true, modifier = width, icon = item.icon.takeIf { item.showsIcon }) {}
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ToolbarPalettePreview(palette: ToolbarPalette) {

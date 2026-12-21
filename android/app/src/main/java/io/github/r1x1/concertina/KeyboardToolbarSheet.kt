@@ -224,7 +224,6 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                         }
                     },
                 )
-                val fixedRow = draft.lastOrNull { it.buttons.isNotEmpty() } ?: draft.last()
                 LazyColumn(
                     state = rowList,
                     contentPadding = PaddingValues(vertical = ToolbarVerticalPadding),
@@ -293,7 +292,6 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
                             ToolbarPreviewRow(
                                 items = row.buttons.mapNotNull(buttons::get),
                                 rowIndex = index.takeIf { rowIds.size > 1 },
-                                fixedControls = row == fixedRow,
                                 selectedSlot = selectedSlot.takeIf { active },
                                 highlightedSlot = dragged?.takeIf { hoverRow == row }?.let { targetIndex(row, it.id) },
                                 dimmedButton = dragged?.id?.takeIf { dragged?.sourceRow == row.id },
@@ -473,7 +471,6 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
 @Composable private fun ToolbarPreviewRow(
     items: List<ToolbarButton>,
     rowIndex: Int?,
-    fixedControls: Boolean,
     selectedSlot: Int?,
     highlightedSlot: Int?,
     dimmedButton: String?,
@@ -486,81 +483,48 @@ private data class ToolbarButtonDrag(val id: String, val sourceRow: String?)
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val density = LocalDensity.current
     val request = remember { BringIntoViewRequester() }
     val selected = selectedSlot?.let(items::getOrNull)
     LaunchedEffect(selected) { if (selected != null) request.bringIntoView() }
-    Row(
-        modifier.toolbarRow(),
-        horizontalArrangement = Arrangement.spacedBy(ToolbarActionGap),
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        modifier.toolbarRow().onGloballyPositioned { onPositioned(it.boundsInRoot()) }
+            .semantics { contentDescription = rowIndex?.let { "Toolbar row ${it + 1} drop area" } ?: "Your toolbar drop area" },
     ) {
-        BoxWithConstraints(
-            Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { onPositioned(it.boundsInRoot()) }
-                .semantics { contentDescription = rowIndex?.let { "Toolbar row ${it + 1} drop area" } ?: "Your toolbar drop area" },
-        ) {
-            val plan = ToolbarRailLayout.plan(items, maxWidth.value, density.fontScale)
-            val scroll = rememberScrollState()
-            if (items.isEmpty()) {
-                val outline = if (selectedSlot != null || highlightedSlot != null) colors.primary else colors.outline
-                val fill = if (highlightedSlot != null) colors.primaryContainer.copy(alpha = 0.25f) else Color.Transparent
-                Box(
-                    Modifier.fillMaxSize().clip(DockKeyShape).background(fill).border(1.dp, outline, DockKeyShape)
-                        .clickable(onClickLabel = "Select toolbar row") { onSelect(0) }
-                        .semantics { this.selected = selectedSlot != null },
-                    contentAlignment = Alignment.Center,
-                ) { Text("Add a button below", style = SettingsType.detail, color = colors.onSurfaceVariant) }
-            } else {
-                Row(
-                    Modifier.fillMaxSize().then(if (plan.scrollable) Modifier.horizontalScroll(scroll) else Modifier),
-                    horizontalArrangement = Arrangement.spacedBy(plan.gapDp.dp),
-                ) {
-                    items.forEachIndexed { index, item ->
-                        key(item.id) {
-                            DisposableEffect(item.id) { onDispose { onSlotDisposed(item.id) } }
-                            val active = index == (highlightedSlot ?: selectedSlot)
-                            val palette = rememberDockKeyPalette(active = active, readable = true)
-                            val width = if (plan.scrollable) {
-                                Modifier.width(ToolbarRailLayout.scrollKeyWidthDp(item, density.fontScale).dp)
-                            } else Modifier.weight(1f)
-                            Box(
-                                width.fillMaxHeight()
-                                    .then(if (index == selectedSlot) Modifier.bringIntoViewRequester(request) else Modifier)
-                                    .onGloballyPositioned { onSlotPositioned(item.id, it.boundsInRoot()) }
-                                    .clip(DockKeyShape).background(palette.container).border(1.dp, palette.border, DockKeyShape)
-                                    .graphicsLayer { alpha = if (dimmedButton == item.id) .3f else 1f }
-                                    .clickable(role = Role.Tab) { onSelect(index) }
-                                    .semantics {
-                                        val row = rowIndex?.let { "Row ${it + 1}, " }.orEmpty()
-                                        contentDescription = "${row}Toolbar slot ${index + 1}: ${item.label}"
-                                        this.selected = index == selectedSlot
-                                        customActions = buildList {
-                                            if (index > 0) add(CustomAccessibilityAction("Move left") { onMove(index, -1); true })
-                                            if (index < items.lastIndex) add(CustomAccessibilityAction("Move right") { onMove(index, 1); true })
-                                            add(CustomAccessibilityAction("Remove from toolbar") { onRemove(item.id); true })
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                ToolbarButtonFace(item, palette.content)
-                                if (item == ToolbarKey.CONTROL || item == ToolbarKey.ARROWS) DockKeyHintDot(false, palette.content)
-                            }
+        if (items.isEmpty()) {
+            val outline = if (selectedSlot != null || highlightedSlot != null) colors.primary else colors.outline
+            val fill = if (highlightedSlot != null) colors.primaryContainer.copy(alpha = 0.25f) else Color.Transparent
+            Box(
+                Modifier.fillMaxSize().clip(DockKeyShape).background(fill).border(1.dp, outline, DockKeyShape)
+                    .clickable(onClickLabel = "Select toolbar row") { onSelect(0) }
+                    .semantics { this.selected = selectedSlot != null },
+                contentAlignment = Alignment.Center,
+            ) { Text("Add a button below", style = SettingsType.detail, color = colors.onSurfaceVariant) }
+        } else ToolbarRail(items, Modifier.fillMaxSize()) { index, item, width ->
+            DisposableEffect(item.id) { onDispose { onSlotDisposed(item.id) } }
+            val active = index == (highlightedSlot ?: selectedSlot)
+            val palette = rememberDockKeyPalette(active = active, readable = true)
+            Box(
+                width
+                    .then(if (index == selectedSlot) Modifier.bringIntoViewRequester(request) else Modifier)
+                    .onGloballyPositioned { onSlotPositioned(item.id, it.boundsInRoot()) }
+                    .clip(DockKeyShape).background(palette.container).border(1.dp, palette.border, DockKeyShape)
+                    .graphicsLayer { alpha = if (dimmedButton == item.id) .3f else 1f }
+                    .clickable(role = Role.Tab) { onSelect(index) }
+                    .semantics {
+                        val row = rowIndex?.let { "Row ${it + 1}, " }.orEmpty()
+                        contentDescription = "${row}Toolbar slot ${index + 1}: ${item.label}"
+                        this.selected = index == selectedSlot
+                        customActions = buildList {
+                            if (index > 0) add(CustomAccessibilityAction("Move left") { onMove(index, -1); true })
+                            if (index < items.lastIndex) add(CustomAccessibilityAction("Move right") { onMove(index, 1); true })
+                            add(CustomAccessibilityAction("Remove from toolbar") { onRemove(item.id); true })
                         }
-                    }
-                }
-                if (plan.scrollable) ToolbarRailFades(scroll)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                ToolbarButtonFace(item, palette.content)
+                if (item == ToolbarKey.CONTROL || item == ToolbarKey.ARROWS) DockKeyHintDot(false, palette.content)
             }
-        }
-        if (fixedControls) {
-            val fixed = colors.idleToolbarActionPalette()
-            Box(
-                Modifier.toolbarActionKey(fixed).clearAndSetSemantics { contentDescription = "Fn, fixed toolbar control" },
-                contentAlignment = Alignment.Center,
-            ) { DockKeyLabel("Fn", fixed.content) }
-            Box(
-                Modifier.toolbarActionKey(fixed).clearAndSetSemantics { contentDescription = "Keyboard, fixed toolbar control" },
-                contentAlignment = Alignment.Center,
-            ) { ChromeSymbol(ChromeIcon.KEYBOARD, Modifier.size(20.dp), fixed.content) }
         }
     }
 }

@@ -51,7 +51,7 @@ class ToolbarLayoutTest {
 
     @Test fun legacyMigrationFiltersUnknownDuplicateAndExcessKeys() {
         val all = ToolbarKey.entries.map { it.id }
-        assertEquals(all.take(7), ToolbarLayout.decode(all.joinToString(",") + ",escape,unknown").single().buttons)
+        assertEquals(all.take(ToolbarLayout.MAX_KEYS), ToolbarLayout.decode(all.joinToString(",") + ",escape,unknown").single().buttons)
         assertEquals(listOf(ToolbarKey.PASTE.id), ToolbarLayout.decode("paste,unknown,paste").single().buttons)
     }
 
@@ -74,7 +74,7 @@ class ToolbarLayoutTest {
         val all = ToolbarKey.entries.map { it.id }
         val rows = listOf(ToolbarRow("top", listOf(all.first()) + all), ToolbarRow("bottom", all.reversed()))
         assertEquals(
-            listOf(all.take(7), all.reversed().take(7)),
+            listOf(all, all.reversed()).map { it.take(ToolbarLayout.MAX_KEYS) },
             ToolbarLayout.decode(ToolbarLayout.encode(rows)).map { it.buttons },
         )
     }
@@ -83,7 +83,7 @@ class ToolbarLayoutTest {
         assertEquals(listOf(ToolbarKey.ENTER,ToolbarKey.TAB,ToolbarKey.ESCAPE),ToolbarLayout.assign(before,0,ToolbarKey.ENTER))
         assertEquals(listOf(ToolbarKey.ESCAPE,ToolbarKey.PASTE,ToolbarKey.ENTER),ToolbarLayout.assign(before,1,ToolbarKey.PASTE))
         assertEquals(before,ToolbarLayout.assign(before,3,ToolbarKey.ESCAPE))
-        assertEquals(ToolbarLayout.defaults,ToolbarLayout.assign(ToolbarLayout.defaults,7,ToolbarKey.PASTE))
+        assertEquals(ToolbarLayout.defaults+ToolbarKey.ALT,ToolbarLayout.assign(ToolbarLayout.defaults+ToolbarKey.ALT,ToolbarLayout.MAX_KEYS,ToolbarKey.PASTE))
     }
     @Test fun reorderKeepsEveryKeyAndCannotCrossEdges() {
         val before=listOf(ToolbarKey.ESCAPE,ToolbarKey.PASTE,ToolbarKey.ENTER)
@@ -92,21 +92,23 @@ class ToolbarLayoutTest {
         assertEquals(before,ToolbarLayout.move(before,2,1))
     }
     @Test fun draggingMovesInsertsOrReplacesWithoutExceedingTheLimit() {
-        assertEquals(listOf(ToolbarKey.CONTROL,ToolbarKey.ALT,ToolbarKey.ESCAPE)+ToolbarLayout.defaults.drop(3),ToolbarLayout.drop(ToolbarLayout.defaults,ToolbarKey.ESCAPE,2))
+        assertEquals(listOf(ToolbarKey.CONTROL,ToolbarKey.SHIFT,ToolbarKey.ESCAPE)+ToolbarLayout.defaults.drop(3),ToolbarLayout.drop(ToolbarLayout.defaults,ToolbarKey.ESCAPE,2))
         val short=listOf(ToolbarKey.ESCAPE,ToolbarKey.ENTER)
         assertEquals(listOf(ToolbarKey.ESCAPE,ToolbarKey.ENTER,ToolbarKey.PASTE),ToolbarLayout.drop(short,ToolbarKey.PASTE,2))
-        val replaced=ToolbarLayout.drop(ToolbarLayout.defaults,ToolbarKey.PASTE,4)
-        assertEquals(7,replaced.size);assertEquals(ToolbarKey.PASTE,replaced[4]);assertFalse(ToolbarKey.TAB in replaced)
+        val replaced=ToolbarLayout.drop(ToolbarLayout.defaults+ToolbarKey.ALT,ToolbarKey.PASTE,3)
+        assertEquals(ToolbarLayout.MAX_KEYS,replaced.size);assertEquals(ToolbarKey.PASTE,replaced[3]);assertFalse(ToolbarKey.TAB in replaced)
     }
     @Test fun railFillsAvailableWidthWhenKeysFitAndScrollsOnlyOnOverflow() {
         val defaultKeys = ToolbarLayout.defaults
-        // 390 dp portrait, minus the outer padding, fixed controls and their gaps.
-        assertFalse(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 270f).scrollable)
-        assertTrue(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 270f, fontScale = 2f).scrollable)
-        assertFalse(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 300f).scrollable)
+        // 360 and 390 dp portrait, minus the outer padding.
+        assertFalse(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 346f).scrollable)
+        assertFalse(ToolbarRailLayout.plan(ToolbarLayout.addActions(ToolbarLayout.oldDefaultRows).single().buttons
+            .map(ToolbarLayout.catalog(emptyList(), emptyList())::getValue), availableWidthDp = 376f).scrollable)
+        assertTrue(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 376f, fontScale = 1.3f).scrollable)
         assertFalse(ToolbarRailLayout.plan(defaultKeys.take(3), availableWidthDp = 220f).scrollable)
-        assertTrue(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 240f).scrollable)
-        assertTrue(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 290f, fontScale = 1.3f).scrollable)
+        assertTrue(ToolbarRailLayout.plan(defaultKeys, availableWidthDp = 306f).scrollable)
+        // Equal shares of a row with room to spare can still be too narrow for "Ctrl".
+        assertTrue(ToolbarRailLayout.plan(defaultKeys.take(7), availableWidthDp = 340f, fontScale = 1.5f).scrollable)
         assertFalse(ToolbarRailLayout.plan(emptyList(), availableWidthDp = 0f).scrollable)
         assertEquals("Esc", ToolbarKey.ESCAPE.keyCap)
         assertFalse(ToolbarKey.ESCAPE.showsIcon)
@@ -116,6 +118,29 @@ class ToolbarLayoutTest {
         assertEquals(ChromeIcon.TAB_KEY, ToolbarKey.TAB.icon)
         assertEquals("PgUp", ToolbarKey.PAGE_UP.keyCap)
         assertEquals("^C", ToolbarKey.CTRL_C.keyCap)
+    }
+
+    @Test fun trailingActionsStayInPlaceWhileAnOverfullRowScrolls() {
+        fun pinned(vararg keys: ToolbarKey) = ToolbarRailLayout.plan(keys.toList(), availableWidthDp = 60f).pinned
+        assertEquals(3, ToolbarRailLayout.plan(ToolbarLayout.defaults, availableWidthDp = 306f).pinned)
+        assertEquals(1, pinned(ToolbarKey.FN, ToolbarKey.TAB, ToolbarKey.KEYBOARD))
+        assertEquals(0, pinned(ToolbarKey.KEYBOARD, ToolbarKey.TAB, ToolbarKey.ENTER))
+        assertEquals(0, pinned(ToolbarKey.WRITE, ToolbarKey.FN, ToolbarKey.KEYBOARD))
+    }
+
+    @Test fun olderLayoutsGainTheButtonsThatUsedToBeFixed() {
+        val actions = listOf("write", "fn", "keyboard")
+        val full = ToolbarLayout.oldDefaultRows.single().buttons
+        assertEquals(full + actions, ToolbarLayout.addActions(ToolbarLayout.oldDefaultRows).single().buttons)
+        // They were drawn beside the last row that had buttons.
+        val rows = listOf(ToolbarRow("top", listOf("tab")), ToolbarRow("bottom", full), ToolbarRow("empty"))
+        assertEquals(listOf(listOf("tab"), full + actions, emptyList()), ToolbarLayout.addActions(rows).map { it.buttons })
+        assertEquals(actions, ToolbarLayout.addActions(listOf(ToolbarRow("only"))).single().buttons)
+        // A prompt button you already placed is not added again.
+        assertEquals(listOf("write", "tab", "fn", "keyboard"),
+            ToolbarLayout.addActions(listOf(ToolbarRow("only", listOf("write", "tab")))).single().buttons)
+        assertEquals(listOf("tab", "fn", "keyboard"),
+            ToolbarLayout.addActions(listOf(ToolbarRow("only", listOf("tab"))), fnMenu = setOf("write")).single().buttons)
     }
 
     @Test fun aLongLabelDoesNotForceTheWholeRowToScrollWhenTheButtonsFit() {
@@ -159,7 +184,7 @@ class ToolbarLayoutTest {
 
         assertEquals("Arrows", ToolbarKey.ARROWS.label)
         assertEquals(
-            listOf(ToolbarKey.WRITE, ToolbarKey.PASTE, ToolbarKey.ATTACH_FILE, ToolbarKey.ATTACH_IMAGE, ToolbarKey.COPY_VIEWPORT),
+            listOf(ToolbarKey.WRITE, ToolbarKey.FN, ToolbarKey.KEYBOARD, ToolbarKey.PASTE, ToolbarKey.ATTACH_FILE, ToolbarKey.ATTACH_IMAGE, ToolbarKey.COPY_VIEWPORT),
             catalog.filter(ToolbarPalette.FUNCTIONS::includes),
         )
         assertTrue(ToolbarKey.ARROWS in catalog.filter(ToolbarPalette.KEYS::includes))

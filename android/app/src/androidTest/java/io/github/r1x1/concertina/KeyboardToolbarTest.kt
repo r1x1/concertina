@@ -15,8 +15,9 @@ class KeyboardToolbarTest {
     @get:Rule val ui=createComposeRule()
     private val buttons = ToolbarLayout.catalog(ControlShortcutConfig.defaults, FnMacroConfig.defaults)
 
-    @Composable private fun SingleRowEditor(onSave: (List<ToolbarKey>) -> Unit, onClose: () -> Unit) {
-        KeyboardToolbarSheet(ToolbarLayout.defaultRows, buttons, { rows ->
+    @Composable private fun SingleRowEditor(onSave: (List<ToolbarKey>) -> Unit, onClose: () -> Unit,
+        keys: List<ToolbarKey> = ToolbarLayout.defaults) {
+        KeyboardToolbarSheet(listOf(ToolbarRow("default", keys.map { it.id })), buttons, { rows ->
             onSave(rows.single().buttons.map { buttons.getValue(it) as ToolbarKey })
         }, onClose)
     }
@@ -24,7 +25,7 @@ class KeyboardToolbarTest {
     @Test fun dragSortsRemovesAddsAndReplacesAtTheLimit() {
         var saved: List<ToolbarKey>?=null
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {SingleRowEditor({saved=it},{})}}
-        drag("Toolbar slot 1: Escape","Toolbar slot 3: Alt")
+        drag("Toolbar slot 1: Escape","Toolbar slot 3: Shift")
         ui.onNodeWithContentDescription("Toolbar slot 3: Escape").assertExists()
         drag("Toolbar slot 3: Escape","Available toolbar buttons")
         ui.onNodeWithContentDescription("Available button: Escape").assertExists()
@@ -32,36 +33,37 @@ class KeyboardToolbarTest {
         drag("Available button: Paste","Toolbar slot 1: Ctrl")
         ui.onNodeWithContentDescription("Toolbar slot 1: Paste").assertExists()
         ui.onNodeWithText("Keys").performClick()
-        drag("Available button: Backspace","Toolbar slot 7: Enter")
-        ui.onNodeWithContentDescription("Toolbar slot 7: Backspace").assertExists()
+        ui.onNodeWithContentDescription("Available button: Alt").performClick()
+        drag("Available button: Backspace","Toolbar slot 6: Enter")
+        ui.onNodeWithContentDescription("Toolbar slot 6: Backspace").assertExists()
         ui.onNodeWithContentDescription("Available button: Enter").assertExists()
         ui.onNodeWithText("Save").performClick()
         ui.runOnIdle {
-            assertEquals(7,saved!!.size);assertEquals(ToolbarKey.PASTE,saved!!.first());assertEquals(ToolbarKey.BACKSPACE,saved!!.last())
+            assertEquals(ToolbarLayout.MAX_KEYS,saved!!.size);assertEquals(ToolbarKey.PASTE,saved!!.first());assertEquals(ToolbarKey.BACKSPACE,saved!![5])
             assertFalse(ToolbarKey.ESCAPE in saved!!);assertFalse(ToolbarKey.ENTER in saved!!)
         }
     }
     @Test fun paletteNamesTheEffectOfTheNextTap() {
         var saved: List<ToolbarKey>? = null
         ui.setContent { ConcertinaTheme(true, ThemeCatalog.defaults.first { it.dark }) {
-            SingleRowEditor( { saved = it }, {})
+            SingleRowEditor({ saved = it }, {}, ToolbarLayout.defaults + ToolbarKey.ALT)
         } }
         ui.onNodeWithText("Replace Escape").assertIsDisplayed()
-        ui.onNodeWithText("Reset defaults").assertIsNotEnabled()
-        ui.onNodeWithContentDescription("Toolbar slot 3: Alt").performClick()
+        ui.onNodeWithText("Reset defaults").assertIsEnabled()
+        ui.onNodeWithContentDescription("Toolbar slot 10: Alt").performClick()
         ui.onNodeWithText("Replace Alt").assertIsDisplayed()
         ui.onNodeWithText("Functions").performClick()
         ui.onNodeWithContentDescription("Available button: Paste").performClick()
-        ui.onNodeWithContentDescription("Toolbar slot 3: Paste").assertIsSelected()
+        ui.onNodeWithContentDescription("Toolbar slot 10: Paste").assertIsSelected()
         ui.onNodeWithText("Replace Paste").assertIsDisplayed()
         ui.onNodeWithText("Remove button").performClick()
         ui.onNodeWithText("Add a button").assertIsDisplayed()
         ui.onNodeWithText("Keys").performClick()
         ui.onNodeWithContentDescription("Available button: Alt").performClick()
-        ui.onNodeWithContentDescription("Toolbar slot 7: Alt").assertIsSelected()
+        ui.onNodeWithContentDescription("Toolbar slot 10: Alt").assertIsSelected()
         ui.onNodeWithText("Replace Alt").assertIsDisplayed()
         ui.onNodeWithText("Save").performClick()
-        ui.runOnIdle { assertEquals(ToolbarLayout.defaults - ToolbarKey.ALT + ToolbarKey.ALT, saved) }
+        ui.runOnIdle { assertEquals(ToolbarLayout.defaults + ToolbarKey.ALT, saved) }
     }
 
     @Test fun newRowStartsAboveTheOriginalAndItsGripReordersMixedButtons() {
@@ -121,7 +123,7 @@ class KeyboardToolbarTest {
         assertEquals(ctrlHeight, arrowsHeight, 0.6f)
 
         ui.onNodeWithText("Functions").performClick()
-        val functionLabels = listOf("Paste", "Attach file", "Attach image", "Copy viewport")
+        val functionLabels = listOf("Prompt editor", "Fn menu", "Keyboard", "Paste", "Attach file", "Attach image", "Copy viewport")
         val heights = functionLabels.map { label ->
             ui.onNodeWithContentDescription("Available button: $label").assertIsDisplayed()
                 .getUnclippedBoundsInRoot().let { (it.bottom - it.top).value }
@@ -134,7 +136,7 @@ class KeyboardToolbarTest {
         ui.onNodeWithText("Save").performClick()
         ui.runOnIdle {
             assertEquals(
-                listOf(ToolbarKey.PASTE.id, ToolbarKey.ATTACH_FILE.id, ToolbarKey.ATTACH_IMAGE.id, ToolbarKey.COPY_VIEWPORT.id),
+                ToolbarLayout.actions.map { it.id } + listOf(ToolbarKey.PASTE.id, ToolbarKey.ATTACH_FILE.id, ToolbarKey.ATTACH_IMAGE.id, ToolbarKey.COPY_VIEWPORT.id),
                 saved.first().buttons,
             )
         }
@@ -165,15 +167,15 @@ class KeyboardToolbarTest {
         ui.onNodeWithText("Remove button").performClick()
         ui.onNodeWithText("Functions").performClick()
         ui.onNodeWithContentDescription("Available button: Paste").performClick()
-        val actions=ui.onNodeWithContentDescription("Toolbar slot 7: Paste").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+        val actions=ui.onNodeWithContentDescription("Toolbar slot 9: Paste").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
         ui.runOnIdle {actions.first {it.label=="Move left"}.action()}
-        ui.onNodeWithContentDescription("Toolbar slot 6: Paste").assertExists()
+        ui.onNodeWithContentDescription("Toolbar slot 8: Paste").assertExists()
         ui.onNodeWithContentDescription("Toolbar slot 1: Ctrl").performTouchInput {down(center);advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset(40f,0f));cancel()}
         ui.onNodeWithContentDescription("Toolbar slot 1: Ctrl").assertExists()
         ui.onNodeWithText("Save").performClick()
-        ui.runOnIdle {assertEquals(7,saved!!.size);assertEquals(ToolbarKey.PASTE,saved!![5])}
+        ui.runOnIdle {assertEquals(ToolbarLayout.defaults.size,saved!!.size);assertEquals(ToolbarKey.PASTE,saved!![7])}
     }
-    @Test fun previewKeepsFixedControlsVisibleAndNoninteractiveWhenKeysOverflow() {
+    @Test fun trailingFnAndKeyboardStayVisibleWhenKeysOverflowAndCanBeRemoved() {
         var direction by mutableStateOf(LayoutDirection.Ltr)
         ui.setContent {ConcertinaTheme(false,ThemeCatalog.defaults[1]) {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale=2f),
@@ -186,21 +188,18 @@ class KeyboardToolbarTest {
         val rail=ui.onNodeWithContentDescription("Your toolbar drop area").getUnclippedBoundsInRoot()
         assertTrue(addRow.bottom<=rail.top)
         assertTrue(rail.bottom<=removeButton.top)
-        for (description in listOf("Fn, fixed toolbar control","Keyboard, fixed toolbar control")) {
-            val control=ui.onNodeWithContentDescription(description).assertIsDisplayed().assertHasNoClickAction()
-            val bounds=control.getUnclippedBoundsInRoot()
-            assertEquals(48f,(bounds.right-bounds.left).value,.6f)
-            assertEquals(48f,(bounds.bottom-bounds.top).value,.6f)
-        }
-        ui.onNodeWithContentDescription("Toolbar slot 7: Enter").performScrollTo().assertIsDisplayed()
-        ui.onNodeWithContentDescription("Fn, fixed toolbar control").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Keyboard, fixed toolbar control").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Toolbar slot 6: Enter").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("Toolbar slot 8: Fn menu").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Toolbar slot 9: Keyboard").assertIsDisplayed()
 
         ui.runOnIdle { direction = LayoutDirection.Rtl }
         ui.onNodeWithContentDescription("Toolbar slot 1: Escape").performScrollTo().assertIsDisplayed()
-        val fn = ui.onNodeWithContentDescription("Fn, fixed toolbar control").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val keyboard = ui.onNodeWithContentDescription("Keyboard, fixed toolbar control").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val fn = ui.onNodeWithContentDescription("Toolbar slot 8: Fn menu").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val keyboard = ui.onNodeWithContentDescription("Toolbar slot 9: Keyboard").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(keyboard.right <= fn.left)
+        ui.onNodeWithContentDescription("Toolbar slot 9: Keyboard").performClick()
+        ui.onNodeWithText("Remove button").performClick()
+        ui.onNodeWithContentDescription("Toolbar slot 9: Keyboard").assertDoesNotExist()
     }
 
     @Test fun paletteTilesUseTheSameMinimumHeightAtLargeText() {

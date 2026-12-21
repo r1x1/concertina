@@ -52,6 +52,7 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
     isActive: (ToolbarButton) -> Boolean,
     onActivate: (ToolbarButton) -> Unit,
     onPrompt: ((Int) -> Unit)? = null,
+    modifier: Modifier = Modifier.width(48.dp),
 ) {
     var menu by remember(target) { mutableStateOf(ExtraKeysMenu.CLOSED) }
     var highlighted by remember(target) { mutableStateOf<String?>(null) }
@@ -77,12 +78,11 @@ private enum class ExtraKeysMenu { CLOSED, TAPPED, HELD, ARROWS }
         activate(item)
     }
     val colors = MaterialTheme.colorScheme
-    val activePalette = rememberDockKeyPalette(active = expanded, readable = true)
-    val keyPalette = if (expanded) activePalette else colors.idleToolbarActionPalette()
-    Box {
+    val keyPalette = rememberDockKeyPalette(active = expanded, readable = true)
+    Box(modifier) {
         Box(
             Modifier
-                .toolbarActionKey(keyPalette)
+                .dockKeySurface(keyPalette)
                 .onGloballyPositioned {
                     trigger = it
                     screenAnchor = Rect(it.localToScreen(Offset.Zero), it.size.toSize())

@@ -24,7 +24,7 @@ class PaneInputRowTest {
         ui.runOnIdle {
             model=RexModel(application,preferences)
             store.put("model",model)
-            model.changeToolbar(listOf(ToolbarRow("enter", listOf(ToolbarKey.ENTER.id))))
+            model.changeToolbar(listOf(ToolbarRow("enter", listOf(ToolbarKey.ENTER.id, ToolbarKey.FN.id, ToolbarKey.KEYBOARD.id))))
             model.changeSeparateSendAndNewline(true)
             model.changeEnterSubmits(true)
         }
@@ -46,7 +46,7 @@ class PaneInputRowTest {
             ui.onNodeWithText("Customize toolbar").assertDoesNotExist()
             androidx.test.espresso.Espresso.pressBack()
 
-            ui.runOnIdle {model.changeToolbar(emptyList())}
+            ui.runOnIdle {model.changeToolbar(listOf(ToolbarRow("fn", listOf(ToolbarKey.FN.id))))}
             ui.onNodeWithContentDescription("Send prompt").assertDoesNotExist()
             ui.onNodeWithContentDescription("More terminal keys").performClick()
             ui.onNodeWithText("Send prompt").assertDoesNotExist()
@@ -66,7 +66,7 @@ class PaneInputRowTest {
         ui.runOnIdle {
             model=RexModel(application,preferences)
             store.put("model",model)
-            model.changeToolbar(listOf(ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id, ToolbarKey.ENTER.id))))
+            model.changeToolbar(listOf(ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id, ToolbarKey.ENTER.id, ToolbarKey.FN.id, ToolbarKey.KEYBOARD.id))))
             model.changeSeparateSendAndNewline(true)
             model.changeEnterSubmits(false)
         }
@@ -89,7 +89,7 @@ class PaneInputRowTest {
         }
     }
 
-    @Test fun savedToolbarRowsShowKeysShortcutsAndMacrosAboveTheFixedControls() {
+    @Test fun savedToolbarRowsShowKeysShortcutsAndMacrosInTheirOwnRows() {
         val application = ApplicationProvider.getApplicationContext<Application>()
         val preferences = "pane-input-rows-${System.nanoTime()}"
         val store = ViewModelStore()
@@ -105,7 +105,7 @@ class PaneInputRowTest {
                 ToolbarRow("mixed", listOf(ToolbarKey.TAB.id, shortcut.id, macro.id, ToolbarKey.F1.id, ToolbarKey.F2.id)),
                 ToolbarRow("navigation", listOf(ToolbarKey.HOME.id)),
                 ToolbarRow("empty"),
-                ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id)),
+                ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id, ToolbarKey.FN.id, ToolbarKey.KEYBOARD.id)),
             ))
             model = RexModel(application, preferences)
             store.put("model", model)
@@ -150,7 +150,7 @@ class PaneInputRowTest {
         val model = ui.runOnUiThread {
             RexModel(application, preferences).also {
                 store.put("model", it)
-                it.changeToolbar(listOf(ToolbarRow("tools", listOf("paste"))))
+                it.changeToolbar(listOf(ToolbarRow("tools", listOf("paste", "fn"))))
                 it.changeFnMenu(listOf(FnMenuSection("tools", "Tools", listOf("copy-viewport"))))
             }
         }
@@ -170,6 +170,39 @@ class PaneInputRowTest {
                 ui.runOnIdle { model.activeClient.cancelKeyRepeats() }
             }
             ui.runOnIdle { assertEquals(listOf("paste", "copy", "paste", "copy"), calls) }
+        } finally {
+            ui.runOnIdle { store.clear() }
+            application.deleteSharedPreferences(preferences)
+        }
+    }
+
+    @Test fun savedToolbarsGainTheOldFixedButtonsOnceAndAnEmptyToolbarTakesNoSpace() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = "pane-input-upgrade-${System.nanoTime()}"
+        val store = ViewModelStore()
+        application.getSharedPreferences(preferences, 0).edit().putString("keyboard_toolbar", "escape,tab").commit()
+        fun open(key: String) = ui.runOnIdle { RexModel(application, preferences).also { store.put(key, it) } }
+        try {
+            val upgraded = open("upgraded")
+            assertEquals(listOf("escape", "tab", "write", "fn", "keyboard"), upgraded.toolbarRows.single().buttons)
+            var writes = 0
+            ui.setContent {
+                ConcertinaTheme(false, ThemeCatalog.defaults[1]) {
+                    PaneInputRow(upgraded, upgraded.activeClient, AppState(), controlled = true, ready = true, keyboard = false,
+                        onKeyboard = {}, paste = { false }, onWrite = { writes++ }, onKeyboardSettings = {})
+                }
+            }
+            ui.onNodeWithContentDescription("Write a prompt").performClick()
+            ui.runOnIdle { assertEquals(1, writes); upgraded.changeToolbar(emptyList()) }
+            for (label in listOf("Write a prompt", "More terminal keys", "Show keyboard")) {
+                ui.onNodeWithContentDescription(label).assertDoesNotExist()
+            }
+            assertEquals(emptyList<String>(), open("reopened").toolbarRows.single().buttons)
+            val saved = application.getSharedPreferences(preferences, 0)
+            saved.edit().clear().commit()
+            repeat(2) { assertEquals(ToolbarLayout.defaultRows, open("new install $it").toolbarRows) }
+            saved.edit().remove("toolbar_rows").commit()
+            assertEquals(ToolbarLayout.addActions(ToolbarLayout.oldDefaultRows), open("never edited").toolbarRows)
         } finally {
             ui.runOnIdle { store.clear() }
             application.deleteSharedPreferences(preferences)
@@ -241,7 +274,7 @@ class PaneInputRowTest {
                 assertEquals(listOf("copy viewport", "paste", "attach file", "attach image"), calls)
                 calls.clear()
                 model.changeFnMenu(listOf(FnMenuSection("actions", "Actions", model.toolbarRows.single().buttons)))
-                model.changeToolbar(emptyList())
+                model.changeToolbar(listOf(ToolbarRow("fn", listOf(ToolbarKey.FN.id))))
                 controlled = false
             }
             val fn = ui.onNodeWithContentDescription("More terminal keys")

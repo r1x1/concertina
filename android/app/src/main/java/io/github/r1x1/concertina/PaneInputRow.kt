@@ -65,6 +65,7 @@ internal val RepeatToolbarKeys = setOf(
             ToolbarKey.SHIFT -> client.toggleShift()
             ToolbarKey.ALT -> client.toggleAlt()
             ToolbarKey.WRITE -> onWrite()
+            ToolbarKey.KEYBOARD -> onKeyboard()
             ToolbarKey.PASTE -> paste()
             ToolbarKey.ATTACH_FILE -> onAttachFile()
             ToolbarKey.ATTACH_IMAGE -> onAttachImage()
@@ -74,7 +75,7 @@ internal val RepeatToolbarKeys = setOf(
                 if (action == enterAction(client.state.value)) client.toolbarEnter(action, target)
             }
             ToolbarKey.NEWLINE -> client.toolbarEnter(ToolbarEnterAction.NEWLINE, target)
-            ToolbarKey.ARROWS -> Unit // Each surface opens its own directional pad.
+            ToolbarKey.ARROWS, ToolbarKey.FN -> Unit // These open their own popups.
             is ToolbarButton.Shortcut -> client.controlShortcut(item.shortcut.keys, target)
             is ToolbarButton.Macro -> client.macroForTarget(item.macro, target)
             is ToolbarKey -> {
@@ -93,64 +94,68 @@ internal val RepeatToolbarKeys = setOf(
             model.toolbarRows.map { row -> row.id to row.buttons.mapNotNull(catalog::get) }
                 .filter { (_, buttons) -> buttons.isNotEmpty() }
         }
-        val topRows = rows.dropLast(1)
-        // Agents always get this key. Placing it in the toolbar or Fn menu replaces the fixed one.
-        val showWrite = state.programs[state.selectedBlock]?.takesPrompts == true &&
-            model.toolbarRows.none { ToolbarKey.WRITE.id in it.buttons } && model.fnMenu.none { ToolbarKey.WRITE.id in it.buttons }
-        BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
-            val fixedHeight = ToolbarRowHeight + ToolbarVerticalPadding * 2 + ToolbarRowGap
-            val extraHeight = maxOf(ToolbarRowHeight, maxHeight * .45f - fixedHeight)
-            Column(Modifier.padding(bottom = ToolbarVerticalPadding)) {
-                HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
-                Spacer(Modifier.height(ToolbarVerticalPadding))
-                if (topRows.isNotEmpty()) {
-                    Column(
-                        Modifier.heightIn(max = extraHeight).verticalScroll(rememberScrollState(), reverseScrolling = true),
-                        verticalArrangement = Arrangement.spacedBy(ToolbarRowGap),
-                    ) {
-                        topRows.forEach { (id, buttons) ->
-                            key(id) {
-                                Row(Modifier.toolbarRow()) {
-                                    ShortcutKeyRail(
-                                        buttons, model, client, target, controlled, ready, visualControlled, visualReady,
-                                        keyboard, action, activate,
-                                        Modifier.weight(1f).fillMaxHeight(),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(ToolbarRowGap))
-                }
-                Row(
-                    Modifier.toolbarRow(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(ToolbarActionGap),
-                ) {
-                    val lastRow = rows.lastOrNull()
-                    if (lastRow != null) {
-                        key(lastRow.first) {
-                            ShortcutKeyRail(
-                                lastRow.second, model, client, target, controlled, ready, visualControlled, visualReady,
-                                keyboard, action, activate,
-                                Modifier.weight(1f).fillMaxHeight(),
-                            )
-                        }
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    if (showWrite) DockKey(
-                        label = ToolbarKey.WRITE.label,
+        if (rows.isEmpty()) return@KeyboardToolbarTheme
+        val rail: @Composable (List<ToolbarButton>) -> Unit = { buttons ->
+            ToolbarRail(buttons, Modifier.toolbarRow()) { _, item, itemModifier ->
+                when (item) {
+                    ToolbarKey.CONTROL -> ControlDockKey(
                         enabled = controlled,
-                        description = if (hasDraft) "Continue writing" else "Write a prompt",
-                        modifier = Modifier.width(48.dp).fillMaxHeight(),
-                        icon = ToolbarKey.WRITE.icon,
+                        active = client.controlModifier,
+                        readable = visualReady,
+                        modifier = itemModifier,
+                        onToggle = client::toggleControl,
+                        onPress = client::pressCtrl,
+                        onRelease = client::releaseCtrl,
+                        used = client.controlUsed,
+                        onShortcut = { client.controlShortcut(it, target) },
+                        gesture = model.shortcutGesture,
+                        shortcuts = model.controlItems,
+                        inputKey = target,
+                    )
+                    ToolbarKey.SHIFT -> ModifierDockKey(
+                        key = ToolbarKey.SHIFT,
+                        enabled = controlled,
+                        active = client.shiftModifier,
+                        modifier = itemModifier,
+                        onToggle = client::toggleShift,
+                        onPress = client::pressShift,
+                        onRelease = client::releaseShift,
+                        readable = visualControlled,
+                        inputKey = target,
+                    )
+                    ToolbarKey.ALT -> ModifierDockKey(
+                        key = ToolbarKey.ALT,
+                        enabled = controlled,
+                        active = client.altModifier,
+                        modifier = itemModifier,
+                        readable = visualControlled,
+                        inputKey = target,
+                        onToggle = client::toggleAlt,
+                        onPress = client::pressAlt,
+                        onRelease = client::releaseAlt,
+                    )
+                    ToolbarKey.ARROWS -> ArrowJoystickDockKey(
+                        enabled = controlled,
+                        modifier = itemModifier,
+                        onKey = { client.keyForTarget(it, target) },
+                        readable = visualReady,
+                        inputKey = target,
+                        keyboardVisible = keyboard,
+                        useJoystick = model.arrowJoystickEnabled,
+                        onPrompt = client::scrollPrompt.takeIf { client.hasSemanticPrompts },
+                    )
+                    ToolbarKey.WRITE -> DockKey(
+                        label = item.keyCap,
+                        enabled = controlled,
+                        description = if (hasDraft) "Continue prompt" else "Write a prompt",
+                        modifier = itemModifier,
+                        icon = item.icon,
                         readable = visualControlled,
                         accented = hasDraft,
                         inputKey = target,
-                        onClick = { activate(ToolbarKey.WRITE) },
+                        onClick = { activate(item) },
                     )
-                    ExtraKeysButton(
+                    ToolbarKey.FN -> ExtraKeysButton(
                         controlled = controlled,
                         target = target,
                         sections = model.fnMenu,
@@ -167,145 +172,105 @@ internal val RepeatToolbarKeys = setOf(
                         },
                         onActivate = activate,
                         onPrompt = client::scrollPrompt.takeIf { client.hasSemanticPrompts },
+                        modifier = itemModifier,
                     )
-                    TerminalKeyboardButton(
+                    ToolbarKey.KEYBOARD -> TerminalKeyboardButton(
                         controlled = controlled,
                         enabled = ready,
                         keyboardVisible = keyboard,
                         readable = visualReady,
                         inputKey = target,
+                        modifier = itemModifier,
                         onSettings = onKeyboardSettings,
                         onClick = onKeyboard,
+                    )
+                    ToolbarKey.COPY_VIEWPORT -> DockKey(
+                        label = item.keyCap,
+                        enabled = ready || client.hasScreen,
+                        description = item.label,
+                        modifier = itemModifier,
+                        icon = item.icon,
+                        readable = visualReady || client.hasScreen,
+                        onClick = { activate(item) },
+                    )
+                    ToolbarKey.ENTER -> DockKey(
+                        label = action.label,
+                        enabled = controlled,
+                        description = action.label,
+                        modifier = itemModifier,
+                        icon = action.icon,
+                        readable = visualControlled,
+                        accented = action == ToolbarEnterAction.SEND,
+                        onClick = { activate(item) },
+                    )
+                    else -> DockKey(
+                        label = item.keyCap,
+                        enabled = controlled,
+                        description = item.label,
+                        modifier = itemModifier,
+                        icon = item.icon.takeIf { item.showsIcon },
+                        readable = visualControlled,
+                        inputKey = target,
+                        repeat = item in RepeatToolbarKeys,
+                        onClick = { activate(item) },
                     )
                 }
             }
         }
+        BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
+            val lastRowHeight = ToolbarRowHeight + ToolbarVerticalPadding * 2 + ToolbarRowGap
+            val extraHeight = maxOf(ToolbarRowHeight, maxHeight * .45f - lastRowHeight)
+            Column(Modifier.padding(bottom = ToolbarVerticalPadding)) {
+                HorizontalDivider(thickness = 0.5.dp, color = colors.outline.copy(alpha = 0.45f))
+                Spacer(Modifier.height(ToolbarVerticalPadding))
+                if (rows.size > 1) {
+                    Column(
+                        Modifier.heightIn(max = extraHeight).verticalScroll(rememberScrollState(), reverseScrolling = true),
+                        verticalArrangement = Arrangement.spacedBy(ToolbarRowGap),
+                    ) {
+                        rows.dropLast(1).forEach { (id, buttons) -> key(id) { rail(buttons) } }
+                    }
+                    Spacer(Modifier.height(ToolbarRowGap))
+                }
+                rows.last().let { (id, buttons) -> key(id) { rail(buttons) } }
+            }
+        }
     }
 }
 
-@Composable private fun ShortcutKeyRail(
+/** One toolbar row, shared by the terminal and the toolbar editor. */
+@Composable internal fun ToolbarRail(
     keys: List<ToolbarButton>,
-    model: RexModel,
-    client: RexConnection,
-    target: String,
-    controlled: Boolean,
-    ready: Boolean,
-    visualControlled: Boolean,
-    visualReady: Boolean,
-    keyboard: Boolean,
-    enterAction: ToolbarEnterAction,
-    onActivate: (ToolbarButton) -> Unit,
     modifier: Modifier,
+    button: @Composable (index: Int, item: ToolbarButton, modifier: Modifier) -> Unit,
 ) {
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(modifier) {
-        val plan = remember(keys, maxWidth, fontScale) {
-            ToolbarRailLayout.plan(keys, maxWidth.value, fontScale)
-        }
-        val scroll = rememberScrollState()
-        val rowModifier = if (plan.scrollable) {
-            Modifier.fillMaxSize().horizontalScroll(scroll)
-        } else {
-            Modifier.fillMaxSize()
-        }
-        Row(
-            rowModifier,
-            horizontalArrangement = Arrangement.spacedBy(plan.gapDp.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (item in keys) {
-                key(item.id) {
-                    val itemModifier = if (plan.scrollable) {
-                        Modifier.width(ToolbarRailLayout.scrollKeyWidthDp(item, fontScale).dp).fillMaxHeight()
-                    } else {
-                        Modifier.weight(1f).fillMaxHeight()
-                    }
-                    when (item) {
-                        ToolbarKey.CONTROL -> ControlDockKey(
-                            enabled = controlled,
-                            active = client.controlModifier,
-                            readable = visualReady,
-                            modifier = itemModifier,
-                            onToggle = client::toggleControl,
-                            onPress = client::pressCtrl,
-                            onRelease = client::releaseCtrl,
-                            used = client.controlUsed,
-                            onShortcut = { client.controlShortcut(it, target) },
-                            gesture = model.shortcutGesture,
-                            shortcuts = model.controlItems,
-                            inputKey = target,
-                        )
-                        ToolbarKey.SHIFT -> ModifierDockKey(
-                            key = ToolbarKey.SHIFT,
-                            enabled = controlled,
-                            active = client.shiftModifier,
-                            modifier = itemModifier,
-                            onToggle = client::toggleShift,
-                            onPress = client::pressShift,
-                            onRelease = client::releaseShift,
-                            readable = visualControlled,
-                            inputKey = target,
-                        )
-                        ToolbarKey.ALT -> ModifierDockKey(
-                            key = ToolbarKey.ALT,
-                            enabled = controlled,
-                            active = client.altModifier,
-                            modifier = itemModifier,
-                            readable = visualControlled,
-                            inputKey = target,
-                            onToggle = client::toggleAlt,
-                            onPress = client::pressAlt,
-                            onRelease = client::releaseAlt,
-                        )
-                        ToolbarKey.ARROWS -> ArrowJoystickDockKey(
-                            enabled = controlled,
-                            modifier = itemModifier,
-                            onKey = { client.keyForTarget(it, target) },
-                            readable = visualReady,
-                            inputKey = target,
-                            keyboardVisible = keyboard,
-                            useJoystick = model.arrowJoystickEnabled,
-                            onPrompt = client::scrollPrompt.takeIf { client.hasSemanticPrompts },
-                        )
-                        ToolbarKey.COPY_VIEWPORT -> DockKey(
-                            label = item.keyCap,
-                            enabled = ready || client.hasScreen,
-                            description = item.label,
-                            modifier = itemModifier,
-                            icon = item.icon,
-                            readable = visualReady || client.hasScreen,
-                            onClick = { onActivate(item) },
-                        )
-                        ToolbarKey.ENTER -> DockKey(
-                            label = enterAction.label,
-                            enabled = controlled,
-                            description = enterAction.label,
-                            modifier = itemModifier,
-                            icon = enterAction.icon,
-                            readable = visualControlled,
-                            accented = enterAction == ToolbarEnterAction.SEND,
-                            onClick = { onActivate(item) },
-                        )
-                        else -> DockKey(
-                            label = item.keyCap,
-                            enabled = controlled,
-                            description = item.label,
-                            modifier = itemModifier,
-                            icon = item.icon.takeIf { item.showsIcon },
-                            readable = visualControlled,
-                            inputKey = target,
-                            repeat = item in RepeatToolbarKeys,
-                            onClick = { onActivate(item) },
-                        )
-                    }
-                }
+        val plan = remember(keys, maxWidth, fontScale) { ToolbarRailLayout.plan(keys, maxWidth.value, fontScale) }
+        val gap = Arrangement.spacedBy(plan.gapDp.dp)
+        @Composable fun Keys(range: IntRange, keyModifier: (ToolbarButton) -> Modifier) {
+            for (index in range) {
+                val item = keys[index]
+                key(item.id) { button(index, item, keyModifier(item).fillMaxHeight()) }
             }
         }
-        if (plan.scrollable) ToolbarRailFades(scroll)
+        Row(Modifier.fillMaxSize(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+            if (plan.scrollable) {
+                val fixedWidth = { item: ToolbarButton -> Modifier.width(ToolbarRailLayout.scrollKeyWidthDp(item, fontScale).dp) }
+                val firstPinned = keys.size - plan.pinned
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    val scroll = rememberScrollState()
+                    Row(Modifier.fillMaxSize().horizontalScroll(scroll), horizontalArrangement = gap,
+                        verticalAlignment = Alignment.CenterVertically) { Keys(0 until firstPinned, fixedWidth) }
+                    ToolbarRailFades(scroll)
+                }
+                Keys(firstPinned until keys.size, fixedWidth)
+            } else Keys(keys.indices) { Modifier.weight(1f) }
+        }
     }
 }
 
-@Composable internal fun BoxScope.ToolbarRailFades(scroll: ScrollState) {
+@Composable private fun BoxScope.ToolbarRailFades(scroll: ScrollState) {
     val surface = MaterialTheme.colorScheme.surfaceContainer
     val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
     val startFade = listOf(surface, Color.Transparent)

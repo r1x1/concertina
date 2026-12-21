@@ -208,7 +208,7 @@ class KeyboardBarTest {
         val model = ui.runOnIdle {
             RexModel(application, preferences).also {
                 store.put("dock", it)
-                it.changeToolbar(listOf(ToolbarRow("keys", listOf(ToolbarKey.CONTROL.id, ToolbarKey.ARROWS.id))))
+                it.changeToolbar(listOf(ToolbarRow("keys", listOf(ToolbarKey.CONTROL.id, ToolbarKey.ARROWS.id, ToolbarKey.FN.id, ToolbarKey.KEYBOARD.id))))
                 it.activeClient.close()
             }
         }
@@ -243,7 +243,7 @@ class KeyboardBarTest {
             assertEquals(7f, (dock.right - lastKey.right).value, .6f)
             assertEquals(5.5f, (lastKey.top - dock.top).value, .6f) // Includes the divider.
             assertEquals(5f, (dock.bottom - lastKey.bottom).value, .6f)
-            assertEquals(5f, (lastKey.left - fnBounds.right).value, .6f)
+            assertEquals(4f, (lastKey.left - fnBounds.right).value, .6f)
             assertEquals(48f, (lastKey.bottom - lastKey.top).value, .6f)
             fn.assertIsEnabled().performClick()
             f12.assertIsEnabled()
@@ -408,7 +408,7 @@ class KeyboardBarTest {
         val model = ui.runOnIdle {
             RexModel(application, preferences).also {
                 store.put("dock", it)
-                it.changeToolbar(listOf(ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id, ToolbarKey.ENTER.id))))
+                it.changeToolbar(listOf(ToolbarRow("keys", listOf(ToolbarKey.ESCAPE.id, ToolbarKey.ENTER.id, ToolbarKey.FN.id, ToolbarKey.KEYBOARD.id))))
             }
         }
         try {
@@ -427,15 +427,14 @@ class KeyboardBarTest {
             val fnBounds = ui.onNodeWithContentDescription("More terminal keys").getUnclippedBoundsInRoot()
             val keyboardBounds = ui.onNodeWithContentDescription("Show keyboard").getUnclippedBoundsInRoot()
             assertEquals((escBounds.right - escBounds.left).value, (enterBounds.right - enterBounds.left).value, 1.5f)
-            assertTrue("Shortcut keys should expand to fill the rail", (escBounds.right - escBounds.left).value > 80f)
-            assertTrue("Last shortcut key should reach the Fn button", (fnBounds.left - enterBounds.right).value < 24f)
+            assertTrue("Keys should expand to fill the row", (escBounds.right - escBounds.left).value > 70f)
             for (bounds in listOf(fnBounds, keyboardBounds)) {
-                assertEquals(48f, (bounds.right - bounds.left).value, 0.6f)
+                assertEquals((escBounds.right - escBounds.left).value, (bounds.right - bounds.left).value, 1.5f)
                 assertEquals(48f, (bounds.bottom - bounds.top).value, 0.6f)
             }
 
-            ui.runOnIdle { model.changeToolbar(listOf(ToolbarLayout.defaultRows.single().let { it.copy(buttons = it.buttons.dropLast(1) + ToolbarKey.F12.id) })) }
-            ui.onNodeWithContentDescription("Escape").assertIsDisplayed()
+            ui.runOnIdle { model.changeToolbar(listOf(ToolbarLayout.defaultRows.single().let { it.copy(buttons = listOf(ToolbarKey.F12.id) + it.buttons.drop(1)) })) }
+            ui.onNodeWithContentDescription("Enter").performScrollTo().assertIsDisplayed()
             ui.onNodeWithContentDescription("F12").performScrollTo().assertIsDisplayed()
             ui.onNodeWithContentDescription("More terminal keys").assertIsDisplayed()
             ui.onNodeWithContentDescription("Show keyboard").assertIsDisplayed()
