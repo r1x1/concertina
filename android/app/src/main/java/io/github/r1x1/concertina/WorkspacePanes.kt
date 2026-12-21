@@ -272,7 +272,8 @@ private fun workspacePaneInfo(
     }
     if (moving && window != null) {
         MoveTabDialog(title, state.tabDestinations(window.id), window.blocks.any { it.id == selected }, ready,
-            onMove = { client.transferTab(state.selectedSession, window.id, it) },
+            tabs = state.paneCatalog?.tabs.orEmpty(),
+            onMove = { session, before -> client.transferTab(state.selectedSession, window.id, session, before) },
             onClose = { moving = false })
     }
     rename?.let { target ->

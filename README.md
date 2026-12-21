@@ -49,7 +49,7 @@ Concertina is an independent, unofficial client for Superlogical Rex. It runs on
 ## Requirements
 
 - **Android device**: ARM64 (`arm64-v8a`) phone or tablet running **Android 9 (API 28)** or newer.
-- **Rex server**: A reachable Superlogical Rex server supporting API revision 7 or later. Features such as file uploads (rev 11+), port forwarding (rev 14+), pane close undo (rev 23+), and session bootstrap (rev 37) activate automatically when supported by the server. See the [Protocol reference](android/PROTOCOL.md) for details.
+- **Rex server**: A reachable Superlogical Rex server supporting API revision 7 or later. Features such as session bootstrap (rev 8+), file uploads (rev 11+), port forwarding (rev 14+), moving tabs between sessions (rev 22+), and pane close undo (rev 23+) activate automatically when supported by the server. See the [Protocol reference](android/PROTOCOL.md) for details.
 
 ## Installation
 

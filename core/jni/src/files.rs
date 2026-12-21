@@ -12,7 +12,7 @@ async fn list(value: &Value) -> Result<Value> {
     let required = |key: &str| value[key].as_str().context("Missing listing field");
     let endpoint = Endpoint::new(required("endpoint")?, Duration::from_secs(10))?;
     let (session, pane) = (required("session")?, required("block")?);
-    let mut control = Control::connect_workspace(endpoint, None).await?;
+    let mut control = Control::connect_helper(endpoint, 37).await?;
     control.attach(session).await?;
     let mut path = required("path")?.to_owned();
     // Rex on Windows sees the cwd of wsl.exe. Resolve OSC 7 directly, never

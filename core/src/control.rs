@@ -12,9 +12,13 @@ use std::{
 use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::Message;
 
+pub const BOOTSTRAP_TICKETS_API_REVISION: u64 = 8;
+pub const TRANSFER_WINDOW_API_REVISION: u64 = 22;
 pub const UNDO_CLOSE_API_REVISION: u64 = 23;
 pub const PROGRAM_RESUME_API_REVISION: u64 = 24;
-pub const WORKSPACE_API_REVISION: u64 = 37;
+pub const IDEMPOTENT_CREATION_API_REVISION: u64 = 26;
+pub const TIMED_UNDO_API_REVISION: u64 = 33;
+pub const WORKSPACE_API_REVISION: u64 = 57;
 
 pub fn redact(value: &mut Value) {
     match value {
@@ -119,22 +123,27 @@ pub struct Control {
 }
 impl Control {
     pub async fn connect(endpoint: Endpoint, token: Option<&str>, trace: Trace) -> Result<Self> {
-        Self::connect_revision(endpoint, token, trace, 9).await
+        Self::connect_revision(endpoint, token, trace, 9, "other").await
     }
     pub async fn connect_workspace(endpoint: Endpoint, token: Option<&str>) -> Result<Self> {
-        Self::connect_revision(endpoint, token, Trace::default(), WORKSPACE_API_REVISION).await
+        Self::connect_revision(endpoint, token, Trace::default(), WORKSPACE_API_REVISION, "app").await
+    }
+    /// Only interactive workspaces can answer Rex prompts. A second app identity
+    /// for a transfer or status read would also receive those requests.
+    pub async fn connect_helper(endpoint: Endpoint, revision: u64) -> Result<Self> {
+        Self::connect_revision(endpoint, None, Trace::default(), revision, "other").await
     }
     /// Uploads use their own connection so revision 11 never changes the live terminal contract.
     pub async fn connect_upload(endpoint: Endpoint) -> Result<Self> {
-        Self::connect_revision(endpoint, None, Trace::default(), 11).await
+        Self::connect_helper(endpoint, 11).await
     }
     pub async fn connect_download(endpoint: Endpoint) -> Result<Self> {
-        Self::connect_revision(endpoint, None, Trace::default(), 19).await
+        Self::connect_helper(endpoint, 19).await
     }
     pub async fn connect_forward(endpoint: Endpoint, token: Option<&str>) -> Result<Self> {
-        Self::connect_revision(endpoint, token, Trace::default(), 14).await
+        Self::connect_revision(endpoint, token, Trace::default(), 14, "other").await
     }
-    async fn connect_revision(endpoint: Endpoint, token: Option<&str>, trace: Trace, revision: u64) -> Result<Self> {
+    async fn connect_revision(endpoint: Endpoint, token: Option<&str>, trace: Trace, revision: u64, kind: &str) -> Result<Self> {
         let mut ws = endpoint.open("/api/control", CONTROL).await?;
         let platform = match std::env::consts::OS {
             "macos" => "macos",
@@ -142,7 +151,7 @@ impl Control {
             _ => "other",
         };
         // Older servers can negotiate down to revision 7.
-        let mut hello = json!({"type":"hello","api_revision":revision,"api_min_revision":7,"client":{"kind":"app","name":"concertina","platform":platform,"version":env!("CARGO_PKG_VERSION")}});
+        let mut hello = json!({"type":"hello","api_revision":revision,"api_min_revision":7,"client":{"kind":kind,"name":"concertina","platform":platform,"version":env!("CARGO_PKG_VERSION")}});
         if let Some(token) = token {
             hello["reconnect_token"] = json!(token);
         }
@@ -190,6 +199,10 @@ impl Control {
         let mut v = self.welcome.clone();
         redact(&mut v);
         v
+    }
+    /// The revision selected for this socket can be lower than server.version.
+    pub fn revision(&self) -> u64 {
+        self.welcome["api_revision"].as_u64().unwrap_or_default()
     }
     pub fn token(&self) -> Option<&str> {
         self.welcome["client"]["reconnect_token"].as_str()
@@ -306,6 +319,40 @@ impl Control {
     pub async fn call(&mut self, method: &str, payload: Value) -> Result<Value> {
         let pending = self.start_call(method, payload).await?;
         self.finish_call(pending).await
+    }
+
+    /// Retry a missing creation reply once on the *same* connection. A server
+    /// error, failed write or disconnect is never a reason to create elsewhere.
+    pub async fn create(&mut self, method: &str, mut payload: Value) -> Result<Value> {
+        ensure!(
+            matches!(method, "session.create" | "session.new_window" | "session.new_split"
+                | "session.new_layer" | "session.new_block"),
+            "this operation cannot be retried"
+        );
+        if self.revision() < IDEMPOTENT_CREATION_API_REVISION {
+            return self.call(method, payload).await;
+        }
+        if payload.get("idempotency_key").is_none() {
+            let mut bytes = [0; 16];
+            getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("Could not create request ID"))?;
+            let id = u128::from_be_bytes(bytes);
+            payload["idempotency_key"] = json!(format!("concertina-{id:032x}"));
+        }
+        let pending = self.start_call(method, payload.clone()).await?;
+        let wait = async {
+            while !self.answered(&pending) {
+                self.pump().await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        };
+        match tokio::time::timeout_at(pending.deadline, wait).await {
+            Ok(result) => {
+                result?;
+                pending.receive().await
+            }
+            // Leave the first ID registered so the dispatcher accepts a late reply.
+            Err(_) => self.call(method, payload).await,
+        }
     }
 
     pub fn answered(&self, request: &PendingCall) -> bool {

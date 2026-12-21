@@ -62,12 +62,13 @@ internal class RexConnection(application: Application, private val scope: Corout
         pendingPaneOrder=PendingPaneOrder(current.selectedSession,window,++paneMoveSerial,order)
         return command("move_pane","session" to current.selectedSession,"window" to window,"id" to id,"before" to before.orEmpty(),"blocks" to org.json.JSONArray(old),"requestId" to paneMoveSerial)
     }
-    fun transferTab(source: String, tab: String, destination: String): Boolean {
+    fun transferTab(source: String, tab: String, destination: String, before: String? = null): Boolean {
         val current = state.value
         if (!visible || !foreground || navigationRequest.pending || current.selectedSession != source ||
-            current.tabDestinations(tab).none { it.id == destination }) return false
+            current.tabDestinations(tab).none { it.id == destination } ||
+            !current.canInsertTab(destination, before)) return false
         val active = current.windows.first { it.id == tab }.blocks.any { it.id == current.selectedBlock }
-        val args = arrayOf("session" to source, "id" to tab, "destination" to destination,
+        val args = arrayOf("session" to source, "id" to tab, "destination" to destination, "before" to before.orEmpty(),
             "connectionEpoch" to current.connectionEpoch)
         if (!active) return command("transfer_tab", *args)
 

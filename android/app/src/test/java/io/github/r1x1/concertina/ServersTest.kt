@@ -93,15 +93,16 @@ class ServersTest {
     }
 
     @Test fun serverMetadataIsParsedFromLiveStateAndAbsentFieldsStayOptional() {
-        val metadata = """{"version":"1.0.2","platform":"windows_amd64","apiRevision":37,"commit":"08104eed97bd","builtAt":"2026-12-07T23:10:15Z"}"""
+        val metadata = """{"version":"1.0.2","platform":"windows_amd64","apiRevision":57,"negotiatedRevision":37,"commit":"08104eed97bd","builtAt":"2026-12-07T23:10:15Z"}"""
         val info = AppState.parse("""{"serverInfo":$metadata}""").serverInfo
-        assertEquals(RexServerInfo("1.0.2","windows_amd64",37L,"08104eed97bd","2026-12-07T23:10:15Z"), info)
+        assertEquals(RexServerInfo("1.0.2","windows_amd64",57L,"08104eed97bd","2026-12-07T23:10:15Z",37L), info)
         assertTrue(info.windows)
         assertEquals("Windows · x86-64", info.platformLabel)
         assertEquals("08104eed97 · 2026-12-07", info.buildLabel)
         val old = AppState.parse("""{"serverVersion":"0.1.0"}""").serverInfo
         assertEquals("0.1.0", old.version)
         assertNull(old.apiRevision)
+        assertNull(old.negotiatedRevision)
         assertFalse(old.windows)
         assertFalse(RexServerInfo(platform = "darwin_arm64").windows)
     }

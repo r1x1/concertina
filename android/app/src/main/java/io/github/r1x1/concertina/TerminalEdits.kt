@@ -106,29 +106,37 @@ internal fun AppState.tabDestinations(tab: String): List<SessionItem> {
     return sessions.filter { it.id.isNotBlank() && it.id != selectedSession }
 }
 
+internal fun AppState.canInsertTab(destination: String, before: String?): Boolean =
+    before == null || paneCatalog?.tabs.orEmpty().any { it.session == destination && it.id == before }
+
 @Composable internal fun MoveTabDialog(
     title: String,
     destinations: List<SessionItem>,
     active: Boolean,
     enabled: Boolean,
-    onMove: (String) -> Boolean,
+    tabs: List<PaneCatalogTab>,
+    onMove: (String, String?) -> Boolean,
     onClose: () -> Unit,
 ) {
     var choice by remember { mutableStateOf<String?>(null) }
     var rejected by remember { mutableStateOf(false) }
     val destination = destinations.find { it.id == choice }
+    val placements = tabs.filter { it.session == choice }
+    var before by remember(choice) { mutableStateOf<String?>(null) }
+    val valid = before == null || placements.any { it.id == before }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Move to session") },
         text = {
-            MoveTabChoices(title, destinations, active, choice, rejected) {
+            MoveTabChoices(title, destinations, active, choice, rejected || !valid,
+                placements, before, onBefore = { before = it }) {
                 choice = it
                 rejected = false
             }
         },
         confirmButton = {
-            Button(enabled = enabled && destination != null, onClick = {
-                if (destination != null && onMove(destination.id)) onClose() else rejected = true
+            Button(enabled = enabled && valid && destination != null, onClick = {
+                if (destination != null && onMove(destination.id, before)) onClose() else rejected = true
             }) { Text("Move") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
@@ -141,6 +149,9 @@ internal fun AppState.tabDestinations(tab: String): List<SessionItem> {
     active: Boolean,
     choice: String?,
     rejected: Boolean,
+    placements: List<PaneCatalogTab> = emptyList(),
+    before: String? = null,
+    onBefore: (String?) -> Unit = {},
     onSelect: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -164,6 +175,24 @@ internal fun AppState.tabDestinations(tab: String): List<SessionItem> {
                         if (session.label.isBlank() || labels.getValue(session.label) > 1) {
                             Text(session.id, style = SettingsType.detail, color = colors.onSurfaceVariant)
                         }
+                    }
+                }
+            }
+        }
+        if (placements.isNotEmpty() || before != null) {
+            var expanded by remember(choice) { mutableStateOf(false) }
+            fun position(tab: PaneCatalogTab?) = if (tab == null) "At the end" else {
+                val number = placements.indexOf(tab) + 1
+                "Before $number · ${tab.label.ifBlank { "Tab" }}"
+            }
+            Box {
+                OutlinedButton(onClick = { expanded = true }) {
+                    Text(position(placements.find { it.id == before }), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                    for (tab in listOf(null) + placements) {
+                        DropdownMenuItem(text = { Text(position(tab), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            onClick = { expanded = false; onBefore(tab?.id) })
                     }
                 }
             }

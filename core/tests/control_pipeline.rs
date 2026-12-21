@@ -21,6 +21,14 @@ where
     F: FnOnce(Socket) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
+    peer_at(8, timeout, handler).await
+}
+
+async fn peer_at<F, Fut>(revision: u64, timeout: Duration, handler: F) -> (Endpoint, tokio::task::JoinHandle<()>)
+where
+    F: FnOnce(Socket) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
@@ -39,7 +47,7 @@ where
             serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
         assert_eq!(hello["type"], "hello");
         assert_eq!(hello["client"]["name"], "concertina");
-        ws.send(Message::Text(json!({"type":"welcome","protocol":CONTROL,"api_revision":8,"limits":{"max_message_bytes":65536},"client":{"id":"client:test","reconnect_token":"secret"}}).to_string().into())).await.unwrap();
+        ws.send(Message::Text(json!({"type":"welcome","protocol":CONTROL,"api_revision":revision,"limits":{"max_message_bytes":65536},"client":{"id":"client:test","reconnect_token":"secret"}}).to_string().into())).await.unwrap();
         handler(ws).await;
     });
     (
@@ -278,5 +286,45 @@ async fn bootstrap_discards_only_events_covered_by_the_snapshot() {
     control.call("session.bootstrap", json!({"event_scope":"all"})).await.unwrap();
     assert_eq!(control.events.len(), 1);
     assert_eq!(control.events[0]["seq"], 2);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn keyed_creation_retries_only_a_missing_reply_and_tolerates_late_responses() {
+    let (endpoint, server) = peer_at(26, Duration::from_millis(250), |mut ws| async move {
+        let a = request(&mut ws).await;
+        let retry = request(&mut ws).await;
+        assert_ne!(a["id"], retry["id"]);
+        assert!(a["payload"]["idempotency_key"].as_str().unwrap().starts_with("concertina-"));
+        assert_eq!(a["payload"], retry["payload"]);
+        for item in [&retry, &a] {
+            ws.send(Message::text(json!({"type":"response","id":item["id"],
+                "payload":{"window_id":"first"}}).to_string())).await.unwrap();
+        }
+        let next = request(&mut ws).await;
+        assert_ne!(next["payload"]["idempotency_key"], a["payload"]["idempotency_key"]);
+        ws.send(Message::text(json!({"type":"response","id":next["id"],
+            "error":{"code":"conflict","message":"Full","status":409}}).to_string())).await.unwrap();
+        assert!(ws.next().await.unwrap().unwrap().is_close());
+    }).await;
+    let mut c = Control::connect_workspace(endpoint, None).await.unwrap();
+    let create = "session.new_window";
+    assert_eq!(c.create(create, json!({})).await.unwrap()["window_id"], "first");
+    let error = c.create(create, json!({})).await.unwrap_err();
+    assert!(error.downcast_ref::<concertina_core::control::RpcError>().is_some());
+    assert!(c.create("session.transfer_window", json!({})).await.is_err());
+    c.close().await.unwrap();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn legacy_creations_are_sent_once_without_retry_keys() {
+    let (endpoint, server) = peer_at(25, Duration::from_millis(250), |mut ws| async move {
+        assert_eq!(request(&mut ws).await["payload"], json!({"label":"A"}));
+        assert!(ws.next().await.unwrap().unwrap().is_close());
+    }).await;
+    let mut c = Control::connect_workspace(endpoint, None).await.unwrap();
+    assert!(c.create("session.create", json!({"label":"A"})).await.is_err());
+    c.close().await.unwrap();
     server.await.unwrap();
 }

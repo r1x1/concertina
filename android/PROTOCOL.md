@@ -6,7 +6,7 @@ Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`.
 
 | Connection | Maximum | Feature requirements |
 | --- | ---: | --- |
-| Foreground workspace | 37 | Minimizing a floating pane requires 9, undoing a pane close requires 23, program resume **status** requires 24, and Concertina enables bootstrap and tab transfers at 37. |
+| Foreground workspace | 57 | Bootstrap with data tickets requires 8, minimizing a floating pane 9, tab transfer 22, pane undo 23, program resume status 24 and creation retry keys 26. |
 | Background monitor and status queries | 9 | These connections read metadata without taking control of a pane. |
 | [File upload](../docs/REX_UPLOADS.md) | 11 | Requires 11 and `upload_begin`. |
 | [File download](../core/src/download.rs) | 19 | Requires `download_begin`. The client checks the method by calling it. |
@@ -14,9 +14,13 @@ Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`.
 
 The [workspace client](../core/jni/src/engine.rs) reads program resume records for the terminal menu. It passes status fields to Android and discards the command.
 
+The negotiated revision in each welcome determines which features that connection can use. The server maximum is shown separately. Only foreground workspaces advertise an interactive app identity.
+
+Pane close requests ask for 60 seconds of retention at revision 33 and above. Revisions 23–32 use the original boolean flag. The Undo button expires after 55 seconds. Closing a tab is permanent. Creation requests with a retry key may retry a missing reply once on the same socket. Disconnects, server rejections, input and tab moves never trigger that retry.
+
 ## Rex data streams
 
-At revision 37 the workspace uses `session.bootstrap` to subscribe, list sessions and restore the saved session with a terminal ticket. Earlier revisions use `session.attach_all` and `session.attach`. Missing or expired tickets fall back to `data.connect`. A separate [WebSocket](../core/src/data.rs) at `/api/data` uses `rex.data.terminal.v1`. Libghostty restores the initial snapshot and applies subsequent terminal output. [Stream recovery](../docs/connection-recovery.md) uses a reconnect token and byte offset.
+From revision 8 the workspace uses `session.bootstrap` to subscribe, list sessions and restore the saved session with a terminal ticket. Revision 7 and a fresh connection after rejected bootstrap use `session.attach_all` and `session.attach`. Missing or expired tickets fall back to `data.connect`. A separate [WebSocket](../core/src/data.rs) at `/api/data` uses `rex.data.terminal.v1`. Libghostty restores the initial snapshot and applies subsequent terminal output. [Stream recovery](../docs/connection-recovery.md) uses a reconnect token and byte offset.
 
 File transfers and forwarded TCP connections use `rex.data.bytes.v1` on the same data endpoint.
 

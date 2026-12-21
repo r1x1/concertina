@@ -106,6 +106,7 @@ data class RexServerInfo(
     val apiRevision: Long? = null,
     val commit: String = "",
     val builtAt: String = "",
+    val negotiatedRevision: Long? = null,
 ) {
     val windows: Boolean get() = platform.substringBefore('_') == "windows"
 
@@ -140,6 +141,7 @@ data class RexServerInfo(
                 apiRevision = value.optLong("apiRevision", -1).takeIf { it >= 0 },
                 commit = text("commit"),
                 builtAt = text("builtAt"),
+                negotiatedRevision = value.optLong("negotiatedRevision", -1).takeIf { it >= 7 },
             )
         }
     }

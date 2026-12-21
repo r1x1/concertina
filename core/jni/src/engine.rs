@@ -2,7 +2,8 @@
 use anyhow::{Context, Result, ensure};
 use futures_util::{Stream, StreamExt, stream};
 use concertina_core::{
-    control::{Control, PROGRAM_RESUME_API_REVISION, RpcError, Trace, UNDO_CLOSE_API_REVISION},
+    control::{BOOTSTRAP_TICKETS_API_REVISION, Control, PROGRAM_RESUME_API_REVISION, RpcError,
+        TIMED_UNDO_API_REVISION, TRANSFER_WINDOW_API_REVISION, Trace, UNDO_CLOSE_API_REVISION},
     data::{Data, Resume, block_closed},
     ghostty::{Frame, Replica, ResizeMode, Terminal},
     transport::Endpoint,
@@ -496,7 +497,32 @@ fn resume_status_requires_a_trusted_chosen_record_and_drops_command() {
     assert_eq!(program_resume_status(&json!({"records":[]})), json!({"state":"none"}));
 }
 
-const UNDO_CLOSE_WINDOW: Duration = Duration::from_secs(55);
+const UNDO_RETENTION_SECS: u64 = 60;
+// Leave five seconds for the network round trip when the notice is about to expire.
+const UNDO_CLOSE_WINDOW: Duration = Duration::from_secs(UNDO_RETENTION_SECS - 5);
+
+#[test]
+fn pane_undo_matches_the_negotiated_close_contract() {
+    for (revision, expected) in [
+        (22, json!({})),
+        (23, json!({"undoable": true})),
+        (32, json!({"undoable": true})),
+        (33, json!({"undoable_for_secs": 60})),
+        (57, json!({"undoable_for_secs": 60})),
+    ] {
+        let mut request = json!({});
+        request_pane_undo(&mut request, revision);
+        assert_eq!(request, expected);
+    }
+}
+
+fn request_pane_undo(args: &mut Value, revision: u64) {
+    if revision >= TIMED_UNDO_API_REVISION {
+        args["undoable_for_secs"] = json!(UNDO_RETENTION_SECS);
+    } else if revision >= UNDO_CLOSE_API_REVISION {
+        args["undoable"] = json!(true);
+    }
+}
 
 struct RecentClose {
     serial: u64,
@@ -712,11 +738,11 @@ impl Actor {
     }
     fn supports_tab_transfer(&self) -> bool {
         self.phase == "connected" && !self.monitoring && self.control.as_ref().is_some_and(|control|
-            control.welcome()["api_revision"] == concertina_core::control::WORKSPACE_API_REVISION)
+            control.revision() >= TRANSFER_WINDOW_API_REVISION)
     }
     fn supports_program_resume(&self) -> bool {
         self.phase == "connected" && self.control.as_ref().is_some_and(|control|
-            control.welcome()["api_revision"].as_u64().is_some_and(|revision| revision >= PROGRAM_RESUME_API_REVISION))
+            control.revision() >= PROGRAM_RESUME_API_REVISION)
     }
     fn undoable_close(&self) -> Option<&RecentClose> {
         self.recent_close.as_ref().filter(|close| !close.tab && self.supports_undo_close)
@@ -763,6 +789,9 @@ impl Actor {
                 "recentClose":self.recent_close.as_ref().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "undoClose":self.undoable_close().map(|close|json!({"serial":close.serial,"tab":close.tab})),
                 "selectedBlock":self.selected_block,"navigationId":self.navigation_id,"tabMoveId":self.tab_move_id,"paneMoveId":self.pane_move_id,"connectionEpoch":self.connection_epoch,"otherOwner":self.other_owner,"controlled":self.controlled && !self.restoring_stream(),"creating":self.creating,"sessionDetails":self.session_details,"paneCatalog":self.pane_catalog_open.then_some(&self.pane_catalog),"paneCatalogLoading":self.pane_catalog_task.is_some(),"programs":self.programs,"directories":self.directories,"titles":self.titles,"working":self.working,"activityError":self.activity_error,"activityPartial":self.activity_partial,"activityInitialized":self.activity_initialized,"activityLoading":(self.activity_open || self.monitoring) && (self.activity_task.is_some() || self.activity_full),"attentionCount":self.attention_count});
+            if let Some(control) = &self.control {
+                metadata["serverInfo"]["negotiatedRevision"] = json!(control.revision());
+            }
             if !self.error.is_empty() { metadata["errorCommand"] = json!(self.error_command); }
             if let Some(watch) = ports { metadata["ports"] = watch.status.clone(); }
             metadata["restoringStream"] = json!(self.restoring_stream());
@@ -1431,7 +1460,7 @@ impl Actor {
         let mut bootstrap = None;
         let mut who = None;
         if !self.monitoring && !self.bootstrap_disabled
-            && control.welcome()["api_revision"] == concertina_core::control::WORKSPACE_API_REVISION
+            && control.revision() >= BOOTSTRAP_TICKETS_API_REVISION
         {
             // Never let Rex pick a different session when the saved one is gone.
             let ids: Vec<_> = (!session.is_empty()).then_some(session).into_iter().collect();
@@ -1457,7 +1486,7 @@ impl Actor {
         }
         let welcome = control.welcome();
         let resumed = welcome["client"]["resumed"] == true;
-        self.supports_undo_close = welcome["api_revision"].as_u64().is_some_and(|revision| revision >= UNDO_CLOSE_API_REVISION);
+        self.supports_undo_close = control.revision() >= UNDO_CLOSE_API_REVISION;
         self.control_token = control.token().map(str::to_owned);
         let who = match who {
             Some(who) => who,
@@ -2305,9 +2334,13 @@ impl Actor {
         self.error.clear();
         self.publish();
         // Send the mutation exactly once. A lost reply cannot safely be replayed.
-        let result = self.control.as_mut().context("not connected")?.call("session.transfer_window", json!({
+        let mut args = json!({
             "session_id":self.selected_session, "window_id":id, "to_session_id":destination, "focus":follow
-        })).await;
+        });
+        if let Some(before) = value["before"].as_str().filter(|s| !s.is_empty()) {
+            args["before_window_id"] = json!(before);
+        }
+        let result = self.control.as_mut().context("not connected")?.call("session.transfer_window", args).await;
         if let Err(error) = result {
             self.creating = false;
             if missing_terminal(&error) {
@@ -2635,7 +2668,7 @@ impl Actor {
                     "Use a session name of at most 128 characters"
                 );
                 let layout = self.new_shell_layout(value["windowsShell"].as_str()).await?;
-                let result=self.control.as_mut().context("not connected")?.call("session.create",json!({"label":label,"initial_windows":[{"window_label":"shell","layout":layout}]})).await?;
+                let result=self.control.as_mut().context("not connected")?.create("session.create",json!({"label":label,"initial_windows":[{"window_label":"shell","layout":layout}]})).await?;
                 let id = result["session_id"]
                     .as_str()
                     .context("No session ID")?
@@ -2840,8 +2873,9 @@ impl Actor {
                     let (method,mut args)=if tab {("session.close_window",json!({"session_id":self.selected_session,"window_id":id}))}
                         else {("block.close",json!({"session_id":self.selected_session,"block_id":id}))};
                     let expires=tokio::time::Instant::now()+UNDO_CLOSE_WINDOW;
-                    if !tab && self.supports_undo_close {args["undoable"]=json!(true);}
-                    match self.control.as_mut().context("not connected")?.call(method,args).await {
+                    let control = self.control.as_mut().context("not connected")?;
+                    if !tab { request_pane_undo(&mut args, control.revision()); }
+                    match control.call(method,args).await {
                         Ok(_) => {
                             self.close_serial += 1;
                             self.recent_close = Some(RecentClose {serial:self.close_serial,tab,expires});
@@ -2905,13 +2939,12 @@ impl Actor {
                 self.creating = true;
                 self.error.clear();
                 self.publish();
-                // Creation is sent once. A lost reply must never duplicate a shell.
                 args["layout"] = self.new_shell_layout(value["windowsShell"].as_str()).await?;
                 let result = self
                     .control
                     .as_mut()
                     .context("not connected")?
-                    .call(method, args)
+                    .create(method, args)
                     .await?;
                 let block = result["block_ids"][0]
                     .as_str()
@@ -4358,7 +4391,7 @@ mod tests {
         }
     }
 
-    fn wait(session: &Session, predicate: impl Fn(&Value) -> bool) -> Value {
+    pub(super) fn wait(session: &Session, predicate: impl Fn(&Value) -> bool) -> Value {
         let deadline = std::time::Instant::now() + Duration::from_secs(15);
         loop {
             let text = session.poll(0).unwrap();
@@ -4840,7 +4873,9 @@ mod tests {
             assert_eq!(summary["sessionDetails"][id]["panes"], 3);
             assert_eq!(summary["sessionDetails"][id]["attachment"], "this device");
             let metadata = wait(&app, |v| {
+                // Streamed process changes can precede the directory read.
                 v["programs"].as_object().is_some_and(|p| p.len() == 3)
+                    && v["directories"].as_object().is_some_and(|d| d.len() == 3)
             });
             assert_eq!(metadata["selectedBlock"], pane["selectedBlock"]);
             assert_eq!(metadata["controlled"], pane["controlled"]);
@@ -5785,3 +5820,7 @@ mod pane_reorder_tests;
 #[cfg(test)]
 #[path="reconnect_tests.rs"]
 mod reconnect_tests;
+
+#[cfg(test)]
+#[path = "workspace_tests.rs"]
+mod workspace_tests;

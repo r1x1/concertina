@@ -75,7 +75,8 @@ fun ExpandedPaneOverview() {
     val window = WindowItem("tab", "Android", listOf(BlockItem("editor", "Review tab gestures")))
     val path = "~/repos/concertina/android/app/src/main/java/io/github/r1x1/concertina/" +
         "terminal/layout/overview/components/preview/fixtures/large-text/working-directory"
-    val state = AppState(phase = "connected", selectedBlock = "editor", directories = mapOf("editor" to path))
+    val state = AppState(phase = "connected", selectedBlock = "editor", directories = mapOf("editor" to path),
+        serverInfo = RexServerInfo(version = "1.1.0", apiRevision = 57, negotiatedRevision = 57))
     val tab = buildSwipeTabs(listOf(window), state).single()
     val pane = tab.panes.single()
     val status = paneTileStatus(state, null, pane.id, 0)

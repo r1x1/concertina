@@ -42,7 +42,7 @@ async fn reconnect(
         .unwrap();
         ws.next().await.unwrap().unwrap();
         ws.send(Message::Text(
-            json!({"type":"welcome","protocol":"rex.control.v1","api_revision":8,
+            json!({"type":"welcome","protocol":"rex.control.v1","api_revision":7,
                 "limits":{"max_message_bytes":1_048_576},"client":{"id":"client:test","resumed":false}})
             .to_string()
             .into(),

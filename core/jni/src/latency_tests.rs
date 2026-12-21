@@ -187,7 +187,10 @@ impl Peer {
                         closed.fetch_add(1,Ordering::SeqCst);
                     } else {
                         let hello: Value = serde_json::from_str(hello.to_text().unwrap()).unwrap();
-                        let revision = if hello["api_revision"] == 37 { 37 } else { 8 };
+                        let revision = if hello["client"]["kind"] == "app" {
+                            assert_eq!(hello["api_revision"], 57);
+                            31 // stable server negotiating down
+                        } else { 8 };
                         ws.send(Message::Text(json!({"type":"welcome","protocol":"rex.control.v1","api_revision":revision,"limits":{"max_message_bytes":1_048_576},"client":{"id":"client:test","resumed":false}}).to_string().into())).await.unwrap();
                         let (mut sink,mut stream)=ws.split();
                         let mut replies=FuturesUnordered::<Pin<Box<dyn Future<Output=(Value,bool)>+Send>>>::new();
@@ -198,7 +201,7 @@ impl Peer {
                                 if !msg.is_text(){continue;}
                                 let request:Value=serde_json::from_str(msg.to_text().unwrap()).unwrap();
                                 let method=request["method"].as_str().unwrap().to_owned();methods.lock().unwrap().push(method.clone());
-                                if method == "session.transfer_window" || (revision == 37 && method == "data.connect") {
+                                if method == "session.transfer_window" || (revision >= 22 && method == "data.connect") {
                                     transfers.lock().unwrap().push(request.clone());
                                 }
                                 if method=="client.set_label" && request["payload"]["label"]=="concertina-android-preview" {catalog_reader=true;}
@@ -1443,6 +1446,8 @@ async fn transfers_follow_only_the_active_tab_and_reopen_its_stream_in_the_desti
         if active {
             request["block"] = json!("block:test");
             request["navigationId"] = json!(3);
+        } else {
+            request["before"] = json!("destination-tab");
         }
         assert!(actor.command(request.clone()).await.is_err(), "old server");
         actor.control = Some(Control::connect_workspace(peer.endpoint.clone(), None).await.unwrap());
@@ -1460,8 +1465,10 @@ async fn transfers_follow_only_the_active_tab_and_reopen_its_stream_in_the_desti
         let calls = peer.transfers.lock().unwrap();
         assert_eq!(calls.len(), if active { 2 } else { 1 });
         assert_eq!(calls[0]["method"], "session.transfer_window");
-        assert_eq!(calls[0]["payload"], json!({"session_id":"session:test","window_id":id,
-            "to_session_id":"to","focus":active}));
+        let mut expected = json!({"session_id":"session:test","window_id":id,
+            "to_session_id":"to","focus":active});
+        if !active { expected["before_window_id"] = json!("destination-tab"); }
+        assert_eq!(calls[0]["payload"], expected);
         if active {
             assert_eq!(actor.navigation_id, 3);
             assert_eq!(calls[1]["method"], "data.connect");

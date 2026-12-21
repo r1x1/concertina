@@ -107,7 +107,8 @@ fun MoveTabPreview() {
         Box(Modifier.padding(24.dp)) {
             MoveTabChoices("Android build", listOf(SessionItem("1", "Development"),
                 SessionItem("2", "Release"), SessionItem("3", "Documentation")),
-                active = true, choice = "2", rejected = false, onSelect = {})
+                active = true, choice = "2", rejected = false,
+                placements = listOf(PaneCatalogTab("2", "checks", "Release checks")), before = "checks", onSelect = {})
         }
     }
 }

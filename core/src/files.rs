@@ -172,7 +172,7 @@ impl Transfer<'_> {
         let mut phase = Phase::Preparing;
         let operation = async {
             let setup = async {
-                let mut control = Control::connect_workspace(self.endpoint.clone(), None).await?;
+                let mut control = Control::connect_helper(self.endpoint.clone(), 37).await?;
                 control.attach(self.session).await?;
                 let pane_host = host(&mut control, self.session, self.pane).await?;
                 Ok::<_, anyhow::Error>((control, pane_host))
@@ -183,7 +183,7 @@ impl Transfer<'_> {
                 result=setup => result?,
             };
             // Once creation starts, wait for the ID even on cancellation so we can close it.
-            let reply=control.call("session.new_block",json!({
+            let reply=control.create("session.new_block",json!({
                 "session_id":self.session, "flavor":"com.superlogical.fs.fs","idempotency_key":self.reference
             })).await?;
             let block = reply["block_id"]

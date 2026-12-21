@@ -73,7 +73,7 @@ pub async fn run(
                 let mut control =
                     Control::connect_forward(request.endpoint.clone(), token.as_deref()).await?;
                 ensure!(
-                    control.welcome()["api_revision"] == 14,
+                    control.revision() >= 14,
                     "Port forwarding requires Rex API 14 or newer"
                 );
                 token = control.token().map(str::to_owned);

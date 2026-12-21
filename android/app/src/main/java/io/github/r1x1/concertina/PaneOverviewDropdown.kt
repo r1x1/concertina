@@ -255,7 +255,10 @@ private fun TerminalScreen?.gridLabel() = if (this == null) "Unavailable" else "
     DetailRow(ChromeIcon.KEY, "Transport", details.transport)
     DetailRow(ChromeIcon.SETTINGS, "Platform", info.platformLabel)
     DetailRow(ChromeIcon.INFO, "Rex version", info.version)
-    DetailRow(ChromeIcon.CODE, "Rex API", info.apiRevision?.let { "Revision $it" }.orEmpty())
+    DetailRow(ChromeIcon.CODE, "Rex API", listOfNotNull(
+        info.negotiatedRevision?.let { "$it in use" },
+        info.apiRevision?.let { "$it available" },
+    ).joinToString(" · "))
 }
 
 @Composable private fun DetailRow(icon: ChromeIcon, label: String, value: String, mono: Boolean = false, copy: Boolean = false) {

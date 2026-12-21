@@ -19,6 +19,15 @@ class TabOrderTest {
     }
 
 
+    @Test fun canInsertOnlyBeforeAnExistingTabInTheDestination() {
+        val state = AppState(paneCatalog = PaneCatalogSnapshot(emptyList(), false, false,
+            listOf(PaneCatalogTab("destination", "first", "Tasks"))))
+        assertTrue(state.canInsertTab("destination", "first"))
+        assertTrue(state.canInsertTab("destination", null))
+        assertFalse(state.canInsertTab("other", "first"))
+        assertFalse(state.copy(paneCatalog = null).canInsertTab("destination", "first"))
+    }
+
     @Test fun relativeMovesPreserveEveryOtherTabAndSupportTheEnd() {
         val ids=listOf("a","b","c","d")
         assertEquals(listOf("c","a","b","d"),moveTabBefore(ids,"c","a"))
