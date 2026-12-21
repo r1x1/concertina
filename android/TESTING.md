@@ -113,3 +113,5 @@ rex.action {
   end
 }
 ```
+
+For the Android round trip, pass `prompt_server` to `PromptDeviceTest` with the same isolated server and action. Allow enough time for the test to run by setting `timeout = 300` on each prompt. Once Concertina appears as a connected app in `client.list`, issue `rex do ask` on that server. Expect `"  dev  "`, the IDs `["a","b"]` and the custom answer `{"text":" custom "}`. The test closes a draft locally and resumes it from Activity.

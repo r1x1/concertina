@@ -33,7 +33,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         private set
     internal var activityOpen by mutableStateOf(false)
         private set
-    private val reviewing get() = activityOpen || inspection != null
+    internal val requests = RequestInbox {
+        connections.values.forEach { it.reviewing = reviewing }
+        updateActivity()
+    }
+    private val reviewing: Boolean get() = activityOpen || inspection != null || requests.selected != null
     internal var activitySources by mutableStateOf<List<ActivitySource>>(emptyList())
         private set
     internal var networkAvailable by mutableStateOf<Boolean?>(null)
@@ -443,9 +447,14 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             if(!foreground) client.pause()
             observers[profile.id]=viewModelScope.launch {
                 var lastEpoch: Long?=null
+                var lastRequests: List<ClientRequest>? = null
                 client.chromeState.collect {state->
                     val previous = serverStatuses[profile.id]
                     val wasConnected = previous?.connected == true
+                    if (!state.connected || lastEpoch != state.connectionEpoch || lastRequests !== state.requests) {
+                        requests.sync(profile, client, state)
+                        lastRequests = state.requests
+                    }
                     val info = if (state.serverInfo != RexServerInfo()) state.serverInfo else previous?.info ?: state.serverInfo
                     val next = ServerStatus(state.phase, state.error, info, state.identity.takeIf { state.connected }.orEmpty(),
                         state.retryAtMs, state.uncertainInput != null)
@@ -664,6 +673,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         }
     }
     private fun removeConnection(id: String) {
+        requests.remove(id)
         if (inspection?.server?.id == id) closeInspection()
         if (sessionAction?.target?.server?.id == id) sessionAction = null
         observers.remove(id)?.cancel()
@@ -723,6 +733,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }.exceptionOrNull()?.message
 
     fun disconnectServer(id: String) {
+        requests.remove(id)
         if (inspection?.server?.id == id) closeInspection()
         rememberedConnections=rememberedConnections-id;persist()
         connections[id]?.let {it.releaseControl();it.disconnect()}
@@ -773,7 +784,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
 
     fun pause() {
         inspection?.let { it.takingControl = false; it.navigation = null; it.watch(false) }
-        foreground=false;updateActivity();networkJob?.cancel();networkMonitor.stop();connections.values.forEach {it.pause()}}
+        foreground=false;updateActivity();networkJob?.cancel();networkMonitor.stop();connections.values.forEach {it.pause()}
+        requests.clear()
+    }
     fun resume() {
         replacementTimeout?.cancel()
         replacementTimeout = null

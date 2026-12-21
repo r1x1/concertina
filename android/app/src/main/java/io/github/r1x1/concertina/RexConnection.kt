@@ -293,6 +293,16 @@ internal class RexConnection(application: Application, private val scope: Corout
                 if (foreground && restoreWorkspace) openPreferredTerminal()
             }
         }
+    internal fun respond(epoch: Long, id: String, result: JSONObject?, refusal: String?, nonce: Long): Boolean {
+        val current = state.value
+        if (!foreground || !current.connected || epoch != current.connectionEpoch || current.requests.none { it.id == id }) return false
+        val payload = when {
+            refusal != null -> "error" to refusal
+            result != null -> "result" to result
+            else -> "result" to JSONObject.NULL
+        }
+        return command("client_reply", "connectionEpoch" to epoch, "callId" to id, "nonce" to nonce, payload)
+    }
     internal fun watchActivity(open: Boolean) = command("activity", "open" to open)
     fun isActivitySeen(record: ActivityRecord)=record.attentionKey.isNotBlank() && seen.optString(record.attentionKey)==record.attentionVersion
     fun syncAttentionSeen() {

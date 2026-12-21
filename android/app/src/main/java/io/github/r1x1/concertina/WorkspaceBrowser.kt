@@ -300,7 +300,9 @@ internal fun mergeWorkspaceCatalog(
         }
     }
     val subtitle = if (activityMode) {
-        "$unread unread · ${connectedActivity.size} connected"
+        val count = model.requests.available.size
+        val pending = if (count > 0) "$count ${if (count == 1) "request" else "requests"} · " else ""
+        "$pending$unread unread · ${connectedActivity.size} connected"
     } else if (!hasSessionData && !preview) {
         if (allGroups.size == 1) "1 saved server" else "${allGroups.size} saved servers"
     } else workspaceHeaderSummary(
@@ -491,7 +493,7 @@ internal fun mergeWorkspaceCatalog(
         if (visibleToUser) ContentNoticeHost(Modifier.fillMaxWidth(), fullWidth = true)
         if (activityMode) {
             BackHandler(enabled = visibleToUser && query.isBlank()) { model.showActivity(false) }
-            ActivityList(model.activitySources, query, onServers, compact) { profile, report ->
+            ActivityList(model.activitySources, query, onServers, compact, model.requests) { profile, report ->
                 focusManager.clearFocus()
                 model.inspect(PaneInspection(profile,report.session,report.block,report))
             }

@@ -52,6 +52,7 @@ data class AppState(
     val programs: Map<String, ProgramIdentity> = emptyMap(),
     val workingBlocks: Set<String> = emptySet(),
     internal val activity: List<ActivityRecord> = emptyList(),
+    internal val requests: List<ClientRequest> = emptyList(),
     val activityInitialized: Boolean=false,val activityLoading: Boolean=false,val activityError: String="",val activityPartial: Boolean=false,
     val titles: Map<String, String> = emptyMap(),
     val directories: Map<String, String> = emptyMap(),
@@ -82,11 +83,15 @@ data class AppState(
 ) {
     val connected: Boolean get() = phase == "connected"
     companion object {
-        fun parse(text: String,previousActivity: List<ActivityRecord> = emptyList()): AppState {
+        fun parse(text: String, previousActivity: List<ActivityRecord> = emptyList(),
+            previousRequests: List<ClientRequest> = emptyList()): AppState {
             val root = JSONObject(text)
             val catalog = RexCatalog.parse(root.optJSONObject("catalog"))
             return AppState(
                 catalog = catalog,
+                requests = if (root.has("clientRequests")) root.optJSONArray("clientRequests")
+                    .objects { (it as? JSONObject)?.let(ClientRequest::parse) }.filterNotNull().distinctBy { it.id }
+                else if (root.optString("phase") == "connected") previousRequests else emptyList(),
                 workingBlocks = root.optJSONArray("working").objects {it as String}.toSet(),
                 activity=if(root.has("activity")) root.optJSONArray("activity").objects {ActivityRecord.parse(it as JSONObject)}.filterNotNull().take(1024) else previousActivity,
                 activityInitialized=root.optBoolean("activityInitialized"),activityLoading=root.optBoolean("activityLoading"),activityError=root.optString("activityError"),activityPartial=root.optBoolean("activityPartial"),

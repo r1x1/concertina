@@ -50,6 +50,12 @@ Tap a report or an alert to read it alongside recent output. Opening the report 
 
 Tap **Recent output** to change the capture or choose plain text, HTML source or VT escape sequences. Terminals with region support offer the live screen, rows from scrollback, a rectangle or output through the cursor. Row and column numbers start at 1. Search within the capture, or select lines to copy or share. Recent output shows up to 48 KiB and larger captures up to 1 MiB. Check the partial capture warning before sharing. VT exports include the original control characters.
 
+## Answer a Rex prompt
+
+When an action asks a question, tap **Review** or find it under **Workspace → Activity → Live requests**. Check the server and action name before replying. Enter text, pick one item or select several. Filtering keeps your selections, including hidden rows. If the action allows a custom answer, tap **Use typed text** to send exactly what you typed.
+
+**Later** and the close button leave the request available. Drafts stay in memory while that connection is active. **Cancel prompt** asks for confirmation because it cancels the question on every device. The question closes if another client answers, it expires or the connection ends.
+
 ## Browse remote files
 
 Choose **⋮ → Files** in a connected terminal to open its working directory. Tap a folder to open it or a file to preview it. Tap a breadcrumb to move up. The **⋮** menu can return to the terminal folder, jump to the server’s home folder, or show hidden files. The filter matches the start of a name, ignoring case. Use a longer prefix if Rex returns only part of a large directory.

@@ -104,7 +104,7 @@ private fun age(timestamp: Long, now: Long): String {
 
 @Composable internal fun ActivityList(
     sources: List<ActivitySource>, query: String, onServers: () -> Unit,
-    compact: Boolean = false, onInspect: (ServerProfile,ActivityRecord) -> Unit,
+    compact: Boolean = false, inbox: RequestInbox? = null, onInspect: (ServerProfile,ActivityRecord) -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf(ActivityFilter.ALL) }
     val sections = remember(sources,filter,query) { activitySections(sources,filter,query) }
@@ -122,6 +122,17 @@ private fun age(timestamp: Long, now: Long): String {
     }
     if (sources.any { it.loading }) LinearProgressIndicator(Modifier.fillMaxWidth())
     LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        val requests = inbox?.available.orEmpty()
+        if (inbox != null && requests.isNotEmpty()) {
+            item(key = "requests") {
+                Text("Live requests", Modifier.padding(horizontal = 16.dp,vertical = 8.dp).semantics { heading() },
+                    style = SettingsType.section.forWorkspaceSidebar(),color = colors.onSurfaceVariant)
+            }
+            items(requests,key = { "request:${it.server.id}:${it.epoch}:${it.call.id}" }) { item ->
+                RequestRow(item) { inbox.review(item) }
+            }
+            item(key = "end-requests") { HorizontalDivider() }
+        }
         for ((source, lines) in sections) {
             val server = source.server
             item(key = "server:${server.id}") {
@@ -144,7 +155,7 @@ private fun age(timestamp: Long, now: Long): String {
                 ActivityEntry(line, now) { onInspect(server,line.record) }
             }
         }
-        if (sections.all { it.lines.isEmpty() } && sources.none { it.loading }) item(key = "empty") {
+        if (requests.isEmpty() && sections.all { it.lines.isEmpty() } && sources.none { it.loading }) item(key = "empty") {
             val empty = sources.none { it.items.isNotEmpty() }
             Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {

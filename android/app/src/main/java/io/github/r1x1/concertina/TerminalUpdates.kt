@@ -150,7 +150,7 @@ internal class TerminalUpdates(
         require(!data.hasRemaining()) {"Trailing terminal packet data"}
         val paneFramesOnly=metadata.isEmpty() && mainFrameUnchanged && previews.isNotEmpty()
         if(!paneFramesOnly) {
-            val next=if(metadata.isNotEmpty()) AppState.parse(metadata,state.activity) else state
+            val next=if(metadata.isNotEmpty()) AppState.parse(metadata,state.activity,state.requests) else state
             state=next.copy(revision=nextRevision,screen=frame,previewFrames=previews)
         }
         if(version>=0x38545852) for((id,screen) in previews) {

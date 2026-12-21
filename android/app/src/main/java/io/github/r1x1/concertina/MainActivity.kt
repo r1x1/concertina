@@ -196,6 +196,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         }
     }
     MessageNotice(model.images.notice) { model.images.notice = "" }
+    ClientRequestUi(model)
 }
 
 @Composable internal fun RejectedPasteNotice(dismiss: () -> Unit) {
@@ -385,7 +386,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     LaunchedEffect(palette) {model.updateTerminalTheme(palette)}
     val workspaceVisible=page==Page.WORKSPACE && newSessionServer==null && closeTarget==null &&
-        creationTarget == null && actionTarget == null && model.inspection == null
+        creationTarget == null && actionTarget == null && model.inspection == null && model.requests.selected == null
     val showingPane=!browsing && workspaceVisible && !model.activityOpen
     if (state.connected && (recovery == null || browsing)) {
         key(state.errorCommand) {
