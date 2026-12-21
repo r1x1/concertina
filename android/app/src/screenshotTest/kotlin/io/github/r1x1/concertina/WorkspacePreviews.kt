@@ -117,13 +117,13 @@ fun MoveTabPreview() {
 @Preview(name = "new-pane", widthDp = 320)
 @Composable
 fun NewPanePreview() {
-    val directory = RexOption("working_dir", "string")
+    val directory = RexOption("cwd", "string")
     val choices = RexCatalog(hosts = listOf(RexHost("one", "Build runner")),
-        flavors = listOf(RexFlavor(FileBrowserFlavor, "File browser", listOf(directory))))
+        flavors = listOf(RexFlavor(ShellFlavor, "Shell", listOf(directory)), RexFlavor("logs.stream", "Logs")))
     PreviewTheme {
         androidx.compose.foundation.layout.Column(Modifier.padding(20.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-            BlockLaunchFields(choices, "Studio", "one", FileBrowserFlavor, mapOf("working_dir" to "~/projects"),
+            BlockLaunchFields(choices, "Studio", "one", ShellFlavor, mapOf("cwd" to "~/projects"),
                 {}, {}, { _, _ -> })
         }
     }

@@ -11,7 +11,7 @@ Tap the four-window button or swipe right with two fingers to open **Workspace**
 | Inspect a terminal | Tap the tab name or path in the terminal header. **Overview** shows activity, the working directory and input control. **Terminal** shows the grid and scrollback. **Connection** shows the server and transport. |
 | Switch tabs | Swipe horizontally with one finger. At the first or last tab of a session, pull farther to switch sessions on the same server. |
 | Start a session | Tap **New session** or **+** beside the server. Leave the name blank to let Rex choose it. |
-| Add a tab | Tap **+** in the terminal header or beside the active session. Choose **New tab** if the session is empty. |
+| Add a tab | Tap **+** in the terminal header to open a shell after the current tab. Tap **+** beside the active session in Workspace to append a shell. Choose **New tab** if the session is empty. |
 | Split a tab | Long-press the tab and choose **New pane**. Once split, the tab also has a **+** button in Workspace. New panes open to the right. To stack them vertically, select **Settings → Display → Split direction → Below**. |
 | Switch panes | Tap the pane counter in the header, select a pane in the overview map or tap a pane in Workspace. |
 | Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. Closing a tab ends its programs. Supported servers offer **Undo** for individual pane closes only. |
@@ -22,13 +22,13 @@ To reorder items, drag a grip or tap it for **Move up** and **Move down**. Moves
 
 ### Choose a pane type and host
 
-When Rex advertises additional pane types or hosts, use **New session**, **New tab…** or **New pane…** in Workspace or the pane menu. Pick **Run on** to choose a machine from that Rex server’s host list. A split defaults to its anchor’s host. The header **+** is still a shortcut for a shell. A host can decline a type it doesn’t have.
+When Rex offers additional pane types or hosts, choose **New session** or **New pane** in Workspace. The terminal menu also offers **New pane…**. Pick **Run on** to choose a machine from the server’s host list. A split defaults to its anchor’s host. A host can decline a type it doesn’t have.
 
-Choose **File browser** and optionally set the working directory. The browser stays in the Rex session. Navigate with arrows and Enter, use **h** for the parent directory, **r** to rename and **y** to copy a path with remote clipboard permission. In the Android Files view, **File options → Open folder in Rex tab** starts a persistent browser in the current folder.
+To browse a shell’s working directory, open [**⋮ → Files**](#browse-remote-files). Concertina can reopen file-browser panes already in a Rex session. Creating new file-browser panes is disabled.
 
 Panes that supply a terminal UI work with the same keyboard and touch controls as a shell. **Pane actions** lists available creator actions. Review the action before running it. A pane that’s starting, unavailable or unsupported keeps its place. **Refresh pane** checks its status again. **Update pending** means a new plugin version will start when the plugin restarts. Restarting affects everyone and is only available when Rex recognizes a local connection.
 
-Rex API 45–47 can omit a pane’s host. With those versions, create new panes explicitly on the session server. Update to API 48 or later to restore host-aware Files, attachments, localhost links and port detection.
+Rex API 45–47 can omit a pane’s host. New tabs on those versions start on the session server without inheriting a directory. Splitting a pane asks you to confirm the session server. Update to API 48 or later to restore host-aware Files, attachments, localhost links and port detection.
 
 ## Control a terminal
 

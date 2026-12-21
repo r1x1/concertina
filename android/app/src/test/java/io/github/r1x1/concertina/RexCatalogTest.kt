@@ -20,6 +20,33 @@ class RexCatalogTest {
           {"id":"three","details":{"creator":"logs","host":"host:other","windows":true,"terminal":true}}]}]
     }""")
 
+    @Test fun theFileBrowserNeverAddsALaunchChoiceOrForcesThePicker() {
+        val browser = RexFlavor(FileBrowserFlavor, "File browser")
+        val shell = RexFlavor(ShellFlavor, "Shell", listOf(RexOption("cwd", "string")))
+        val catalog = RexCatalog(flavors = listOf(browser, shell))
+        assertEquals(listOf(shell), catalog.choices)
+        assertFalse(catalog.customizable)
+        assertTrue(catalog.copy(hosts = mixed.catalog.hosts).customizable)
+        val plugins = catalog.copy(flavors = catalog.flavors + mixed.catalog.flavors)
+        assertTrue(plugins.customizable)
+        assertEquals(listOf(ShellFlavor, "logs.stream"), plugins.choices.map { it.id })
+    }
+
+    @Test fun newTabsUseTheDefaultShellRegardlessOfTheAvailablePaneTypes() {
+        for (revision in listOf(44L, 45L, 46L, 47L, 48L, 57L)) {
+            val state = mixed.copy(serverInfo = RexServerInfo(negotiatedRevision = revision))
+            val launch = state.newTabLaunch()
+            if (revision in 45L..47L) {
+                assertEquals(ShellFlavor, launch?.flavor)
+                assertEquals("", launch?.host)
+                assertEquals(0, launch?.options?.length())
+                assertEquals(state.connectionEpoch, launch?.connectionEpoch)
+            } else {
+                assertNull(launch)
+            }
+        }
+    }
+
     @Test fun launchOptionsKeepTheirSchemaTypesAndRejectInvalidValues() {
         val flavor = mixed.catalog.flavors.single()
         assertTrue(mixed.catalog.customizable)
@@ -68,6 +95,6 @@ class RexCatalogTest {
         assertFalse(target.valid(mixed.copy(windows = emptyList())))
         assertFalse(target.valid(mixed.copy(connectionEpoch = 7)))
         assertFalse(target.valid(mixed.copy(selectedSession = "t")))
-        assertFalse(target.copy(kind = CreationKind.TAB, afterTab = "gone").valid(mixed))
+        assertFalse(target.copy(anchor = "gone").valid(mixed))
     }
 }

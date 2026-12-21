@@ -41,7 +41,7 @@ Concertina is an independent, unofficial client for Superlogical Rex. It runs on
 - **Sensible defaults**: SSH private keys are encrypted with **Android Keystore**, SSH host fingerprints require explicit trust, remote clipboard writes are off by default, and cleartext HTTP/WS is restricted to loopback (`127.0.0.1` / `[::1]`).
 
 ### Remote Files, Previews & Transfers
-- Use **⋮ → Files** to browse a shell’s working directory, upload files or folders, and download multiple selections. Choose **Open folder in Rex tab** to keep a file browser in the session.
+- Use **⋮ → Files** to browse a shell’s working directory, upload files or folders, and download multiple selections.
 - [Choose a pane type and host](android/README.md#choose-a-pane-type-and-host) on servers that support hosted shells and terminal plugins. Files, attachments and forwards follow the selected pane’s host.
 - **Terminal attachments**: Attach files or paste images directly into a controlled pane so Rex inserts the remote path for you.
 - **Offline file previews**: Tap remote file paths (including `:42` and `#L42-L48` ranges, plus WSL drive mapping on Windows servers) to preview syntax-highlighted code and logs, Markdown, HTML, SVG, images, video/audio, PDFs, JSON, CSV/TSV tables, DOCX/PPTX/XLSX documents (read-only, no macros or formula evaluation), and ZIP archives.

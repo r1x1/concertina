@@ -31,12 +31,13 @@ class SessionCreationTest {
         ui.runOnIdle {assertEquals(listOf("New project",""),names);assertEquals(1,dismissed)}
         ui.onNodeWithText("New session").assertDoesNotExist()
     }
-    @Test fun aBrowserSplitStartsOnTheAnchorHostAndClearsTheDirectoryWhenHostsChange() {
+    @Test fun aPluginSplitOmitsTheBrowserAndClearsTheDirectoryWhenHostsChange() {
         val server = ServerProfile("one", "Studio", "https://studio.test")
         val target = CreationTarget(CreationKind.SPLIT, server, 7, "session", "pane", "host:one")
         val options = listOf(RexOption("working_dir", "string"))
         val catalog = RexCatalog(hosts = listOf(RexHost("host:one", "Build"), RexHost("host:two", "Lab")),
-            flavors = listOf(RexFlavor(FileBrowserFlavor, "File browser", options)))
+            flavors = listOf(RexFlavor(FileBrowserFlavor, "File browser", options),
+                RexFlavor("logs.stream", "Logs", options)))
         val block = BlockItem("pane", "Task", BlockDetails(host = "host:one"))
         val state = mutableStateOf(AppState(phase = "connected", connectionEpoch = 7, catalog = catalog,
             selectedSession = "session", windows = listOf(WindowItem("window", "Tab", listOf(block)))))
@@ -48,7 +49,8 @@ class SessionCreationTest {
         }
         ui.onNodeWithText("Build").assertIsDisplayed()
         ui.onNodeWithText("Shell").performClick()
-        ui.onNodeWithText("File browser").performClick()
+        ui.onNodeWithText("File browser").assertDoesNotExist()
+        ui.onNodeWithText("Logs").performClick()
         ui.onNode(hasSetTextAction()).performTextReplacement("/build")
         ui.onNodeWithText("Build").performClick()
         ui.onNodeWithText("Lab").performClick()
@@ -62,7 +64,7 @@ class SessionCreationTest {
             val launch = launches.single()
             assertEquals("host:two", launch.host)
             assertEquals(7L, launch.connectionEpoch)
-            assertEquals(FileBrowserFlavor, launch.flavor)
+            assertEquals("logs.stream", launch.flavor)
             assertEquals("/lab", launch.options.getString("working_dir"))
         }
     }

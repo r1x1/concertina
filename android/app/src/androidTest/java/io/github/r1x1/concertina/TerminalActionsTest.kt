@@ -84,6 +84,7 @@ class TerminalActionsTest {
         val actions = mutableListOf<String>()
         ui.setContent { PaneMenu(actions) }
         ui.onNodeWithContentDescription("Terminal actions").performClick()
+        ui.onNodeWithText("New tab…").assertDoesNotExist()
         ui.onNodeWithText("Files").performScrollTo().performClick()
         ui.onNode(isPopup()).assertDoesNotExist()
         ui.runOnIdle { assertEquals(listOf("dismiss", "files"), actions) }

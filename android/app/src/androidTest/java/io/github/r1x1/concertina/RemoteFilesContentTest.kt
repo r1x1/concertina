@@ -33,8 +33,13 @@ class RemoteFilesContentTest {
             }
         }
         ui.onNodeWithText("main").assertIsDisplayed()
+        ui.onNodeWithContentDescription("File options").performClick()
+        ui.onNodeWithText("Open folder in Rex tab").assertDoesNotExist()
+        ui.onNode(hasText("Show hidden files") and hasAnyAncestor(isPopup())).performClick()
+        ui.onNode(isPopup()).assertDoesNotExist()
         pressBack()
         ui.runOnIdle {
+            assertEquals(true, browser.hidden)
             assertEquals(0, closes)
             assertEquals("/repo/src", browser.visit.path)
         }

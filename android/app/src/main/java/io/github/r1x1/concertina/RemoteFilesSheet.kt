@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable internal fun RemoteFilesSheet(
     browser: RemoteBrowser, downloads: FileDownloads, transfers: RemoteTransfers,
-    withNetwork: (() -> Unit) -> Unit, onOpenPane: ((String) -> Unit)? = null, onClose: () -> Unit,
+    withNetwork: (() -> Unit) -> Unit, onClose: () -> Unit,
 ) {
     val pane = browser.pane
     val listing = browser.listing
@@ -89,11 +89,6 @@ import androidx.compose.ui.unit.dp
             Box {
                 ChromeButton(ChromeIcon.MORE, "File options") { more = true }
                 ContextActionMenu(more, { more = false }) {
-                    if (onOpenPane != null) MenuAction("Open folder in Rex tab", ChromeIcon.TAB,
-                        enabled = available && !listing?.path.isNullOrBlank()) {
-                        more = false
-                        listing?.let { onOpenPane(it.path) }
-                    }
                     MenuAction("Select to download", ChromeIcon.DOWNLOAD,
                         enabled = available && !browser.selecting && browser.visibleEntries.isNotEmpty()) {
                         more = false

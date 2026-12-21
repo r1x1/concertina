@@ -36,7 +36,6 @@ internal const val UnknownPaneHost = "Files and forwarding need Rex API 48 to id
     triggerBounds: Rect,
     block: BlockDetails = BlockDetails(),
     hostKnown: Boolean = true,
-    onNewTab: (() -> Unit)? = null,
     onSplit: (() -> Unit)? = null,
     onActions: (() -> Unit)? = null,
     onInspect: (() -> Unit)? = null,
@@ -77,10 +76,6 @@ internal const val UnknownPaneHost = "Files and forwarding need Rex API 48 to id
             programResume?.let { status ->
                 Text(status.summary(), style = SettingsType.detail, color = colors.onSurfaceVariant)
             }
-        }
-        if (onNewTab != null) MenuAction("New tab…", ChromeIcon.TAB, enabled = ready) {
-            onDismiss()
-            onNewTab()
         }
         if (onSplit != null) MenuAction("New pane…", ChromeIcon.SPLIT, enabled = ready) {
             onDismiss()

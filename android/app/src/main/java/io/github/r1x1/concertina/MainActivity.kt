@@ -335,17 +335,16 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
         if (sidebarOverPane) onBrowserQuery("")
         showPane()
     }
-    fun launchPane(anchor: String = "", afterTab: String? = null) {
-        if (!state.catalog.customizable && state.serverInfo.paneHostsKnown) {
-            if (anchor.isNotEmpty()) client.createPane(anchor)
-            else if (client.createTab(afterTab)) returnToPane()
+    val showPaneOptions = state.catalog.customizable || !state.serverInfo.paneHostsKnown
+    fun splitPane(anchor: String) {
+        if (!showPaneOptions) {
+            client.createPane(anchor)
             return
         }
         dismissInput()
-        val source = if (anchor.isEmpty()) block else windows.firstNotNullOfOrNull { w -> w.blocks.find { it.id == anchor } }
-        val kind = if (anchor.isEmpty()) CreationKind.TAB else CreationKind.SPLIT
-        creationTarget = CreationTarget(kind, model.activeServer, state.connectionEpoch, session, anchor,
-            source?.details?.host?.takeIf { state.serverInfo.paneHostsKnown }.orEmpty(), afterTab)
+        val source = windows.firstNotNullOfOrNull { w -> w.blocks.find { it.id == anchor } }
+        creationTarget = CreationTarget(CreationKind.SPLIT, model.activeServer, state.connectionEpoch, session, anchor,
+            source?.details?.host?.takeIf { state.serverInfo.paneHostsKnown }.orEmpty())
     }
     fun focusPaneTarget(id: String): Boolean {
         if (!preview && !client.focusPane(id)) return false
@@ -592,11 +591,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 if (!overviewOpen) dismissInput()
                                 overviewOpen = !overviewOpen
                             }) else null,
-                            onNewTab = {
-                                overviewOpen = false
-                                if (state.serverInfo.paneHostsKnown) client.createTab(afterTab = window?.id)
-                                else launchPane(afterTab = window?.id)
-                            },
+                            onNewTab = { overviewOpen = false; client.createTab(afterTab = window?.id) },
                             onBrowser = ::openWorkspaceFromPane,
                             onSelectPane = { id ->
                                 overviewOpen = false
@@ -654,8 +649,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                             dismissInput()
                                             model.inspect(PaneInspection(model.activeServer,session,block.id))
                                         }) else null,
-                                        onNewTab = if (state.catalog.customizable || !state.serverInfo.paneHostsKnown) ({ launchPane(afterTab = window.id) }) else null,
-                                        onSplit = if (state.catalog.customizable || !state.serverInfo.paneHostsKnown) ({ launchPane(anchor = block.id) }) else null,
+                                        onSplit = if (showPaneOptions) ({ splitPane(block.id) }) else null,
                                         onActions = if (state.catalog.forBlock(block.details).isNotEmpty())
                                             ({ dismissInput(); actionTarget = state }) else null,
                                     )
@@ -759,8 +753,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                     }
                                 }
                             },
-                            onCreateTab = { launchPane() },
-                            onCreatePane = { launchPane(anchor = it) },
+                            onCreateTab = { if (client.createTab()) returnToPane() },
+                            onCreatePane = ::splitPane,
                             onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
                             onEditServer=::openServerEditor,
                             onNewSession={server->dismissInput();newSessionServer=server},
@@ -826,16 +820,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                 if (files == null || files.pane.server.id != model.activeServerId ||
                     files.pane.server.endpoint != model.activeServer.endpoint) {
                     LaunchedEffect(Unit) { back() }
-                } else RemoteFilesSheet(files, model.downloads, model.transfers, withUploadNetwork,
-                    onOpenPane = if (ready && files.pane.session == session && files.pane.block == block?.id &&
-                        state.catalog.flavors.any { it.id == FileBrowserFlavor && it.unavailable.isBlank() }) ({ path ->
-                        val launch = BlockLaunch(state.connectionEpoch, block.details.host, FileBrowserFlavor,
-                            org.json.JSONObject().put("working_dir", path))
-                        if (client.createTab(window.id, launch)) {
-                            model.files = null
-                            returnToPane()
-                        }
-                    }) else null) {
+                } else RemoteFilesSheet(files, model.downloads, model.transfers, withUploadNetwork) {
                     model.files = null
                     back()
                 }
@@ -885,9 +870,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     }
     creationTarget?.let { target ->
         BlockLaunchDialog(target, state, { _, launch ->
-            if (!ready || model.activeServer != target.server) false
-            else if (target.kind == CreationKind.SPLIT) client.createPane(target.anchor, launch = launch)
-            else client.createTab(target.afterTab, launch).also { if (it) returnToPane() }
+            ready && model.activeServer == target.server && client.createPane(target.anchor, launch = launch)
         }) { creationTarget = null }
     }
     actionTarget?.let { target ->

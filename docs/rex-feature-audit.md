@@ -2,13 +2,13 @@
 
 Android feature audit · 21 December 2026 UTC · Concertina [`8aadbc9`](https://github.com/r1x1/concertina/tree/8aadbc9a38fa51a856b0ddcd807b861c569d4237)
 
-**Implementation update** · Android now covers the immediate and high-priority recommendations. The numbered findings and test observations below describe the original build at `8aadbc9`. Source line links point to that snapshot.
+**Implementation update** · Android covers the immediate and high-priority recommendations with one exception. Creating file-browser panes is disabled in favor of Android Files. The numbered findings and test observations below describe the original build at `8aadbc9`. Source line links point to that snapshot.
 
 | Items | Current support |
 | --- | --- |
 | 1–5 | [Per-feature negotiation through API 57](../android/PROTOCOL.md#rex-control-connections), timed pane undo, bootstrap, live tab moves with insertion and creation retries on the same connection. |
 | 6–7 | [Confirm web links, remote files and browser sign-ins](../android/README.md#open-a-link-or-file-from-a-program). Local services and callbacks use temporary forwards on the originating host. |
-| 8–13 | [Choose pane types and hosts](../android/README.md#choose-a-pane-type-and-host), use terminal-capable plugins and persistent file browsers, retain unsupported panes and [route transfers and forwards](../android/PROTOCOL.md#rex-data-streams). Full host routing starts at API 48. |
+| 8–13 | [Choose pane types and hosts](../android/README.md#choose-a-pane-type-and-host), use terminal-capable plugins, reopen existing file-browser panes, retain unsupported panes and [route transfers and forwards](../android/PROTOCOL.md#rex-data-streams). Full host routing starts at API 48. |
 | 29 | [Answer live input and choice prompts](../android/README.md#answer-a-rex-prompt) from the original connection. |
 | 40, 48 | [Review Activity and inspect output](../android/README.md#review-work-without-taking-control) before taking control. Capture regions depend on the terminal’s own capabilities. |
 

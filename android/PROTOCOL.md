@@ -21,7 +21,7 @@ The negotiated revision in each welcome determines which features that connectio
 
 Pane close requests ask for 60 seconds of retention at revision 33 and above. Revisions 23–32 use the original boolean flag. The Undo button expires after 55 seconds. Closing a tab is permanent. Creation requests with a retry key may retry a missing reply once on the same socket. Disconnects, server rejections, input and tab moves never trigger that retry.
 
-At revisions 45–47 a pane can live elsewhere while views omit the host record. Concertina offers explicit creation on the session server, skips directory inheritance and withholds host-dependent pane and plugin operations. At 44 and earlier, panes run on the session server. Restarting a plugin requires revision 44 or later and a confirmed local connection.
+At revisions 45–47 a pane can live elsewhere while views omit the host record. New tabs explicitly target the session server, and splits require confirmation. Concertina skips directory inheritance and withholds host-dependent pane and plugin operations. At 44 and earlier, panes run on the session server. Restarting a plugin requires revision 44 or later and a confirmed local connection.
 
 ## Rex data streams
 
@@ -30,6 +30,8 @@ From revision 8 the workspace uses `session.bootstrap` to subscribe, list sessio
 File transfers and forwarded TCP connections use `rex.data.bytes.v1` on the same data endpoint. At 48+ the host record travels with the operation. The session server creates detached filesystem and tunnel blocks on that host and reports their ownership. For archives, both the routing record and the filesystem identity must match the original pane. Hosted file reservations issue a ticket for the remote server. Concertina asks the session server for a proxy ticket with `data.connect` and the same stream reference, without reserving the file a second time.
 
 From revision 47, a block that advertises the terminal UI uses the same stream as a shell, with renderer operations dispatched through `block.method` and input through `block.event`. Older revisions use the creator name. Placed blocks remain in the layout and close checks when unavailable or unsupported. They have no preview or input until an available, supported UI is reported. Detached helpers stay outside the pane list.
+
+The Android picker omits `com.superlogical.fs.browser` because Concertina has its own Files view. Browser panes already in a Rex session remain valid terminal renderers.
 
 The workspace refreshes `block_creator.list`, `hosts.list` and `server.status` after reconnect and capability changes. New panes inherit their anchor’s routing record unless a different target is selected. Only the session server's catalog is available up front. A remote server can still reject the chosen flavor. A host record is never replaced with a filesystem ID. The client uses per-pane process evidence for Windows terminals on other hosts and otherwise leaves the shell choice to the host.
 

@@ -684,10 +684,11 @@ internal class RexConnection(application: Application, private val scope: Corout
         resetModifiers()
         return true
     }
-    fun createTab(afterTab: String? = null, launch: BlockLaunch? = null): Boolean {
+    fun createTab(afterTab: String? = null): Boolean {
         val current = state.value
         if (current.connected && !current.creating && !navigationRequest.pending && current.selectedSession.isNotBlank()) {
             activation.navigate();resizeJob?.cancel();cancelKeyRepeats()
+            val launch = current.newTabLaunch()
             return command("new_tab", "session" to current.selectedSession, "windowsShell" to windowsShell.key,
                 "afterTab" to afterTab.orEmpty(), "launch" to (launch?.json() ?: JSONObject.NULL))
         }

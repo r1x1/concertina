@@ -66,9 +66,12 @@ data class RexCatalog(
     val loadError: Boolean = false,
     val pluginsByCreator: Map<String, RexPlugin> = emptyMap(),
 ) {
-    val customizable get() = hosts.isNotEmpty() || flavors.any { it.id != ShellFlavor } || loadError
+    // Files handles browsing. Existing browser panes can still render in shared sessions.
+    private fun extraPaneType(flavor: RexFlavor) = flavor.id != ShellFlavor && flavor.id != FileBrowserFlavor
+
+    val customizable get() = hosts.isNotEmpty() || flavors.any(::extraPaneType) || loadError
     val choices get() = listOf(flavors.find { it.id == ShellFlavor } ?: RexFlavor(ShellFlavor, "Shell")) +
-        flavors.filterNot { it.id == ShellFlavor }
+        flavors.filter(::extraPaneType)
 
     fun forBlock(block: BlockDetails) = actions.filter {
         it.creator == block.creator && if (it.restart.isNotBlank()) block.host.isBlank() else block.renderable
@@ -126,3 +129,8 @@ internal data class BlockLaunch(
     fun json() = JSONObject().put("connectionEpoch", connectionEpoch).put("host", host)
         .put("flavor", flavor).put("options", options)
 }
+
+// A default shell inherits its host and directory. Rex 45–47 omits the host,
+// so target the session server explicitly and leave the working directory unset.
+internal fun AppState.newTabLaunch(): BlockLaunch? =
+    if (serverInfo.paneHostsKnown) null else BlockLaunch(connectionEpoch, RexHost.Local.id, ShellFlavor)

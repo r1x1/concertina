@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-internal enum class CreationKind(val title: String) { SESSION("New session"), TAB("New tab"), SPLIT("New pane") }
+internal enum class CreationKind(val title: String) { SESSION("New session"), SPLIT("New pane") }
 
 internal data class CreationTarget(
     val kind: CreationKind,
@@ -18,15 +18,12 @@ internal data class CreationTarget(
     val session: String = "",
     val anchor: String = "",
     val host: String = "",
-    val afterTab: String? = null,
 )
 
 internal fun CreationTarget.valid(state: AppState) = state.connected && !state.creating &&
     !state.restoringStream && connection == state.connectionEpoch &&
-    (kind == CreationKind.SESSION || session == state.selectedSession && state.windows.let { windows ->
-        (afterTab == null || windows.any { it.id == afterTab }) &&
-            (kind != CreationKind.SPLIT || windows.any { w -> w.blocks.any { it.id == anchor } })
-    })
+    (kind == CreationKind.SESSION || session == state.selectedSession &&
+        state.windows.any { w -> w.blocks.any { it.id == anchor } })
 
 @Composable internal fun BlockLaunchDialog(
     target: CreationTarget,
@@ -109,10 +106,7 @@ internal fun CreationTarget.valid(state: AppState) = state.connected && !state.c
     if (catalog.loadError) Text("Some pane types or hosts couldn’t be loaded. Refresh Workspace to try again.",
         style = SettingsType.detail, color = quiet)
     if (flavor == null || flavor.unavailable.isNotBlank()) return
-    if (selected == FileBrowserFlavor) {
-        Text("Browse with the arrow keys and Enter. Press y to copy a path or r to rename.",
-            style = SettingsType.detail, color = quiet)
-    } else if (selected != ShellFlavor && flavor.description.isNotBlank()) {
+    if (selected != ShellFlavor && flavor.description.isNotBlank()) {
         Text(flavor.description, style = SettingsType.detail, color = quiet)
     }
     for (field in flavor.fields) key(field.name) {
@@ -127,8 +121,7 @@ internal fun CreationTarget.valid(state: AppState) = state.connected && !state.c
             val invalid = value.isNotEmpty() && runCatching { field.parse(value) }.isFailure
             val hint = when {
                 invalid -> "Enter a valid ${field.type}."
-                directory && selected == FileBrowserFlavor -> "Leave blank for the home directory."
-                directory -> "Leave blank to inherit a folder on the same host."
+                directory && selected == ShellFlavor -> "Leave blank to inherit a folder on the same host."
                 field.type in listOf("array", "object") -> "Enter a JSON ${field.type}."
                 else -> field.description
             }
