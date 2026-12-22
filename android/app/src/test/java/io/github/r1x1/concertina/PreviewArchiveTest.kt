@@ -1,7 +1,10 @@
 package io.github.r1x1.concertina
 
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -58,6 +61,35 @@ class PreviewArchiveTest {
             zip.preview(temp.root,zip.members.single()) {assertEquals(33*1024,(it as PagedText).lineCount)}
         }
         assertTrue(TemporaryDownloads.prepare(temp.root).listFiles()!!.isEmpty())
+    }
+
+    private fun entryWithDeclaredSize(size: Int): File {
+        val file=temp.newFile()
+        ZipOutputStream(file.outputStream()).use {zip->
+            zip.putNextEntry(ZipEntry("notes.txt"))
+            zip.write("notes".toByteArray())
+        }
+        val bytes=ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        val directory=bytes.getInt(bytes.limit()-ZipFile.ENDHDR+ZipFile.ENDOFF)
+        bytes.putInt(directory+ZipFile.CENLEN,size)
+        file.writeBytes(bytes.array())
+        return file
+    }
+
+    @Test fun oversizedEntryIsRejectedBeforeStaging()=runBlocking {
+        PreviewArchive.open(entryWithDeclaredSize(128*1024*1024+1)).use {zip->
+            val failure=runCatching {zip.preview(temp.root,zip.members.single()) {fail()}}.exceptionOrNull()
+            assertEquals("This entry exceeds the 128 MiB preview limit.",failure?.message)
+            assertFalse(TemporaryDownloads.prepare(temp.root).exists())
+        }
+    }
+
+    @Test fun understatedEntrySizeStopsTheCopyAndRemovesTemporaryFile()=runBlocking {
+        PreviewArchive.open(entryWithDeclaredSize(1)).use {zip->
+            val failure=runCatching {zip.preview(temp.root,zip.members.single()) {fail()}}.exceptionOrNull()
+            assertEquals("Invalid archive entry.",failure?.message)
+            assertTrue(TemporaryDownloads.prepare(temp.root).listFiles()!!.isEmpty())
+        }
     }
 
     @Test fun nestedZipIsRejectedWithoutLeavingFilesBehind()=runBlocking {

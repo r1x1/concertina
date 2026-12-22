@@ -234,6 +234,7 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
 }
 
 internal fun previewError(error: Exception): String=when(error) {
+    is ZipDirectoryTooLarge -> "This archive has too much metadata to preview."
     is java.util.zip.ZipException -> "The archive is damaged or uses an unsupported format."
     is SecurityException -> "The document may be encrypted or password protected."
     else -> "This file is damaged or uses a format the viewer can’t display."

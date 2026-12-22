@@ -22,6 +22,8 @@ internal class PreviewArchive private constructor(
     suspend fun preview(cache: File,member: ArchiveMember,show: suspend (FilePreview)->Unit) {
         val entry=checkNotNull(zip.getEntry(member.path)) {"This entry is no longer available."}
         check(entry.size>=0L) {"Unknown archive entry size."}
+        // The copy loop also enforces this ceiling by checking every write against entry.size.
+        check(entry.size<=MAX_ENTRY_MIB*1024L*1024) {"This entry exceeds the $MAX_ENTRY_MIB MiB preview limit."}
         TemporaryDownloads.stage(cache) {staged->
             check(entry.size<=stagingBudget(staged.usableSpace)) {"Not enough temporary space for this entry."}
             zip.getInputStream(entry).use {input->
@@ -47,9 +49,11 @@ internal class PreviewArchive private constructor(
     }
 
     companion object {
+        private const val MAX_ENTRY_MIB=128
         private const val MAX_ENTRIES=5000
 
         fun open(file: File,name: String=file.name): PreviewArchive {
+            checkZipDirectory(file)
             val zip=ZipFile(file)
             try {
                 val members=ArrayList<ArchiveMember>()
