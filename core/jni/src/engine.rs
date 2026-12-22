@@ -2901,9 +2901,10 @@ impl Actor {
                     "Use a session name of at most 128 characters"
                 );
                 let layout = self.new_block_layout(&value).await?;
-                let mut initial = json!({"layout":layout});
-                if layout["block"]["flavor"] == crate::discovery::DEFAULT_FLAVOR { initial["window_label"] = json!("shell"); }
-                let result=self.control.as_mut().context("not connected")?.create("session.create",json!({"label":label,"initial_windows":[initial]})).await?;
+                let result = self.control.as_mut().context("not connected")?.create(
+                    "session.create",
+                    json!({"label":label,"initial_windows":[{"layout":layout}]}),
+                ).await?;
                 let id = result["session_id"]
                     .as_str()
                     .context("No session ID")?
@@ -3162,7 +3163,7 @@ impl Actor {
                 let (method, mut args) = if value["type"] == "new_tab" {
                     (
                         "session.new_window",
-                        json!({"session_id":self.selected_session,"window_label":format!("Terminal {}", self.windows.as_array().map_or(0, Vec::len) + 1),"focus":false}),
+                        json!({"session_id":self.selected_session,"focus":false}),
                     )
                 } else {
                     let anchor=split_anchor(&self.windows,&value)?;
@@ -3175,9 +3176,6 @@ impl Actor {
                 self.error.clear();
                 self.publish();
                 args["layout"] = self.new_block_layout(&value).await?;
-                if args["layout"]["block"]["flavor"] != crate::discovery::DEFAULT_FLAVOR {
-                    args.as_object_mut().unwrap().remove("window_label");
-                }
                 let result = self
                     .control
                     .as_mut()

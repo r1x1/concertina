@@ -425,6 +425,27 @@ async fn wsl_home_survives_a_codex_title_and_metadata_refresh_but_shells_use_the
 }
 
 #[tokio::test]
+async fn rex_names_new_tabs_including_the_first_tab_of_a_session() {
+    let mut view = terminal_view(&["block:new"]);
+    view["windows"][0]["window_id"] = json!("new");
+    view["windows"][0]["label"] = json!("Build logs");
+    let peer = Peer::with_views(Duration::ZERO, false, false, false, false, false, vec![view]).await;
+    let (mut actor, _) = peer.actor(1, false).await;
+
+    actor.execute_command(json!({"type":"new_tab","session":"session:test"})).await;
+    let tab = peer.creations.lock().unwrap().pop().unwrap();
+    assert!(tab["payload"].get("window_label").is_none());
+    assert_eq!(actor.windows[0]["label"], "Build logs");
+
+    actor.execute_command(json!({"type":"new_session","label":"Work"})).await;
+    let session = peer.creations.lock().unwrap().pop().unwrap();
+    assert_eq!(session["payload"]["label"], "Work");
+    let initial = &session["payload"]["initial_windows"][0];
+    assert!(initial["layout"].is_object());
+    assert!(initial.get("window_label").is_none());
+}
+
+#[tokio::test]
 async fn new_tab_inserts_after_the_header_tab_and_otherwise_appends() {
     let view = |ids: &[&str]| {
         let windows: Vec<_> = ids.iter().map(|id| {
