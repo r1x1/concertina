@@ -20,7 +20,7 @@ data class PaneCatalogSnapshot(val items: List<PaneCatalogEntry>, val partial: B
     companion object {
         internal fun parse(value: JSONObject, catalog: RexCatalog = RexCatalog()): PaneCatalogSnapshot {
             fun JSONObject.display(key: String, max: Int) =
-                optString(key).filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.take(max)
+                (opt(key) as? String).orEmpty().rexLabel(max)
             val items = value.optJSONArray("items").objects { it as? JSONObject }.mapNotNull { pane ->
                 val session = pane?.optString("session").orEmpty()
                 val block = pane?.optString("block").orEmpty()
@@ -63,7 +63,15 @@ internal data class PaneCatalogSource(
 
 internal data class BrowserServerGroup(val server: ServerProfile,val sessions: List<BrowserSessionGroup>)
 internal data class BrowserSessionGroup(val target: SessionTarget,val tabs: List<BrowserTabGroup>)
-internal data class BrowserTabGroup(val id: String,val label: String,val panes: List<PaneCatalogTarget>)
+internal data class BrowserTabGroup(
+    val id: String,
+    val label: String,
+    val panes: List<PaneCatalogTarget>,
+    // The displayed title can follow the program. Only the Rex label belongs in Rename.
+    val rexLabel: String = "",
+) {
+    fun menuWindow() = WindowItem(id, rexLabel, panes.map { BlockItem(it.pane.block, it.pane.label, it.pane.details) })
+}
 
 internal fun BrowserTabGroup.openTarget(selected: String?, remembered: String?): PaneCatalogTarget? {
     val visible = panes.filterNot { it.pane.minimized }
@@ -157,7 +165,7 @@ internal object PaneCatalog {
                     val tabTerms=remaining(sessionTerms,listOf(label,raw))
                     val matches=if(tabTerms.isEmpty()) panes[id].orEmpty() else
                         panes[id].orEmpty().filter {remaining(tabTerms,paneFields(it)).isEmpty()}
-                    if(tabTerms.isEmpty() || matches.isNotEmpty()) BrowserTabGroup(id,label,matches) else null
+                    if(tabTerms.isEmpty() || matches.isNotEmpty()) BrowserTabGroup(id,label,matches,raw) else null
                 }
                 if(sessionTerms.isEmpty() || tabGroups.isNotEmpty()) BrowserSessionGroup(summary,tabGroups) else null
             }

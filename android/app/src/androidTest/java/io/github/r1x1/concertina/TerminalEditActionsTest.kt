@@ -16,8 +16,10 @@ class TerminalEditActionsTest {
         ui.setContent {ConcertinaTheme(true,ThemeCatalog.defaults[0]) {
             TerminalRenameDialog(target,true,{value=it;accept}) {closed++}
         }}
+        ui.onNodeWithText("Save").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction()).performTextReplacement("Codex")
         ui.onNodeWithText("Save").performClick()
-        ui.onNode(hasSetTextAction()).assertTextContains("My pane")
+        ui.onNode(hasSetTextAction()).assertTextContains("Codex")
         ui.runOnIdle {assertEquals(0,closed);accept=true}
         ui.onNode(hasSetTextAction()).performTextClearance()
         ui.onNodeWithText("Save").performClick()

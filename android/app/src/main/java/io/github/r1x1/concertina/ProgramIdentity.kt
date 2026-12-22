@@ -31,7 +31,7 @@ data class ProgramIdentity(val kind: ProgramKind, val label: String, val executa
 
     /** A task title is presentation only; executable identity still chooses the icon. */
     fun paneTitle(paneLabel: String, reportedTitle: String = ""): String =
-        paneLabel.takeUnless {genericTitle(it) || it.equals(title,true) || it.equals(label,true)} ?: if (isShell) title else reportedTitle.takeUnless(::genericTitle) ?: title
+        paneLabel.takeUnless(::genericTitle) ?: if (isShell) title else reportedTitle.takeUnless(::genericTitle) ?: title
 
     /** Explicit tab names stay put; defaults follow the remembered focused pane. */
     fun tabTitle(windowLabel: String, paneLabel: String, number: Int, reportedTitle: String = ""): String {
@@ -46,7 +46,12 @@ data class ProgramIdentity(val kind: ProgramKind, val label: String, val executa
         }
 
         private val shellNames = setOf("fish", "zsh", "bash", "sh", "dash", "ash", "ksh", "mksh", "tcsh", "csh", "nu", "nushell", "pwsh", "powershell", "cmd")
-        private val defaultTitle = Regex("(?:(?:Window|Tab|Block)[ _:-]+[0-9a-f]+(?:-[0-9a-f]+)*|Terminal \\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", RegexOption.IGNORE_CASE)
+        // Rex uses eight hex digits for default labels. Older snapshots can also contain IDs.
+        private val defaultTitle = Regex(
+            "(?:Window|Block) [0-9a-f]{8}|(?:Window|Tab|Block)[_:-][0-9a-f-]{6,}|" +
+                "Terminal \\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+            RegexOption.IGNORE_CASE,
+        )
         internal fun genericTitle(value: String): Boolean = value.isBlank() ||
             value.lowercase(Locale.ROOT) in setOf("shell", "terminal", "window") || defaultTitle.matches(value)
         val Terminal = ProgramIdentity(ProgramKind.TERMINAL, "Terminal")

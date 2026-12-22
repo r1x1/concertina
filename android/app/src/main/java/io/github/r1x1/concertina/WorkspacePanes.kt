@@ -213,9 +213,7 @@ private fun workspacePaneInfo(
     val title = tab.label
     val session = remote?.session ?: state.selectedSession
     // Another session's layout isn't loaded, so its menus offer only what the list can describe.
-    val menuWindow = window ?: remote?.let {
-        WindowItem(tab.id, title, fullTab.panes.map { pane -> BlockItem(pane.pane.block, pane.pane.label, pane.pane.details) })
-    }
+    val menuWindow = window ?: remote?.let { fullTab.menuWindow() }
     val multi = fullTab.panes.size > 1
     val destination = fullTab.openTarget(selected.takeIf { window != null }, remembered)
     val hasActivePane = window != null && fullTab.panes.any { it.pane.block == selected }

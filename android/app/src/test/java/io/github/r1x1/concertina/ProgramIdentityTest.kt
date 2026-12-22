@@ -64,7 +64,7 @@ class ProgramIdentityTest {
     @Test fun defaultTabsFollowTheirFocusedProgramWhileCustomNamesStayPut() {
         val codex=ProgramIdentity.resolve(listOf("codex"))
         val make=ProgramIdentity.resolve(listOf("make"))
-        for (label in listOf("shell", "Shell", "Terminal", "Terminal 2", "Window 1", "Window 494741a8", "")) {
+        for (label in listOf("shell", "Shell", "Terminal", "Terminal 2", "Window 494741a8", "")) {
             assertEquals("codex",codex.tabTitle(label,"shell",1))
             assertEquals("make",make.tabTitle(label,"shell",1))
         }
@@ -90,9 +90,17 @@ class ProgramIdentityTest {
         assertEquals("Custom task",ProgramIdentity.resolve(listOf("my-agent")).paneTitle("shell","Custom task"))
     }
 
+    @Test fun namesContainingHexLettersAreNotGeneratedIds() {
+        val codex = ProgramIdentity.resolve(listOf("codex"))
+        for (name in listOf("Tab A", "Tab B", "Window Feed", "Window 1", "Block A", "Tab abc123")) {
+            assertEquals(name, codex.tabTitle(name, "shell", 1, "Review PR"))
+            assertEquals(name, codex.paneTitle(name, "Review PR"))
+        }
+    }
+
     @Test fun generatedIdsNeverBecomeProgramOrTabTitles() {
         val codex=ProgramIdentity.resolve(listOf("codex"))
-        val ids=listOf("window-123abc","window:01a190c9-ccc5-767c-90bd-2343aee8b5ad","Tab abc123","block-abc-123","01a190c9-ccc5-767c-90bd-2343aee8b5ad")
+        val ids=listOf("window-123abc","window:01a190c9-ccc5-767c-90bd-2343aee8b5ad","Block 89abcdef","block-abc-123","01a190c9-ccc5-767c-90bd-2343aee8b5ad")
         for(id in ids) {
             assertEquals("codex",codex.tabTitle(id,id,1,id))
             assertEquals("Loading…",ProgramIdentity.Loading.tabTitle(id,id,1,id))
@@ -106,7 +114,12 @@ class ProgramIdentityTest {
         for(program in listOf(ProgramIdentity.resolve(listOf("fish")),ProgramIdentity.resolve(listOf("codex")))) {
             assertEquals("Deploy logs",program.paneTitle("Deploy logs","Animated program title"))
         }
-        assertEquals("Task",ProgramIdentity.resolve(listOf("claude")).paneTitle("Claude","Task"))
+        assertEquals("Claude",ProgramIdentity.resolve(listOf("claude")).paneTitle("Claude","Task"))
+        val codex = ProgramIdentity.resolve(listOf("codex"))
+        for (name in listOf("Codex", "codex", "CODEX")) {
+            assertEquals(name, codex.paneTitle(name, "Review PR"))
+            assertEquals(name, codex.tabTitle("", name, 1, "Review PR"))
+        }
     }
 
     @Test fun catalogProgramsAndAliasesUseExecutableMetadata() {

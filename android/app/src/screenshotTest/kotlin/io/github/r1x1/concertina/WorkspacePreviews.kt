@@ -82,17 +82,17 @@ fun WorkspaceBranches() {
             WorkspaceSearch(query = "", onQuery = {}, enabled = true)
             Spacer(Modifier.height(8.dp))
             val idle = PaneTileStatus(null, "", null, false, 0, null)
-            WorkspacePaneRow("Android", ProgramIdentity.resolve(listOf("codex")), idle.copy(
+            val codex = ProgramIdentity.resolve(listOf("codex"))
+            WorkspacePaneRow(codex.tabTitle("Tab A", "shell", 1, "Review PR"), codex, idle.copy(
                 state = ActivityState.WORKING, label = "Working", busy = true),
                 "~/mobile", true, null, true, {}, Modifier.padding(start = 24.dp))
             WorkspacePaneRow("zsh", ProgramIdentity.Terminal, idle, "~/rex", false, null, true, {},
                 Modifier.padding(start = 24.dp))
-            WorkspaceTabHeader("Release", 2, SessionRowStatus(), false, true, true, {}, {}, {}, {})
+            WorkspaceTabHeader(ProgramIdentity.tabDisplayTitle("Window Feed", 3, null), 2, SessionRowStatus(), false, true, true, {}, {}, {}, {})
             WorkspacePaneBranch(true) {
                 Column(Modifier.padding(start = 40.dp)) {
-                    for (pane in listOf("Build", "Logs")) WorkspacePaneRow(
-                        pane, ProgramIdentity.Terminal, idle, "~/mobile", false, null, true, {},
-                    )
+                    WorkspacePaneRow(codex.paneTitle("Codex", "Review PR"), codex, idle, "~/mobile", false, null, true, {})
+                    WorkspacePaneRow("Logs", ProgramIdentity.Terminal, idle, "~/mobile", false, null, true, {})
                 }
             }
         }

@@ -29,6 +29,31 @@ class PaneCatalogTest {
         assertTrue(bySession.last().tabs.isEmpty())
     }
 
+    @Test fun missingTabNamesStayEmptyForRenameInLocalAndOtherSessions() {
+        val state = AppState.parse("""{"windows":[{"id":"w","label":null},{"id":"v"}]}""")
+        assertEquals(listOf("", ""), state.windows.map { it.label })
+        val catalog = PaneCatalogSnapshot.parse(JSONObject("""{"tabs":[{"session":"ops","id":"w","label":null}]}"""))
+        assertEquals("", catalog.tabs.single().label)
+    }
+
+    @Test fun remoteTabMenuKeepsTheRexLabelSeparateFromTheDisplayedTask() {
+        for (name in listOf("", "Window 89abcdef", "Tab A", "Window Feed")) {
+            val catalog = snapshot.copy(
+                tabs = listOf(PaneCatalogTab("ops", "w", name)),
+                items = listOf(snapshot.items.first().copy(label = "")),
+            )
+            val source = PaneCatalog.collect(server, state.copy(paneCatalog = catalog))
+            val target = SessionTarget(server, sessions[1])
+            val tab = PaneCatalog.groups(listOf(source), listOf(target), "manifest")
+                .single().sessions.single().tabs.single()
+            assertEquals(name, tab.menuWindow().label)
+            val title = if (name == "" || name == "Window 89abcdef") "Edit manifest" else name
+            assertEquals(title, tab.label)
+            assertEquals(title, source.pendingTerminal("ops", "p")?.title)
+            assertEquals(title, catalog.swipeTabs("ops").single().label)
+        }
+    }
+
     @Test fun pendingIdentityIsScopedToTheTargetSessionAndHonorsTabNames() {
         val source = PaneCatalog.collect(server, state)
         assertEquals("Live pane", source.pendingTerminal("dev", "p")?.title)

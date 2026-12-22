@@ -27,21 +27,19 @@ internal fun terminalLabelError(value: String): String? = when {
     value.any {it.isISOControl()}->"Use a single-line name"
     else->null
 }
-private fun editableTerminalLabel(label: String)=label.takeUnless {
-    it.lowercase() in listOf("shell","terminal","window") || Regex("(?i)(?:window|tab|block)[ _:-]+[0-9a-f-]+|Terminal \\d+").matches(it)
-}.orEmpty()
 
 @Composable internal fun TerminalRenameDialog(target: TerminalRenameTarget,enabled: Boolean,onSave: (String)->Boolean,onClose: ()->Unit) {
-    var label by remember(target) {mutableStateOf(editableTerminalLabel(target.label))}
-    var rejected by remember {mutableStateOf(false)}
+    var label by remember(target) {mutableStateOf(target.label)}
+    var rejected by remember(target) {mutableStateOf(false)}
     val error=terminalLabelError(label)
+    val canSave = enabled && error == null && label.trim() != target.label.trim()
     AlertDialog(onDismissRequest=onClose,title={Text(if(target.tab) "Rename tab" else "Rename pane")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(label,{label=it;rejected=false},Modifier.fillMaxWidth(),label={Text("Name")},singleLine=true,isError=error!=null)
             Text(error ?: if(rejected) "This terminal changed. Review it and try again." else "Leave empty to use the automatic title.",style=SettingsType.detail,
                 color=if(error!=null || rejected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    },confirmButton={TextButton(enabled=enabled && error==null,onClick={if(onSave(label.trim())) onClose() else rejected=true}) {Text("Save")}},
+    },confirmButton={TextButton(enabled=canSave,onClick={if(onSave(label.trim())) onClose() else rejected=true}) {Text("Save")}},
         dismissButton={TextButton(onClick=onClose) {Text("Cancel")}})
 }
 
