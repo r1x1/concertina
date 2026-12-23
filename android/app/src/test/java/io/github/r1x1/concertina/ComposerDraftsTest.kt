@@ -1,5 +1,6 @@
 package io.github.r1x1.concertina
 
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.*
 import org.junit.Test
@@ -35,21 +36,67 @@ class ComposerDraftsTest {
         ComposerDrafts().restore("broken")
     }
 
+    @Test fun finishingCompositionAfterDeliveryCannotReviveTheDraft() {
+        val drafts = ComposerDrafts()
+        val draft = drafts.edit(pane)
+        draft.show()
+        val editor = draft.lastDeliveryId
+        val composing = TextFieldValue("Run tests", TextRange(9), TextRange(4, 9))
+        draft.updateField(editor, composing)
+        assertEquals(composing, draft.field)
+        draft.delivered(id = 1, now = 1_000)
+        draft.updateField(editor, composing.copy(composition = null))
+        assertFalse(draft.open)
+        assertFalse(draft.wantsFocus)
+        assertTrue(draft.isEmpty)
+        assertEquals("[]", drafts.encode())
+
+        draft.show()
+        assertEquals(TextFieldValue(), draft.field)
+        draft.updateField(draft.lastDeliveryId, TextFieldValue("New prompt"))
+        draft.updateField(editor, composing.copy(composition = null))
+        assertEquals("New prompt", draft.field.text)
+    }
+
+    @Test fun closingWithoutDeliveryKeepsTheFinalKeyboardEdit() {
+        val draft = ComposerDraft().apply { show() }
+        val editor = draft.lastDeliveryId
+        draft.updateField(editor, TextFieldValue("typing", composition = TextRange(0, 6)))
+        draft.open = false
+        draft.updateField(editor, TextFieldValue("Typing"))
+        draft.show()
+        assertEquals(TextFieldValue("Typing"), draft.field)
+    }
+
+    @Test fun onlyTheMatchingRejectionCanRestoreTheLatestPrompt() {
+        val draft = ComposerDraft().apply { append("First") }
+        draft.delivered(id = 1, now = 1_000)
+        draft.append("Second")
+        draft.delivered(id = 2, now = 1_200)
+        draft.restoreRejected(id = 0, now = 1_300)
+        draft.restoreRejected(id = 1, now = 1_400)
+        assertTrue(draft.isEmpty)
+        assertFalse(draft.open)
+        draft.restoreRejected(id = 2, now = 1_500)
+        assertEquals("Second", draft.field.text)
+        assertTrue(draft.open)
+    }
+
     @Test fun refusedTextComesBackUnlessYouStartedWritingAgain() {
         val draft = ComposerDraft().apply { append("Deploy") }
-        draft.delivered(now = 1_000)
+        draft.delivered(id = 1, now = 1_000)
         assertTrue(draft.isEmpty)
-        draft.restoreRejected(now = 1_500)
+        draft.restoreRejected(id = 1, now = 1_500)
         assertEquals("Deploy", draft.field.text)
         assertTrue(draft.open)
 
-        draft.delivered(now = 2_000)
+        draft.delivered(id = 2, now = 2_000)
         draft.field = TextFieldValue("Something else")
-        draft.restoreRejected(now = 2_100)
+        draft.restoreRejected(id = 2, now = 2_100)
         assertEquals("Something else", draft.field.text)
 
-        val late = ComposerDraft().apply { append("Deploy"); delivered(now = 0) }
-        late.restoreRejected(now = 60_000)
+        val late = ComposerDraft().apply { append("Deploy"); delivered(id = 3, now = 0) }
+        late.restoreRejected(id = 3, now = 60_000)
         assertTrue(late.isEmpty)
     }
 

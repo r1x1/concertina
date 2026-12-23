@@ -1,9 +1,16 @@
 package io.github.r1x1.concertina
 
 import android.net.Uri
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -11,6 +18,50 @@ import org.junit.Test
 
 class PromptComposerTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun aRejectedPromptDoesNotGetAddedToANewAttachment() {
+        val draft = ComposerDraft().apply { append("Earlier text") }
+        draft.delivered(id = 1, now = 1_000)
+        val file = DraftFile(Uri.parse("content://example/file"), "file.txt")
+        draft.add(listOf(file))
+        draft.restoreRejected(id = 1, now = 1_200)
+        assertEquals("", draft.field.text)
+        assertEquals(listOf(file), draft.files.toList())
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class, ExperimentalTestApi::class)
+    @Test fun sendingWhileTheKeyboardIsComposingLeavesTheNextEditorEmpty() {
+        val draft = ComposerDraft().apply { show() }
+        val sent = mutableListOf<Pair<String, Boolean>>()
+        var input: InputConnection? = null
+        val keyboard = PlatformTextInputInterceptor { request, _ ->
+            input = request.createInputConnection(EditorInfo())
+            try { awaitCancellation() } finally { input = null }
+        }
+        ui.setContent {
+            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                InterceptPlatformTextInput(keyboard) {
+                    if (draft.open) PromptComposer(draft, ProgramIdentity.Terminal, true, true, {}, {}, {}, { submit ->
+                        sent += draft.field.text to submit
+                        draft.delivered(id = sent.size.toLong(), now = 1_000)
+                    })
+                }
+            }
+        }
+        for (action in listOf("Send", "Insert without Enter", "Ctrl+Enter")) {
+            ui.waitUntil { ui.runOnUiThread { input != null } }
+            ui.runOnIdle { input!!.setComposingText("Run tests", 1) }
+            ui.runOnIdle { assertTrue(draft.field.composition != null) }
+            if (action == "Ctrl+Enter") ui.onNode(hasSetTextAction()).performKeyInput {
+                withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) }
+            } else ui.onNodeWithContentDescription(action).performClick()
+            ui.onNode(hasSetTextAction()).assertDoesNotExist()
+            ui.runOnIdle { draft.show() }
+            ui.onNodeWithContentDescription("Send").assertIsNotEnabled()
+            ui.runOnIdle { assertEquals("", draft.field.text) }
+        }
+        assertEquals(listOf("Run tests" to true, "Run tests" to false, "Run tests" to true), sent)
+    }
 
     @Test fun iconActionsDeliverAttachAndClose() {
         val draft = ComposerDraft()

@@ -119,6 +119,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             client.selectionVersion,serverSwitchSerial,program.kind,"${program.title} · ${route.location(activeServer.label)}",route)
     }
     internal val drafts = ComposerDrafts()
+    private var promptSerial = 0L
     internal var pendingDraft: DraftKey? = null
     internal fun draftKey(session: String, block: String): DraftKey? =
         DraftKey(activeServerId, activeServer.endpoint, session, block).takeIf { session.isNotBlank() && block.isNotBlank() }
@@ -163,12 +164,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
 
     private fun finishDraft(client: RexConnection, draft: ComposerDraft, text: String, submit: Boolean) {
-        if (!client.sendPrompt(if (submit) text.trimEnd() else text, submit)) {
+        val id = ++promptSerial
+        if (!client.sendPrompt(if (submit) text.trimEnd() else text, submit, id)) {
             if (!client.pasteRejected(client.state.value)) terminalNotice = "The terminal isn't ready. Your text is still here."
             return
         }
-        draft.delivered(android.os.SystemClock.elapsedRealtime())
-        draft.open = false
+        draft.delivered(id, android.os.SystemClock.elapsedRealtime())
     }
     internal fun attachImage(uri: android.net.Uri,target: ImageTarget?,onCopied: ()->Unit={}): Boolean =
         attachFiles(listOf(uri), target, onCopied)

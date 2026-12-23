@@ -891,12 +891,13 @@ internal class RexConnection(application: Application, private val scope: Corout
     internal fun findStep(older: Boolean)=findCommand("find_step","older" to older)
     fun scroll(lines: Int) {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"lines" to lines)}
     fun scrollToBottom() {if(!navigationRequest.pending && state.value.screen!=null) command("scroll","block" to state.value.selectedBlock,"bottom" to true)}
-    fun paste(text: String) {
+    fun paste(text: String) = paste(text, 0L)
+    private fun paste(text: String, promptId: Long) {
         val current = state.value
         if (reviewing || !visible || !foreground || openingSession || !current.connected || current.creating ||
             !current.controlled || navigationRequest.pending || pasteRejected(current)) return
         flushImeComposition()
-        if (!command("paste", "text" to text, "session" to current.selectedSession, "block" to current.selectedBlock,
+        if (!command("paste", "text" to text, "promptId" to promptId, "session" to current.selectedSession, "block" to current.selectedBlock,
                 "navigationId" to current.navigationId, "connectionEpoch" to current.connectionEpoch)) {
             refusedPasteTarget = imageInputTarget()
         }
@@ -905,13 +906,13 @@ internal class RexConnection(application: Application, private val scope: Corout
      * Pastes [text], then presses Enter on its own so a program can tell the two apart.
      * The engine drops that Enter if it refuses the paste.
      */
-    internal fun sendPrompt(text: String, submit: Boolean): Boolean {
+    internal fun sendPrompt(text: String, submit: Boolean, promptId: Long): Boolean {
         val current = state.value
         if (reviewing || !visible || !foreground || openingSession || !current.connected || current.creating ||
             !current.controlled || navigationRequest.pending || pasteRejected(current)) return false
         resetModifiers()
         if (text.isNotEmpty()) {
-            paste(text)
+            paste(text, promptId)
             if (pasteRejected(state.value)) return false
         }
         if (submit) {

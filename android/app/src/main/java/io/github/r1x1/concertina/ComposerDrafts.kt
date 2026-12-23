@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,8 @@ internal class ComposerDraft {
     var sending by mutableStateOf(false)
     /** Set when you open the text box, not when you return to a pane where it was left open. */
     var wantsFocus by mutableStateOf(false)
+    var lastDeliveryId by mutableLongStateOf(0L)
+        private set
     private var delivered = ""
     private var deliveredAt = 0L
     val isEmpty: Boolean get() = this.field.text.isBlank() && files.isEmpty()
@@ -50,15 +53,24 @@ internal class ComposerDraft {
         files += added.filter { file -> files.none { it.uri == file.uri } }
     }
 
-    fun delivered(now: Long) {
+    /** Losing focus can commit the last composing word after the editor has closed. */
+    fun updateField(previousDeliveryId: Long, value: TextFieldValue) {
+        if (previousDeliveryId == lastDeliveryId) field = value
+    }
+
+    fun delivered(id: Long, now: Long) {
+        lastDeliveryId = id
         delivered = field.text
         deliveredAt = now
         field = TextFieldValue()
+        open = false
+        wantsFocus = false
     }
 
     /** The server can refuse a paste shortly after it was handed over. Put the text back. */
-    fun restoreRejected(now: Long) {
-        if (delivered.isNotEmpty() && field.text.isBlank() && now - deliveredAt in 0..RejectionWindow) {
+    fun restoreRejected(id: Long, now: Long) {
+        if (id != lastDeliveryId) return
+        if (delivered.isNotBlank() && field.text.isEmpty() && files.isEmpty() && now - deliveredAt in 0..RejectionWindow) {
             field = TextFieldValue(delivered, TextRange(delivered.length))
             open = true
         }

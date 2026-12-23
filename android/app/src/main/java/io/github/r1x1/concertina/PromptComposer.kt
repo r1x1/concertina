@@ -175,9 +175,10 @@ private val ThumbnailSize = 40.dp
 @Composable private fun ComposerField(draft: ComposerDraft, program: ProgramIdentity, modifier: Modifier, onSubmit: () -> Unit) {
     val placeholder = "Write to ${program.promptName}"
     val colors = MaterialTheme.colorScheme
+    val previousDeliveryId = draft.lastDeliveryId
     BasicTextField(
         value = draft.field,
-        onValueChange = { draft.field = it },
+        onValueChange = { draft.updateField(previousDeliveryId, it) },
         readOnly = draft.sending,
         modifier = modifier.fillMaxWidth()
             .onPreviewKeyEvent { event ->

@@ -490,9 +490,10 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
     val draftKey = model.draftKey(session, selected)
     val draft = model.drafts.find(draftKey)
     val composer = draft?.takeIf { it.open && recovery == null && !restoring && block?.details?.renderable != false }
-    val pasteRefused = client.pasteRejected(state)
-    LaunchedEffect(draft, pasteRefused) {
-        if (pasteRefused) draft?.restoreRejected(android.os.SystemClock.elapsedRealtime())
+    state.rejectedPromptId?.let { id ->
+        LaunchedEffect(draft, id) {
+            draft?.restoreRejected(id, android.os.SystemClock.elapsedRealtime())
+        }
     }
     var finding by remember(client, draftKey) { mutableStateOf<FindText?>(null) }
     val find = finding?.takeIf { recovery == null && !restoring && block?.details?.renderable != false }

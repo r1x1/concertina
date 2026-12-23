@@ -46,8 +46,14 @@ class ModelsTest {
     }
 
     @Test fun pasteRejectionIsExplicitAndClearsOnTheNextNormalUpdate() {
-        assertTrue(AppState.parse("""{"revision":1,"phase":"connected","pasteRejected":true}""").pasteRejected)
-        assertFalse(AppState.parse("""{"revision":2,"phase":"connected"}""").pasteRejected)
+        val clipboard = AppState.parse("""{"phase":"connected","pasteRejected":true}""")
+        assertTrue(clipboard.pasteRejected)
+        assertNull(clipboard.rejectedPromptId)
+        val prompt = AppState.parse("""{"phase":"connected","pasteRejected":true,"rejectedPromptId":42}""")
+        assertEquals(42L, prompt.rejectedPromptId)
+        val normal = AppState.parse("""{"phase":"connected"}""")
+        assertFalse(normal.pasteRejected)
+        assertNull(normal.rejectedPromptId)
     }
 
     @Test fun semanticInputRequiresLiveInputMetadataAndTheBottomViewport() {
