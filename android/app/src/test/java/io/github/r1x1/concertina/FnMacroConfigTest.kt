@@ -15,6 +15,9 @@ class FnMacroConfigTest {
         assertEquals("α\tβ\r\u001b[A\u001bOP", FnMacroConfig.terminalInput("α<Tab>β<enter key><Up><F1>"))
         assertEquals("  echo '<Enter>' <<EOF <file>  ",
             FnMacroConfig.terminalInput("  echo '<<Enter>' <<EOF <file>  "))
+        assertEquals("\u001b[27u\u001b[27u", FnMacroConfig.terminalInput("<Esc><Escape>"))
+        assertEquals("\u001b[27u:w\r", FnMacroConfig.terminalInput("<Esc>:w<Enter>"))
+        assertEquals("<Esc>", FnMacroConfig.terminalInput("<<Esc>"))
         assertNull(FnMacroConfig.terminalInput(""))
         assertNull(FnMacroConfig.terminalInput("a\nb"))
     }

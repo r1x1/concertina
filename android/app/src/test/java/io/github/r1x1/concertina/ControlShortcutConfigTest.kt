@@ -48,7 +48,7 @@ class ControlShortcutConfigTest {
         assertEquals(keys,ControlKeyRecorder.decode(sequence))
         assertEquals("Ctrl+Space",keys[0].chip(0));assertEquals("L",keys[1].chip(1))
         val item=ControlKeyRecorder.item("Workspace",keys)
-        assertEquals("Workspace",item.label);assertEquals("\u0000l\r",ControlShortcutConfig.decode(item.keys))
+        assertEquals("Workspace",item.label);assertEquals("\u0000l\u001b[13;5u",ControlShortcutConfig.decode(item.keys))
         assertThrows(IllegalArgumentException::class.java) {ControlKeyRecorder.item("Empty",emptyList())}
         assertEquals("Plus",ControlKeyRecorder.token('+'))
     }

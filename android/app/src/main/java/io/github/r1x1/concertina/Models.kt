@@ -168,10 +168,12 @@ internal fun <T> JSONArray?.objects(map: (Any) -> T): List<T> = if (this == null
 object TerminalInput {
     // Ctrl+/ shares the terminal control byte for Ctrl+_.
     internal const val CTRL_SLASH = "\u001f"
-    // Shift+Enter has no legacy encoding (it would be a plain \r). The engine
-    // turns this kitty sequence into a real Shift+Enter key event, which Rex
-    // then encodes for whatever keyboard mode the program enabled.
+    // These keys lose a modifier, or can be misread, as plain bytes. The engine
+    // turns the kitty sequence into a real key event, which Rex then encodes for
+    // whatever keyboard mode the program enabled.
     const val SHIFT_ENTER = "\u001b[13;2u"
+    /** Esc within a longer sequence, where a bare ESC byte would combine with the next key. */
+    const val ESCAPE = "\u001b[27u"
     /**
      * Keys from an on-screen keyboard commit. In a multi-line field Gboard's Enter commits a lone
      * "\n" (LF, Ctrl+J), which TUIs such as Claude Code read as "insert newline" rather than submit.
@@ -198,6 +200,7 @@ object TerminalInput {
         val input = when {
             !control || shifted.length != 1 -> shifted
             shifted == "/" -> CTRL_SLASH
+            shifted == " " -> "\u0000"
             shifted[0].code in 0x40..0x7f -> (shifted[0].code and 0x1f).toChar().toString()
             else -> shifted
         }
@@ -207,7 +210,9 @@ object TerminalInput {
         val sequence=keys[name] ?: return ""
         val modifier=1+(if(shift) 1 else 0)+(if(alt) 2 else 0)+(if(control) 4 else 0)
         if(modifier==1) return sequence
-        if(name=="enter" && modifier==2) return SHIFT_ENTER
+        if(name=="enter" && (control || modifier==2)) return "\u001b[13;${modifier}u"
+        if(name=="tab" && control) return "\u001b[9;${modifier}u"
+        if(name=="backspace" && alt) return "\u001b[127;${modifier}u"
         if(name=="tab" && shift) return (if(alt) "\u001b" else "")+"\u001b[Z"
         if(sequence.startsWith("\u001b[") || sequence.startsWith("\u001bO")) {
             val body=sequence.substring(2)

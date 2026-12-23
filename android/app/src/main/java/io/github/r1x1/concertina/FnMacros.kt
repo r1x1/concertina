@@ -31,6 +31,7 @@ internal object FnMacroConfig {
             when {
                 key.isEmpty() -> token.value
                 token.groupValues[1].isNotEmpty() -> token.value.drop(1)
+                key == TerminalInput.key("esc") -> TerminalInput.ESCAPE
                 else -> key
             }
         }

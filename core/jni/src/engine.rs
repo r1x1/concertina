@@ -100,18 +100,54 @@ struct InputAck {target:Target,paste:bool,reply:InputReply}
 fn transport_failure(message: &str) -> bool {
     message.contains("timed out") || message.contains("WebSocket")
 }
-// Kotlin's marker for Shift+Enter (TerminalInput.SHIFT_ENTER).
-const SHIFT_ENTER:&str="\x1b[13;2u";
-const ESCAPE:&str="\x1b";
-fn input_event(paste:bool,text:&str)->Value {
-    if paste {json!({"type":"paste","payload":{"text":text}})}
-    // A real key event, so Rex encodes it for the program's keyboard mode:
-    // ESC[13;2u with the kitty protocol, ESC[27;2;13~ otherwise.
-    else if text==SHIFT_ENTER {json!({"type":"key","payload":{"key":"enter","mods":"shift","consumed_mods":"","text":"","unshifted_codepoint":13,"composing":false,"action":"press"}})}
-    // On Windows, once ConPTY has received a win32-input-mode key it holds a lone
-    // ESC byte as the start of a sequence, then reads the next key as Alt+key.
-    else if text==ESCAPE {json!({"type":"key","payload":{"key":"escape","mods":"","consumed_mods":"","text":"","unshifted_codepoint":27,"composing":false,"action":"press"}})}
-    else {json!({"type":"key","payload":{"key":"unidentified","mods":"","consumed_mods":"","text":text,"unshifted_codepoint":0,"composing":false,"action":"press"}})}
+fn key_event(key:&str,mods:&str,codepoint:u32,text:&str)->Value {
+    json!({"type":"key","payload":{"key":key,"mods":mods,"consumed_mods":"","text":text,"unshifted_codepoint":codepoint,"composing":false,"action":"press"}})
+}
+fn text_event(text:&str)->Value {key_event("unidentified","",0,text)}
+
+/// Match a key at the start of `text` that Rex must encode itself, returning its
+/// length. Modified keys arrive from Kotlin as `ESC [ codepoint ; modifiers u`.
+fn named_key(text:&str)->Option<(usize,Value)> {
+    // The ConPTY on Windows servers holds a trailing ESC byte once it has received
+    // a win32-input-mode key, then reads the next key as Alt+key.
+    if text.starts_with('\x1b') && text.bytes().all(|byte|byte==0x1b) {
+        return Some((1,key_event("escape","",27,"")));
+    }
+    for (sequence,key,mods,codepoint) in [
+        ("\0","space","ctrl",32),("\x1b\0","space","ctrl+alt",32),
+        // Programs can switch these to ESC O sequences (application cursor mode).
+        ("\x1b[A","arrow_up","",0),("\x1b[B","arrow_down","",0),
+        ("\x1b[C","arrow_right","",0),("\x1b[D","arrow_left","",0),
+        ("\x1b[H","home","",0),("\x1b[F","end","",0),
+    ] {
+        if text.starts_with(sequence) {return Some((sequence.len(),key_event(key,mods,codepoint,"")));}
+    }
+    let (parameters,_)=text.strip_prefix("\x1b[")?.split_once('u')?;
+    let (codepoint,modifiers)=parameters.split_once(';').unwrap_or((parameters,"1"));
+    let (key,codepoint)=match codepoint {
+        "9"=>("tab",9),"13"=>("enter",13),"27"=>("escape",27),"127"=>("backspace",127),_=>return None,
+    };
+    let bits=modifiers.parse::<u8>().ok()?.checked_sub(1).filter(|bits|*bits<8)?;
+    let mods=[(1,"shift"),(2,"alt"),(4,"ctrl")].iter().filter(|(bit,_)|bits & bit!=0).map(|(_,name)|*name).collect::<Vec<_>>().join("+");
+    Some((parameters.len()+3,key_event(key,&mods,codepoint,"")))
+}
+/// Split typed input into real key events and runs of already-encoded text.
+fn input_events(paste:bool,text:&str)->Vec<Value> {
+    if paste {return vec![json!({"type":"paste","payload":{"text":text}})];}
+    let mut events=Vec::new();
+    let (mut start,mut at)=(0,0);
+    while at<text.len() {
+        let Some((length,event))=named_key(&text[at..]) else {
+            at+=text[at..].chars().next().map_or(1,char::len_utf8);
+            continue;
+        };
+        if start<at {events.push(text_event(&text[start..at]));}
+        events.push(event);
+        at+=length;
+        start=at;
+    }
+    if start<text.len() {events.push(text_event(&text[start..]));}
+    events
 }
 
 fn wheel_text(terminal: &mut Terminal, value: &Value, lines: i32) -> Result<Option<String>> {
@@ -139,25 +175,41 @@ fn wheel_text(terminal: &mut Terminal, value: &Value, lines: i32) -> Result<Opti
 #[cfg(test)]
 mod input_event_tests {
     use super::*;
-    #[test]
-    fn shift_enter_becomes_a_key_event() {
-        let event=input_event(false,SHIFT_ENTER);
-        assert_eq!(event["payload"]["key"],"enter");
-        assert_eq!(event["payload"]["mods"],"shift");
-        assert_eq!(input_event(false,"\r")["payload"]["key"],"unidentified");
-        assert_eq!(input_event(true,SHIFT_ENTER)["type"],"paste");
+    /// Named keys as `<key:mods>`, everything else as the text it carries.
+    fn sent(text:&str)->Vec<String> {
+        input_events(false,text).iter().map(|event| {
+            let payload=&event["payload"];
+            let field=|name:&str|payload[name].as_str().unwrap();
+            if field("key")=="unidentified" {field("text").to_owned()} else {
+                assert_eq!(field("text"),"");
+                format!("<{}:{}>",field("key"),field("mods"))
+            }
+        }).collect()
     }
     #[test]
-    fn only_a_lone_escape_becomes_a_key_event() {
-        let event=input_event(false,"\x1b");
-        assert_eq!(event["payload"]["key"],"escape");
-        assert_eq!(event["payload"]["text"],"");
-        for text in ["\x1b[A","\x1bb","\x1b\x1b"] {
-            let event=input_event(false,text);
-            assert_eq!(event["payload"]["key"],"unidentified");
-            assert_eq!(event["payload"]["text"],text);
+    fn keys_that_depend_on_the_keyboard_mode_become_key_events() {
+        for (text,key) in [
+            ("\x1b","<escape:>"),("\x1b[27u","<escape:>"),
+            ("\x1b[13;2u","<enter:shift>"),("\x1b[13;5u","<enter:ctrl>"),
+            ("\x1b[9;6u","<tab:shift+ctrl>"),("\x1b[127;3u","<backspace:alt>"),
+            ("\0","<space:ctrl>"),("\x1b\0","<space:ctrl+alt>"),
+            ("\x1b[A","<arrow_up:>"),("\x1b[D","<arrow_left:>"),("\x1b[F","<end:>"),
+        ] {assert_eq!(sent(text),[key],"{text:?}");}
+    }
+    #[test]
+    fn encoded_text_stays_in_one_event() {
+        for text in ["\r","\x03","\x1bb","\x1b\r","\x1b\x1b[Z","\x1b[1;5D","\x1b[3~","\x1bOP","\x1b[13;0u","\x1b[13;9u","λ🦀\x1b[Zu"] {
+            assert_eq!(sent(text),[text]);
         }
-        assert_eq!(input_event(true,"\x1b")["type"],"paste");
+        assert!(sent("").is_empty());
+        assert_eq!(input_events(true,"\x1b\x1b[A"),[json!({"type":"paste","payload":{"text":"\x1b\x1b[A"}})]);
+    }
+    #[test]
+    fn sequences_split_around_keys_in_order() {
+        assert_eq!(sent("\x1b\x1b"),["<escape:>","<escape:>"]);
+        assert_eq!(sent("λ🦀\x1b"),["λ🦀","<escape:>"]);
+        assert_eq!(sent("\x1b[27u:w\r\x1b[Aα"),["<escape:>",":w\r","<arrow_up:>","α"]);
+        assert_eq!(sent("\0l"),["<space:ctrl>","l"]);
     }
 }
 type PreviewTask = Pin<Box<dyn Future<Output = Result<Vec<(String, Arc<Frame>)>>>>>;
@@ -2437,12 +2489,15 @@ impl Actor {
         let scrolled_back=self.screen.as_ref().is_some_and(|f|f.scroll_offset+f.scroll_visible<f.scroll_total);
         if !click && let Some(replica)=self.replica.as_mut().filter(|r|r.ready()) {replica.terminal()?.scroll_to_bottom();if scrolled_back {self.dirty=true;}}
         // Unlike terminal.write, block.event is serialized by Rex on this connection.
-        // An unidentified key with text preserves our already-encoded input bytes;
-        // it bypasses Lua bindings, matching the previous raw-write behavior.
-        self.start_input(target,value["type"]=="paste",text).await
+        // An unidentified key with text preserves our already-encoded input bytes.
+        // Either way it bypasses Lua bindings, matching the previous raw-write behavior.
+        let events=if click {vec![text_event(text)]} else {input_events(value["type"]=="paste",text)};
+        for event in events {self.start_input(target.clone(),event).await?;}
+        Ok(())
     }
-    async fn start_input(&mut self,target:Target,paste:bool,text:&str)->Result<()> {
-        let payload=json!({"session_id":target.session,"block_id":target.block,"event":input_event(paste,text)});
+    async fn start_input(&mut self,target:Target,event:Value)->Result<()> {
+        let paste=event["type"]=="paste";
+        let payload=json!({"session_id":target.session,"block_id":target.block,"event":event});
         let reply=self.control.as_mut().context("not connected")?.start_call("block.event",payload).await?;
         self.input_acks.push_back(InputAck {target,paste,reply:Box::pin(reply.receive())});
         Ok(())
@@ -2473,7 +2528,7 @@ impl Actor {
             Some(text) if !text.is_empty() => {
                 let mut target = self.input_target();
                 target.block = block.to_owned();
-                self.start_input(target, false, &text).await
+                self.start_input(target, text_event(&text)).await
             }
             None => self.mirror.scroll(block, Some(lines)),
             _ => Ok(()),
@@ -2503,7 +2558,7 @@ impl Actor {
             }
         }
         if self.controlled && target.navigation>=self.latest_navigation.load(Ordering::Acquire) {
-            self.start_input(target,false,&text).await?;
+            self.start_input(target,text_event(&text)).await?;
         }
         Ok(())
     }
@@ -3399,7 +3454,14 @@ impl Actor {
                 }
                 let c = self.control.as_mut().context("not connected")?;
                 let result=match kind {
-                    "input"|"paste"=>c.call("block.event",json!({"session_id":self.selected_session,"block_id":self.selected_block,"event":input_event(kind=="paste",value["text"].as_str().context("text required")?)})).await,
+                    "input"|"paste"=>{
+                        let mut result=Ok(Value::Null);
+                        for event in input_events(kind=="paste",value["text"].as_str().context("text required")?) {
+                            result=c.call("block.event",json!({"session_id":self.selected_session,"block_id":self.selected_block,"event":event})).await;
+                            if result.is_err() {break;}
+                        }
+                        result
+                    }
                     _=>{
                         let cols=value["columns"].as_u64().context("columns required")?.clamp(1,512);
                         let rows=value["rows"].as_u64().context("rows required")?.clamp(1,256);
