@@ -102,11 +102,15 @@ fn transport_failure(message: &str) -> bool {
 }
 // Kotlin's marker for Shift+Enter (TerminalInput.SHIFT_ENTER).
 const SHIFT_ENTER:&str="\x1b[13;2u";
+const ESCAPE:&str="\x1b";
 fn input_event(paste:bool,text:&str)->Value {
     if paste {json!({"type":"paste","payload":{"text":text}})}
     // A real key event, so Rex encodes it for the program's keyboard mode:
     // ESC[13;2u with the kitty protocol, ESC[27;2;13~ otherwise.
     else if text==SHIFT_ENTER {json!({"type":"key","payload":{"key":"enter","mods":"shift","consumed_mods":"","text":"","unshifted_codepoint":13,"composing":false,"action":"press"}})}
+    // On Windows, once ConPTY has received a win32-input-mode key it holds a lone
+    // ESC byte as the start of a sequence, then reads the next key as Alt+key.
+    else if text==ESCAPE {json!({"type":"key","payload":{"key":"escape","mods":"","consumed_mods":"","text":"","unshifted_codepoint":27,"composing":false,"action":"press"}})}
     else {json!({"type":"key","payload":{"key":"unidentified","mods":"","consumed_mods":"","text":text,"unshifted_codepoint":0,"composing":false,"action":"press"}})}
 }
 
@@ -133,7 +137,7 @@ fn wheel_text(terminal: &mut Terminal, value: &Value, lines: i32) -> Result<Opti
         .context("Legacy mouse coordinates cannot be sent as UTF-8 terminal input")
 }
 #[cfg(test)]
-mod shift_enter_tests {
+mod input_event_tests {
     use super::*;
     #[test]
     fn shift_enter_becomes_a_key_event() {
@@ -142,6 +146,18 @@ mod shift_enter_tests {
         assert_eq!(event["payload"]["mods"],"shift");
         assert_eq!(input_event(false,"\r")["payload"]["key"],"unidentified");
         assert_eq!(input_event(true,SHIFT_ENTER)["type"],"paste");
+    }
+    #[test]
+    fn only_a_lone_escape_becomes_a_key_event() {
+        let event=input_event(false,"\x1b");
+        assert_eq!(event["payload"]["key"],"escape");
+        assert_eq!(event["payload"]["text"],"");
+        for text in ["\x1b[A","\x1bb","\x1b\x1b"] {
+            let event=input_event(false,text);
+            assert_eq!(event["payload"]["key"],"unidentified");
+            assert_eq!(event["payload"]["text"],text);
+        }
+        assert_eq!(input_event(true,"\x1b")["type"],"paste");
     }
 }
 type PreviewTask = Pin<Box<dyn Future<Output = Result<Vec<(String, Arc<Frame>)>>>>>;
