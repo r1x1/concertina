@@ -763,9 +763,28 @@ async fn bounded_pipeline_removes_the_per_keystroke_round_trip_backlog() {
 }
 
 #[tokio::test]
+async fn rejected_paste_reply_identifies_the_prompt_and_drops_enter() {
+    let peer = Peer::new(Duration::ZERO, true, false).await;
+    let (actor, shared) = peer.actor(8, true).await;
+    let (tx, rx) = mpsc::channel(16);
+    tokio::join!(actor.run(rx), async {
+        tx.send(json!({"type":"paste","promptId":42,"text":"prompt"})).await.unwrap();
+        input(&tx, "\r").await;
+        until(|| peer.writes.lock().unwrap().len() == 1).await;
+        peer.gate.add_permits(2);
+        let state = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap();
+        until(|| state()["controlled"] == false).await;
+        assert_eq!(state()["rejectedPromptId"], 42);
+        assert_eq!(state()["pasteRejected"], true);
+        assert_eq!(*peer.writes.lock().unwrap(), ["prompt"]);
+        shutdown(&tx).await;
+    });
+}
+
+#[tokio::test]
 async fn rejected_paste_stops_queued_and_late_enter_until_the_same_pane_acknowledges() {
     // Exercise both queue admission and the larger serialized JSON request.
-    for text in ["x".repeat(1_048_577), "\n".repeat(550_000)] {
+    for (text, id) in [("x".repeat(1_048_577), 7), ("\n".repeat(550_000), 8), ("x".repeat(1_048_577), 0)] {
         let peer = Peer::new(Duration::ZERO, false, false).await;
         let (actor, shared) = peer.actor(8, true).await;
         let mut dismiss = json!({"type":"dismiss_paste"});
@@ -774,18 +793,21 @@ async fn rejected_paste_stops_queued_and_late_enter_until_the_same_pane_acknowle
         tokio::join!(actor.run(rx), async {
             input(&tx, "echo ").await;
             until(|| peer.writes.lock().unwrap().len() == 1).await;
-            tx.send(json!({"type":"paste","text":text})).await.unwrap();
+            tx.send(json!({"type":"paste","text":text,"promptId":id})).await.unwrap();
             input(&tx, "\r").await;
             until(|| tx.capacity() == 16).await;
             peer.gate.add_permits(8);
             let blocked = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap()["pasteRejected"] == true;
             until(blocked).await;
+            let rejected = || serde_json::from_str::<Value>(&shared.lock().unwrap().json).unwrap()["rejectedPromptId"].as_u64();
+            assert_eq!(rejected(), (id != 0).then_some(id));
             let mut stale = dismiss.clone();
             stale["connectionEpoch"] = json!(0);
             tx.send(stale).await.unwrap();
             input(&tx, "\r").await;
             tx.send(dismiss).await.unwrap();
             until(|| !blocked()).await;
+            assert_eq!(rejected(), None);
             input(&tx, "edited").await;
             until(|| peer.writes.lock().unwrap().len() >= 2).await;
             assert_eq!(*peer.writes.lock().unwrap(), ["echo ", "edited"]);

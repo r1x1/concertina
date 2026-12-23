@@ -96,7 +96,13 @@ impl Drop for Session {
 }
 
 type InputReply = Pin<Box<dyn Future<Output = Result<Value>>>>;
-struct InputAck {target:Target,paste:bool,reply:InputReply}
+// Paste IDs stay local. Zero denotes a clipboard paste without an editor draft.
+struct InputAck {target:Target,paste_id:Option<u64>,reply:InputReply}
+struct RejectedPaste {target:Target,id:u64}
+
+fn paste_id(value:&Value)->Option<u64> {
+    (value["type"]=="paste").then(||value["promptId"].as_u64().unwrap_or_default())
+}
 fn transport_failure(message: &str) -> bool {
     message.contains("timed out") || message.contains("WebSocket")
 }
@@ -714,7 +720,7 @@ struct Actor {
     paused: bool,
     retry: Option<tokio::time::Instant>,
     uncertain_input: Option<Target>,
-    rejected_paste: Option<Target>,
+    rejected_paste: Option<RejectedPaste>,
     find: Option<Find>,
     creation_id: u64,
     retries: usize,
@@ -873,7 +879,7 @@ impl Actor {
     }
 
     fn publish(&mut self) {
-        if self.rejected_paste.as_ref().is_some_and(|target| *target != self.input_target() || self.phase != "connected") {
+        if self.rejected_paste.as_ref().is_some_and(|paste| paste.target != self.input_target() || self.phase != "connected") {
             self.rejected_paste = None;
         }
         self.mirror_waiting = self.mirror.waiting().map(str::to_owned).collect();
@@ -935,6 +941,9 @@ impl Actor {
             if self.retries > 0 { metadata["retryCount"] = json!(self.retries); }
             metadata["uncertainInput"] = json!(uncertain);
             metadata["pasteRejected"] = json!(self.rejected_paste.is_some());
+            if let Some(paste) = &self.rejected_paste && paste.id != 0 {
+                metadata["rejectedPromptId"] = json!(paste.id);
+            }
             if let Some(find) = self.find.as_ref().filter(|find| find.target == self.input_target()) {
                 let found = &find.found;
                 metadata["find"] = json!({"query":find.query,"total":found.total,"position":found.position,"complete":found.complete,
@@ -998,16 +1007,16 @@ impl Actor {
                 self.publish();
                 continue;
             }
-            if !self.input_acks.iter().any(|ack|ack.paste)
+            if !self.input_acks.iter().any(|ack|ack.paste_id.is_some())
                 && self.commands.ready(self.input_acks.len(),self.input_limit,self.server_version_reply.is_none()) {
                 if let Some(value)=self.commands.pop(self.batch_text) {
                     if is_input(&value) {
-                        let paste = value["type"] == "paste";
+                        let paste = paste_id(&value);
                         if let Err(error) = self.send_input(value).await {
                             if selected_terminal_gone(&error) {self.handle_stream_error(error).await;}
-                            else if paste && !transport_failure(&error.to_string()) {
+                            else if let Some(id) = paste && !transport_failure(&error.to_string()) {
                                 self.commands.discard_input();
-                                self.reject_paste();
+                                self.reject_paste(id);
                             } else {self.command_error(error,None,"input");}
                         }
                     } else {self.execute_command(value).await;}
@@ -1088,7 +1097,7 @@ impl Actor {
                     if value["type"]=="scroll" {self.execute_command(value).await;if self.dirty {render_at=tokio::time::Instant::now();}continue;}
                     if is_input(&value) && (hide_pending || self.restoring_stream()) { continue; }
                     if value["type"] == "dismiss_paste" {
-                        if self.rejected_paste.as_ref().is_some_and(|target| target.matches(&value)) {
+                        if self.rejected_paste.as_ref().is_some_and(|paste| paste.target.matches(&value)) {
                             self.rejected_paste = None;
                             self.publish();
                         }
@@ -1108,11 +1117,11 @@ impl Actor {
                         self.commands.clear();self.execute_command(value).await;
                     } else {
                         let target = self.input_target();
-                        let paste = value["type"] == "paste";
-                        if paste && value.get("connectionEpoch").is_some() && !target.matches(&value) {continue;}
+                        let paste = paste_id(&value);
+                        if paste.is_some() && value.get("connectionEpoch").is_some() && !target.matches(&value) {continue;}
                         let command = if is_input(&value) { None } else { value["type"].as_str().map(str::to_owned) };
                         if let Err(error)=self.commands.push(value,&target) {
-                            if paste { self.reject_paste(); }
+                            if let Some(id) = paste { self.reject_paste(id); }
                             else {self.set_error(error.to_string(), command.as_deref().unwrap_or("input"));self.publish();}
                         }
                     }
@@ -1127,6 +1136,9 @@ impl Actor {
                             } else if ack.target==self.input_target() && self.controlled {
                                 self.commands.discard_input();self.controlled=false;self.set_error(error.to_string(), "input");
                                 self.notice="Input rejected; queued input was not resent".into();
+                                if let Some(id) = ack.paste_id {
+                                    self.rejected_paste = Some(RejectedPaste {target:ack.target,id});
+                                }
                                 let _=self.commands.push(json!({"type":"refresh"}),&self.input_target());self.publish();
                             }
                         } else if ack.target.connection==self.connection_epoch {self.uncertain_input=Some(ack.target);self.recover(error);self.notice="Request outcome is uncertain; input was not resent".into();self.publish();}
@@ -2405,8 +2417,8 @@ impl Actor {
         let changed=found!=find.found;find.found=found;
         Ok(changed)
     }
-    fn reject_paste(&mut self) {
-        self.rejected_paste = Some(self.input_target());
+    fn reject_paste(&mut self,id:u64) {
+        self.rejected_paste = Some(RejectedPaste {target:self.input_target(),id});
         self.publish();
     }
     fn input_target(&self)->Target {
@@ -2492,14 +2504,13 @@ impl Actor {
         // An unidentified key with text preserves our already-encoded input bytes.
         // Either way it bypasses Lua bindings, matching the previous raw-write behavior.
         let events=if click {vec![text_event(text)]} else {input_events(value["type"]=="paste",text)};
-        for event in events {self.start_input(target.clone(),event).await?;}
+        for event in events {self.start_input(target.clone(),event,paste_id(&value)).await?;}
         Ok(())
     }
-    async fn start_input(&mut self,target:Target,event:Value)->Result<()> {
-        let paste=event["type"]=="paste";
+    async fn start_input(&mut self,target:Target,event:Value,paste_id:Option<u64>)->Result<()> {
         let payload=json!({"session_id":target.session,"block_id":target.block,"event":event});
         let reply=self.control.as_mut().context("not connected")?.start_call("block.event",payload).await?;
-        self.input_acks.push_back(InputAck {target,paste,reply:Box::pin(reply.receive())});
+        self.input_acks.push_back(InputAck {target,paste_id,reply:Box::pin(reply.receive())});
         Ok(())
     }
     fn mirror_scroll_block<'a>(&self, value: &'a Value) -> Option<&'a str> {
@@ -2528,7 +2539,7 @@ impl Actor {
             Some(text) if !text.is_empty() => {
                 let mut target = self.input_target();
                 target.block = block.to_owned();
-                self.start_input(target, text_event(&text)).await
+                self.start_input(target, text_event(&text),None).await
             }
             None => self.mirror.scroll(block, Some(lines)),
             _ => Ok(()),
@@ -2558,7 +2569,7 @@ impl Actor {
             }
         }
         if self.controlled && target.navigation>=self.latest_navigation.load(Ordering::Acquire) {
-            self.start_input(target,text_event(&text)).await?;
+            self.start_input(target,text_event(&text),None).await?;
         }
         Ok(())
     }
