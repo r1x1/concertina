@@ -20,7 +20,9 @@ internal enum class ServerNetworkRoute(val key: String,val label: String) {
 
 enum class WindowsShell(val key: String, val label: String) {
     WSL("wsl", "WSL"),
+    WSL_ADMIN("wsl-admin", "WSL (Admin)"),
     WINDOWS_POWERSHELL("powershell", "Windows PowerShell"),
+    POWERSHELL_ADMIN("powershell-admin", "Windows PowerShell (Admin)"),
     POWERSHELL_7("pwsh", "PowerShell 7"),
     COMMAND_PROMPT("cmd", "Command Prompt"),
     SERVER_DEFAULT("server", "Server default");
@@ -241,7 +243,7 @@ internal fun AppState.usesWsl(server: ServerProfile,block: String): Boolean {
     if(!paneWindows(block)) return false
     val cwd=directories[block].orEmpty()
     return cwd.startsWith('/') || cwd.startsWith("~") ||
-        (cwd.isBlank() && server.windowsShell==WindowsShell.WSL)
+        (cwd.isBlank() && server.windowsShell in listOf(WindowsShell.WSL, WindowsShell.WSL_ADMIN))
 }
 
 private val wslDrive=Regex("""^/mnt/([a-zA-Z])/(.+)$""")

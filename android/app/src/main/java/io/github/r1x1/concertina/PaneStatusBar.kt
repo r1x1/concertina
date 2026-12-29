@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
@@ -212,7 +213,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     siblings: List<PaneSibling> = emptyList(),
     selectedId: String = "",
     onBrowser: () -> Unit,
-    onNewTab: () -> Unit,
+    onNewTab: (WindowsShell?) -> Unit,
+    defaultShell: WindowsShell? = null,
     onSelectPane: (String) -> Unit = {},
     onMenu: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -265,12 +267,9 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
         expanded = overviewExpanded.takeIf { onOverview != null || restoring },
         others = others,
     ) {
-        StatusBarIconButton(
-            icon = ChromeIcon.ADD,
-            description = "New tab",
-            enabled = ready,
-            onClick = onNewTab,
-        )
+        NewTabMenu(defaultShell.takeIf { ready }, onNewTab) { click, hold ->
+            StatusBarIconButton(ChromeIcon.ADD, "New tab", enabled = ready, onLongClick = hold, onClick = click)
+        }
         if (showSwitcher) {
             PaneSiblingPill(
                 siblings = siblings,
@@ -487,6 +486,7 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
     description: String,
     enabled: Boolean = true,
     state: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -494,7 +494,8 @@ private fun paneHeaderContextStyle(mono: Boolean) = SettingsType.detail.copy(
         Modifier
             .size(PaneHeaderActionSize)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick,
+                onLongClick = onLongClick, onLongClickLabel = onLongClick?.let { "Choose shell" })
             .semantics {
                 contentDescription = description
                 if (state != null) stateDescription = state

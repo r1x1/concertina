@@ -111,10 +111,10 @@ internal enum class ChromeIcon(@field:androidx.annotation.DrawableRes val resour
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun ChromeButton(icon: ChromeIcon, description: String, enabled: Boolean = true,
-    modifier: Modifier = Modifier, readable: Boolean = enabled, onLongClick: (() -> Unit)?=null,
+    modifier: Modifier = Modifier, readable: Boolean = enabled, onLongClick: (() -> Unit)?=null, onLongClickLabel: String? = null,
     tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
     Box(modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-        .combinedClickable(enabled=enabled,role=Role.Button,onLongClickLabel=if(onLongClick!=null) "Paste clipboard" else null,onLongClick=onLongClick,onClick=onClick)
+        .combinedClickable(enabled=enabled,role=Role.Button,onLongClickLabel=onLongClickLabel,onLongClick=onLongClick,onClick=onClick)
         .semantics { contentDescription=description }, contentAlignment=Alignment.Center) {
         ChromeSymbol(icon, color=tint.copy(alpha=if(readable) .85f else .3f))
     }

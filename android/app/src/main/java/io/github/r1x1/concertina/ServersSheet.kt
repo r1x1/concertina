@@ -435,22 +435,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             supportingText = {
                 Text(
-                    if (shell == WindowsShell.POWERSHELL_7) "Requires PowerShell 7 on the server."
-                    else "Used for new terminals.",
+                    when (shell) {
+                        WindowsShell.POWERSHELL_7 -> "Requires PowerShell 7 on the server."
+                        WindowsShell.WSL_ADMIN, WindowsShell.POWERSHELL_ADMIN ->
+                            "Requires Windows Sudo in Inline mode. Approve the prompt on the server."
+                        else -> "Used for new terminals."
+                    },
                     style = SettingsType.detail,
                 )
             },
         )
         ExposedDropdownMenu(open, { open = false }, shape = RaisedMenuShape,
             containerColor = colors.surfaceContainerHigh, border = colors.raisedMenuBorder()) {
-            WindowsShell.entries.forEach { choice ->
-                DropdownMenuItem(
-                    text = { Text(choice.label, style = SettingsType.row) },
-                    modifier = Modifier.semantics { selected = shell == choice },
-                    trailingIcon = { if (shell == choice) ChromeSymbol(ChromeIcon.CHECK, Modifier.size(16.dp), colors.primary) },
-                    onClick = { open = false; onSelect(choice) },
-                )
-            }
+            WindowsShellItems(shell) { open = false; onSelect(it) }
         }
     }
 }
@@ -501,4 +498,32 @@ private enum class ServerConfirmation(val label: String) { DISCONNECT("Disconnec
             Text(action.label,color=if(action==ServerConfirmation.REMOVE) MaterialTheme.colorScheme.error else LocalContentColor.current)
         }},
         dismissButton={TextButton(onClick=onCancel) {Text("Cancel")}})
+}
+
+@Composable internal fun WindowsShellItems(shell: WindowsShell, onSelect: (WindowsShell) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    WindowsShell.entries.forEach { choice ->
+        DropdownMenuItem(
+            text = { Text(choice.label, style = SettingsType.row) },
+            modifier = Modifier.semantics { selected = shell == choice },
+            trailingIcon = { if (shell == choice) ChromeSymbol(ChromeIcon.CHECK, Modifier.size(16.dp), colors.primary) },
+            onClick = { onSelect(choice) },
+        )
+    }
+}
+
+@Composable internal fun NewTabMenu(
+    defaultShell: WindowsShell?,
+    onNewTab: (WindowsShell?) -> Unit,
+    button: @Composable (onClick: () -> Unit, onLongClick: (() -> Unit)?) -> Unit,
+) {
+    var open by remember(defaultShell) { mutableStateOf(false) }
+    Box {
+        button({ onNewTab(null) }, if (defaultShell != null) ({ open = true }) else null)
+        if (defaultShell != null) {
+            RaisedDropdownMenu(open, { open = false }) {
+                WindowsShellItems(defaultShell) { open = false; onNewTab(it) }
+            }
+        }
+    }
 }

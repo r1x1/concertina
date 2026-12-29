@@ -421,7 +421,7 @@ impl ServerVersion {
         let shell = if windows {
             match preference {
                 Some("server") => None,
-                Some("powershell") => Some("powershell.exe"),
+                Some("powershell" | "powershell-admin") => Some("powershell.exe"),
                 Some("pwsh") => Some("pwsh.exe"),
                 Some("cmd") => Some("cmd.exe"),
                 _ => Some("wsl.exe"),
@@ -430,15 +430,25 @@ impl ServerVersion {
             None
         };
         let mut block = json!({"flavor":"com.superlogical.terminal.shell"});
+        let mut args = Vec::new();
         if let Some(shell) = shell {
-            block["options"]["shell"] = json!(shell);
+            if matches!(preference, Some("wsl-admin" | "powershell-admin")) {
+                // Keep the elevated process attached to the Rex terminal.
+                block["options"]["shell"] = json!("sudo.exe");
+                args.extend(["--inline", shell]);
+            } else {
+                block["options"]["shell"] = json!(shell);
+            }
         }
         if let Some(cwd) = cwd {
             if shell == Some("wsl.exe") && cwd.starts_with('/') {
-                block["options"]["args"] = json!(["--cd", cwd]);
+                args.extend(["--cd", cwd]);
             } else if !windows || crate::shell_directory::windows_path(cwd) {
                 block["options"]["cwd"] = json!(cwd);
             }
+        }
+        if !args.is_empty() {
+            block["options"]["args"] = json!(args);
         }
         json!({"block":block})
     }
@@ -3590,11 +3600,11 @@ impl Actor {
         let mut layout = if flavor == crate::discovery::DEFAULT_FLAVOR {
             // Preserve selected-directory inheritance only on the same host.
             let mut pane = if route(&self.selected_block) == host { &self.selected_block } else { source };
+            let windows = if host.is_empty() { self.server_version.is_windows() }
+                else { route(pane) == host && self.pane_windows(pane) };
             if !known || route(pane) != host || blocks::find(&self.windows,pane).is_some_and(|b| !blocks::shell(b)) {
                 pane = "";
             }
-            let windows = if host.is_empty() { self.server_version.is_windows() }
-                else { !pane.is_empty() && self.pane_windows(pane) };
             let cwd = match options["cwd"].as_str().filter(|s| !s.is_empty()) {
                 Some(path) => Some(path.to_owned()),
                 None => crate::shell_directory::resolve(self.control.as_mut().unwrap(),
@@ -4573,6 +4583,10 @@ mod tests {
                 json!({"shell":"wsl.exe","args":["--cd","/home/me/a b"]}));
             assert_eq!(server.shell_layout(Some(r"C:\work"), None)["block"]["options"],
                 json!({"shell":"wsl.exe","cwd":r"C:\work"}));
+            assert_eq!(server.shell_layout(Some("/home/a b"), Some("wsl-admin"))["block"]["options"],
+                json!({"shell":"sudo.exe","args":["--inline","wsl.exe","--cd","/home/a b"]}));
+            assert_eq!(server.shell_layout(Some(r"C:\work"), Some("powershell-admin"))["block"]["options"],
+                json!({"shell":"sudo.exe","args":["--inline","powershell.exe"],"cwd":r"C:\work"}));
             assert_eq!(server.shell_layout(None, Some("server")), default_layout);
             for (preference, shell) in [
                 ("cmd", "cmd.exe"), ("powershell", "powershell.exe"), ("pwsh", "pwsh.exe")
@@ -4588,6 +4602,8 @@ mod tests {
         for reply in [json!({"platform":"linux_amd64"}), json!({"platform":"darwin_arm64"}),
                       json!({"platform":"freebsd_amd64"}), json!({})] {
             let server = ServerVersion::from_reply(&reply);
+            assert_eq!(server.shell_layout(None, Some("wsl-admin")), default_layout);
+            assert_eq!(server.shell_layout(None, Some("powershell-admin")), default_layout);
             assert_eq!(server.shell_layout(None, Some("cmd")), default_layout);
             assert_eq!(server.shell_layout(Some("/home/me/a b"), Some("pwsh"))["block"]["options"],
                 json!({"cwd":"/home/me/a b"}));

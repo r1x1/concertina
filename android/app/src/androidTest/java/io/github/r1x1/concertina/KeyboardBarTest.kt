@@ -292,6 +292,22 @@ class KeyboardBarTest {
         }
     }
 
+    @Test fun longPressChoosesAShellForJustOneTab() {
+        val launches = mutableListOf<WindowsShell?>()
+        ui.setContent {
+            ConcertinaTheme(true, ThemeCatalog.defaults[0]) {
+                PaneStatusBar("Shell", ProgramIdentity.Terminal, null, "connected", true, true, true,
+                    onBrowser = {}, defaultShell = WindowsShell.WSL, onNewTab = { launches.add(it) }, onMenu = {})
+            }
+        }
+        val add = ui.onNodeWithContentDescription("New tab")
+        add.performTouchInput { longClick() }
+        ui.onNodeWithText("WSL").assertIsSelected()
+        ui.onNodeWithText("Windows PowerShell (Admin)").performClick()
+        add.performClick()
+        ui.runOnIdle { assertEquals(listOf(WindowsShell.POWERSHELL_ADMIN, null), launches) }
+    }
+
     @Test fun newTabStaysAvailableWithOrWithoutThePaneSwitcher() {
         val shell = PaneSibling("shell", "Shell", ProgramIdentity.Terminal)
         val editor = PaneSibling("editor", "Editor", ProgramIdentity.Terminal)

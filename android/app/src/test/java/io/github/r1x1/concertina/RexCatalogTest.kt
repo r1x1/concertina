@@ -32,6 +32,17 @@ class RexCatalogTest {
         assertEquals(listOf(ShellFlavor, "logs.stream"), plugins.choices.map { it.id })
     }
 
+    @Test fun newTabShellPickerFollowsTheLaunchHost() {
+        val server = ServerProfile.Empty.copy(windowsShell = WindowsShell.WSL_ADMIN)
+        assertNull(mixed.newTabWindowsShell(server))
+        val local = mixed.copy(selectedBlock = "two")
+        assertEquals(WindowsShell.WSL_ADMIN, local.newTabWindowsShell(server))
+        assertTrue(local.usesWsl(server, "two"))
+        assertEquals(WindowsShell.WSL_ADMIN, mixed.copy(selectedBlock = "three").newTabWindowsShell(server))
+        val legacy = mixed.copy(serverInfo = mixed.serverInfo.copy(negotiatedRevision = 46L))
+        assertEquals(WindowsShell.WSL_ADMIN, legacy.newTabWindowsShell(server))
+    }
+
     @Test fun newTabsUseTheDefaultShellRegardlessOfTheAvailablePaneTypes() {
         for (revision in listOf(44L, 45L, 46L, 47L, 48L, 57L)) {
             val state = mixed.copy(serverInfo = RexServerInfo(negotiatedRevision = revision))

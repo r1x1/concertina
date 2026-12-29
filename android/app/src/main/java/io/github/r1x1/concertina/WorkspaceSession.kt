@@ -85,7 +85,8 @@ internal fun sessionCountLabel(detail: SessionDetail) = tabCountLabel(detail.tab
     preview: Boolean,
     status: SessionRowStatus,
     canCreateTab: Boolean,
-    onNewTab: () -> Unit,
+    onNewTab: (WindowsShell?) -> Unit,
+    defaultShell: WindowsShell? = null,
     onReorder: (() -> Unit)?,
     onToggle: () -> Unit,
     onSelect: () -> Unit,
@@ -162,7 +163,10 @@ internal fun sessionCountLabel(detail: SessionDetail) = tabCountLabel(detail.tab
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!reordering && current && !preview && canCreateTab) {
-                    ChromeButton(ChromeIcon.ADD, "New tab in $label", onClick = onNewTab)
+                    NewTabMenu(defaultShell, onNewTab) { click, hold ->
+                        ChromeButton(ChromeIcon.ADD, "New tab in $label", onClick = click,
+                            onLongClick = hold, onLongClickLabel = hold?.let { "Choose shell" })
+                    }
                 }
                 if (busy) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {

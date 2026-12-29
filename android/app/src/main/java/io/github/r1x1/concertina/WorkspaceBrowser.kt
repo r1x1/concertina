@@ -156,7 +156,7 @@ internal fun mergeWorkspaceCatalog(
     besideTerminal: Boolean = false,
     onReturnToTerminal: (() -> Unit)? = null,
     onEditServer: ((String) -> Unit)? = null,
-    onCreateTab: () -> Unit = { client.createTab() },
+    onCreateTab: (WindowsShell?) -> Unit = { client.createTab(shell = it) },
     onCreatePane: (String) -> Unit = { client.createPane(it) },
 ) {
     val preview = state.phase == "preview"
@@ -618,6 +618,7 @@ internal fun mergeWorkspaceCatalog(
                                 status = sessionRowStatus(records, seen),
                                 canCreateTab = current && ready && !preview && !(expanded && showNewTab),
                                 onNewTab = onCreateTab,
+                                defaultShell = state.newTabWindowsShell(server),
                                 onReorder = if (activeOrder == null && fullGroup.sessions.size > 1) ({
                                     beginReorder(WorkspaceOrderParent(group.server), target.session.id)
                                 }) else null,
@@ -640,15 +641,18 @@ internal fun mergeWorkspaceCatalog(
                         item(key = "new-tab/${target.key}") {
                             WorkspaceBranchBody(sessionAppearance) {
                                 Box(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-                                    FilledTonalButton(
-                                        onClick = onCreateTab,
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                    ) {
-                                        ChromeSymbol(ChromeIcon.ADD, Modifier.size(16.dp), LocalContentColor.current)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("New tab", style = SettingsType.detail.copy(fontWeight = FontWeight.Medium)
-                                            .forWorkspaceSidebar())
+                                    NewTabMenu(state.newTabWindowsShell(server), onCreateTab) { click, hold ->
+                                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                                            Row(Modifier.combinedClickable(role = Role.Button, onClick = click,
+                                                onLongClick = hold, onLongClickLabel = hold?.let { "Choose shell" })
+                                                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically) {
+                                                ChromeSymbol(ChromeIcon.ADD, Modifier.size(16.dp), LocalContentColor.current)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("New tab", style = SettingsType.detail.copy(fontWeight = FontWeight.Medium)
+                                                    .forWorkspaceSidebar())
+                                            }
+                                        }
                                     }
                                 }
                             }

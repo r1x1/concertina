@@ -15,7 +15,7 @@ A number on the four-window button counts unread updates from other terminals.
 | Inspect a terminal | Tap the tab name or path in the terminal header. **Overview** shows activity, the working directory and input control. **Terminal** shows the grid and scrollback. **Connection** shows the server and transport. |
 | Switch tabs | Swipe horizontally with one finger. At the first or last tab of a session, pull farther to switch sessions on the same server. |
 | Start a session | Tap **New session** or **+** beside the server. Leave the name blank to let Rex choose it. |
-| Add a tab | Tap **+** in the terminal header to open a shell after the current tab. Tap **+** beside the active session in Workspace to append a shell. Choose **New tab** if the session is empty. |
+| Add a tab | Tap **+** in the terminal header to open a shell after the current tab. Tap **+** beside the active session in Workspace to append a shell. Choose **New tab** if the session is empty. On Windows, hold any of these buttons to choose a shell for just that tab. |
 | Split a tab | Long-press the tab and choose **New pane**. Once split, the tab also has a **+** button in Workspace. New panes open to the right. To stack them vertically, select **Settings → Display → Split direction → Below**. |
 | Switch panes | Tap the pane counter in the header, select a pane in the overview map or tap a pane in Workspace. |
 | Rename, close or reorder | Long-press a session, tab or pane. Floating panes also offer **Minimize** or **Dock pane** when available. This works in every connected session without opening it. Reordering and pane layout need the active session. Closing a tab ends its programs. In the active session, supported servers offer **Undo** for individual pane closes only. |
@@ -96,6 +96,8 @@ Concertina has no fixed maximum file size for uploads or downloads. Rex and the 
 Tap a highlighted path to preview the file from the terminal’s server. Long-press it and choose **Save as…** to keep a copy. **File details → Copy path** copies the remote path. If a preview is unavailable, try **View as text** when offered.
 
 Previews use private temporary storage. Canceling removes the partial download.
+
+**WSL (Admin)** and **Windows PowerShell (Admin)** require [Sudo for Windows](https://learn.microsoft.com/windows/sudo) in Inline mode on Windows 11 24H2 or later. Approve the Windows prompt on the host. A background Rex service without access to the desktop may be unable to show it. WSL keeps its usual Linux user. To use either shell for every new terminal, change **Default shell** in the server editor.
 
 For a Windows server using WSL, set **WSL distribution for file links** in the server editor if you use a distribution other than Debian. Paths such as `/mnt/c/work` map to the corresponding Windows drive.
 

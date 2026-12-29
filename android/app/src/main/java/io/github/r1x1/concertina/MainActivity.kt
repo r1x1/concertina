@@ -665,7 +665,8 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                 if (!overviewOpen) dismissInput()
                                 overviewOpen = !overviewOpen
                             }) else null,
-                            onNewTab = { overviewOpen = false; client.createTab(afterTab = window?.id) },
+                            defaultShell = state.newTabWindowsShell(model.activeServer),
+                            onNewTab = { overviewOpen = false; client.createTab(afterTab = window?.id, shell = it) },
                             onBrowser = { if (pinned) model.showSidebar(false) else openWorkspaceFromPane() },
                             onSelectPane = { id ->
                                 overviewOpen = false
@@ -845,7 +846,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                     }
                                 }
                             },
-                            onCreateTab = { if (client.createTab()) returnToPane() },
+                            onCreateTab = { if (client.createTab(shell = it)) returnToPane() },
                             onCreatePane = ::splitPane,
                             onServers={go(Page.SERVERS)},onPreferences={go(Page.PREFERENCES)},onForwards={go(Page.FORWARDS)},
                             onEditServer=::openServerEditor,

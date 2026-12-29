@@ -130,6 +130,11 @@ internal data class BlockLaunch(
         .put("flavor", flavor).put("options", options)
 }
 
+internal fun AppState.newTabWindowsShell(server: ServerProfile): WindowsShell? {
+    val windows = if (serverInfo.paneHostsKnown) paneWindows(selectedBlock) else serverInfo.windows
+    return server.windowsShell.takeIf { windows }
+}
+
 // A default shell inherits its host and directory. Rex 45–47 omits the host,
 // so target the session server explicitly and leave the working directory unset.
 internal fun AppState.newTabLaunch(): BlockLaunch? =

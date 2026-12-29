@@ -128,3 +128,12 @@ fun NewPanePreview() {
         }
     }
 }
+
+@PreviewTest
+@Preview(name = "shells", widthDp = 280)
+@Composable
+fun NewTabShells() {
+    PreviewTheme {
+        Column { WindowsShellItems(WindowsShell.POWERSHELL_ADMIN) {} }
+    }
+}
