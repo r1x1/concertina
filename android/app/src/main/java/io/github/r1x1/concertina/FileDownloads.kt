@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -75,19 +76,27 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
     var bytesTotal by mutableLongStateOf(0L)
         private set
     var completed by mutableStateOf<CompletedDownload?>(null)
+    /** Files to swipe between, including the one on screen. Empty for a file opened on its own. */
+    var gallery by mutableStateOf(emptyList<FileDownloadTarget>())
+        private set
     private var job: Job?=null
+    private var current: Any?=null
 
     fun offer(target: FileDownloadTarget) {
         if(active==null && pendingSave==null && prompt==null && failure==null) prompt=target
         else notice="Finish the current file download before starting another."
     }
 
-    fun cancel() {failure=null;job?.cancel()}
+    fun cancel() {
+        failure=null
+        if(job==null) gallery=emptyList()
+        job?.cancel()
+    }
 
     fun recover(item: PreviewFailure) {
         if(failure!==item) return
         failure=null
-        if(item.received) offer(item.target) else open(item.target)
+        if(item.received) offer(item.target) else open(item.target,gallery)
     }
 
     fun dismissCompleted(item: CompletedDownload) {
@@ -137,35 +146,53 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
     suspend fun openRequested(target: FileDownloadTarget): PreviewDispatch {
         if (occupied) return PreviewDispatch.BUSY
         val dispatch = CompletableDeferred<PreviewDispatch>()
+        gallery = emptyList()
         transfer(target,null,dispatch)
         return dispatch.await()
     }
 
-    fun open(target: FileDownloadTarget) {
+    fun open(target: FileDownloadTarget,files: List<FileDownloadTarget> = emptyList()) {
         if(occupied) {
             notice="Finish the current file download before starting another."
             return
         }
+        gallery=if(files.size>1 && target in files) files else emptyList()
         transfer(target,null)
+    }
+
+    /** Move the open viewer to another file in the gallery. */
+    fun show(target: FileDownloadTarget) {
+        val shown=viewing ?: failure?.target
+        if(shown==null || shown==target || target !in gallery || job?.isCancelled==true) return
+        failure=null
+        transfer(target,null,replace=job)
     }
 
     fun start(target: FileDownloadTarget,destination: Uri) = transfer(target,destination)
 
-    private fun transfer(target: FileDownloadTarget,destination: Uri?,dispatch: CompletableDeferred<PreviewDispatch>?=null) {
-        if(active!=null) return
+    private fun transfer(target: FileDownloadTarget,destination: Uri?,dispatch: CompletableDeferred<PreviewDispatch>?=null,
+        replace: Job?=null) {
+        if(active!=null && replace==null) return
+        val token=Any()
+        current=token
         active=target
+        clearProgress()
         viewing=target.takeIf {destination==null}
         completed=null
         notice=""
         job=scope.launch {
             var receivedFile=false
             try {
+                // The previous file releases its player and temporary storage first.
+                replace?.cancelAndJoin()
                 val savedBytes=withContext(Dispatchers.IO) {
                     val progress = { received: Long, total: Long ->
                         if (received>0 && received<total) dispatch?.complete(PreviewDispatch.OPENED)
-                        bytesReceived=received.coerceAtLeast(0L)
-                        bytesTotal=total.coerceAtLeast(0L)
-                        if(total>0) fraction=(received.toDouble()/total).toFloat().coerceIn(0f,1f)
+                        if (current===token) {
+                            bytesReceived=received.coerceAtLeast(0L)
+                            bytesTotal=total.coerceAtLeast(0L)
+                            if(total>0) fraction=(received.toDouble()/total).toFloat().coerceIn(0f,1f)
+                        }
                     }
                     if (destination != null) {
                         context.contentResolver.emptyDownloadDocument(destination)?.use { document ->
@@ -213,15 +240,22 @@ internal class FileDownloads(private val context: Context,private val scope: Cor
                 dispatch?.complete(if(receivedFile) PreviewDispatch.UNSUPPORTED else PreviewDispatch.FAILED)
             } finally {
                 dispatch?.complete(PreviewDispatch.CANCELED)
-                viewing=null
-                preview=null
-                active=null
-                fraction=null
-                bytesReceived=0L
-                bytesTotal=0L
-                job=null
+                if(current===token) {
+                    viewing=null
+                    active=null
+                    clearProgress()
+                    job=null
+                    if(failure==null) gallery=emptyList()
+                }
             }
         }
+    }
+
+    private fun clearProgress() {
+        preview=null
+        fraction=null
+        bytesReceived=0L
+        bytesTotal=0L
     }
 
     // Once the selected document is opened, finish replacing it even if
@@ -300,6 +334,11 @@ private suspend fun receiveDownload(target: FileDownloadTarget,output: TransferF
     val prompt=downloads.prompt
     val scheme=MaterialTheme.colorScheme
     val viewing=downloads.viewing
+    val shown=viewing ?: downloads.failure?.target
+    if(shown!=null && shown in downloads.gallery) {
+        FileGallery(downloads,shown)
+        return
+    }
     if(viewing!=null) {
         FileViewer(viewing,downloads.preview,downloads.fraction,downloads.bytesReceived,downloads.bytesTotal,downloads::cancel)
         return

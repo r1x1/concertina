@@ -99,6 +99,7 @@ import kotlinx.coroutines.withContext
         else -> "Video"
     }
     ViewerSystemBars(!show)
+    val gallery=LocalFileGallery.current
     val options=LocalFileHandling.current
     // Apply defaults only on the first foreground entry. Coming back to the app
     // must never resume sound or overwrite the user's volume choice.
@@ -154,8 +155,8 @@ import kotlinx.coroutines.withContext
                         else -> playback.toggle()
                     }
                 })
-            }.pointerInput(playback,playback.seekable) {
-                if(!playback.seekable) return@pointerInput
+            }.pointerInput(playback,playback.seekable,gallery) {
+                if(!playback.seekable || gallery) return@pointerInput
                 var start=0L
                 var distance=0f
                 detectHorizontalDragGestures(onDragStart={

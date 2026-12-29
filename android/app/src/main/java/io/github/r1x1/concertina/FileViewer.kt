@@ -3,7 +3,10 @@ package io.github.r1x1.concertina
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +22,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -28,6 +32,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val close: ()->Unit) {
@@ -52,44 +57,108 @@ internal class ViewerFile(val target: FileDownloadTarget,val bytes: Long,val clo
 ) {
     val currentClose by rememberUpdatedState(close)
     val file=remember(target,total) {ViewerFile(target,total) {currentClose()}}
-    PreviewDialog(file.name,close) {
-        when(preview) {
-            is FilePreview.Picture -> MediaTheme {PictureViewer(preview,file.close,file)}
-            is FilePreview.Media -> MediaTheme {MediaViewer(file,preview)}
-            else -> {
-                ViewerSystemBars()
-                Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-                        when(preview) {
-                            null -> {
-                                ViewerHeader(file,target.location)
-                                Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
-                                    Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                        TransferProgressRing(fraction ?: 0f,fraction==null,MaterialTheme.colorScheme.primary,false)
-                                        Text(formatTransferProgress(received,total).ifBlank {"Opening file…"},style=SettingsType.detail)
-                                        TextButton(onClick=close) {Text("Cancel")}
-                                    }
+    PreviewDialog(file.name,close) {FileContent(file,preview,fraction,received,total)}
+}
+
+@Composable private fun FileContent(file: ViewerFile,preview: FilePreview?,fraction: Float?,received: Long,total: Long) {
+    when(preview) {
+        is FilePreview.Picture -> MediaTheme {PictureViewer(preview,file.close,file)}
+        is FilePreview.Media -> MediaTheme {MediaViewer(file,preview)}
+        else -> {
+            ViewerSystemBars()
+            Surface(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+                    when(preview) {
+                        null -> {
+                            ViewerHeader(file,file.target.location)
+                            Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+                                Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                    TransferProgressRing(fraction ?: 0f,fraction==null,MaterialTheme.colorScheme.primary,false)
+                                    Text(formatTransferProgress(received,total).ifBlank {"Opening file…"},style=SettingsType.detail)
+                                    TextButton(onClick=file.close) {Text("Cancel")}
                                 }
                             }
-                            is FilePreview.Pdf -> PdfViewer(file,preview)
-                            is PreviewArchive -> ArchiveViewer(file,preview)
-                            is TextFallback -> {
-                                val decoded=produceState<FilePreview.Text?>(null,preview) {
-                                    value=withContext(Dispatchers.Default) {preview.decode()}
-                                }.value
-                                if(decoded==null) {
-                                    ViewerHeader(file,file.size)
-                                    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
-                                } else SourceReader(file,decoded,SourceSyntax("Text",TextMode.PROSE))
+                        }
+                        is FilePreview.Pdf -> PdfViewer(file,preview)
+                        is PreviewArchive -> ArchiveViewer(file,preview)
+                        is TextFallback -> {
+                            val decoded=produceState<FilePreview.Text?>(null,preview) {
+                                value=withContext(Dispatchers.Default) {preview.decode()}
+                            }.value
+                            if(decoded==null) {
+                                ViewerHeader(file,file.size)
+                                Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {CircularProgressIndicator()}
+                            } else SourceReader(file,decoded,SourceSyntax("Text",TextMode.PROSE))
+                        }
+                        is FilePreview.Text -> TextDocument(file,preview)
+                        is PagedText -> SourceReader(file,preview,sourceSyntax(file.name))
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Horizontal swipes move between files here, so a video leaves scrubbing to its timeline. */
+internal val LocalFileGallery=staticCompositionLocalOf {false}
+
+/** Only the page at rest downloads its file. Its neighbors show their names while they slide in. */
+@Composable internal fun FileGallery(downloads: FileDownloads,shown: FileDownloadTarget) {
+    val files=downloads.gallery
+    val pager=rememberPagerState(files.indexOf(shown)) {files.size}
+    LaunchedEffect(pager,files) {
+        snapshotFlow {pager.settledPage}.collect {page->files.getOrNull(page)?.let(downloads::show)}
+    }
+    PreviewDialog(shown.name,downloads::cancel) {
+        CompositionLocalProvider(LocalFileGallery provides true) {
+            HorizontalPager(pager,Modifier.fillMaxSize(),key={files[it].path}) {page->
+                val target=files[page]
+                val failure=downloads.failure?.takeIf {it.target==target}
+                val preview=downloads.preview?.takeIf {downloads.viewing==target}
+                val bytes=if(downloads.viewing==target) downloads.bytesTotal else 0L
+                val file=remember(target,bytes) {ViewerFile(target,bytes,downloads::cancel)}
+                var asText by remember(failure) {mutableStateOf(false)}
+                val fallback=failure?.fallback
+                when {
+                    asText && fallback!=null -> FileContent(remember(failure) {
+                        ViewerFile(target,fallback.length,downloads::cancel)
+                    },fallback,1f,fallback.length,fallback.length)
+                    preview!=null -> FileContent(file,preview,1f,bytes,bytes)
+                    else -> MediaTheme {
+                        if(pager.settledPage==page) ViewerSystemBars()
+                        Box(Modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center) {
+                            Box(Modifier.align(Alignment.TopCenter)) {
+                                MediaHeading {ViewerHeader(file,target.location,overlay=true)}
                             }
-                            is FilePreview.Text -> TextDocument(file,preview)
-                            is PagedText -> SourceReader(file,preview,sourceSyntax(file.name))
-                            else -> Unit
+                            when {
+                                failure!=null -> GalleryFailure(failure,{downloads.recover(failure)}) {asText=true}
+                                downloads.viewing==target -> GalleryProgress(downloads)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable private fun GalleryProgress(downloads: FileDownloads) {
+    // Most pictures arrive before a spinner would be useful.
+    var visible by remember {mutableStateOf(false)}
+    LaunchedEffect(Unit) {delay(250);visible=true}
+    if(visible) Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        TransferProgressRing(downloads.fraction ?: 0f,downloads.fraction==null,MaterialTheme.colorScheme.primary,false)
+        Text(formatTransferProgress(downloads.bytesReceived,downloads.bytesTotal).ifBlank {"Opening file…"},style=SettingsType.detail)
+    }
+}
+
+@Composable private fun GalleryFailure(failure: PreviewFailure,recover: ()->Unit,viewText: ()->Unit) {
+    Column(Modifier.widthIn(max=360.dp).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,
+        verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Text(failure.message,style=SettingsType.body,textAlign=TextAlign.Center)
+        FilledTonalButton(onClick=recover) {Text(if(failure.received) "Save as…" else "Try again")}
+        if(failure.fallback!=null) TextButton(onClick=viewText) {Text("View as text")}
     }
 }
 

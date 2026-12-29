@@ -136,6 +136,14 @@ private fun decodePicture(file: File): FilePreview.Picture {
     return FilePreview.Picture(drawable,width,height,detail)
 }
 
+private val pictureExtensions=setOf("png","jpg","jpeg","gif","webp","bmp","heic","heif","avif")
+private val videoExtensions=setOf("mp4","m4v","mov","mkv","webm","avi","3gp","3gpp","mpeg","mpg","ogv","m2ts")
+
+internal fun isGalleryFile(name: String): Boolean {
+    val extension=name.substringAfterLast('.',"").lowercase()
+    return extension in pictureExtensions || extension in videoExtensions
+}
+
 internal enum class PreviewKind { PICTURE, PDF, VIDEO, AUDIO, ZIP, TEXT }
 
 internal fun previewKind(header: ByteArray,name: String): PreviewKind {
@@ -152,7 +160,7 @@ internal fun previewKind(header: ByteArray,name: String): PreviewKind {
             magic.startsWith("RIFF") && magic.startsWith("WAVE",8) ||
             extension in setOf("mp3","m4a","m4b","aac","flac","wav","ogg","opus","oga","amr","weba") -> PreviewKind.AUDIO
         brand!=null || magic.startsWith("\u001a\u0045\u00df\u00a3") || magic.startsWith("OggS") ||
-            extension in setOf("mp4","m4v","mov","mkv","webm","avi","3gp","3gpp","mpeg","mpg","ogv","m2ts") -> PreviewKind.VIDEO
+            extension in videoExtensions -> PreviewKind.VIDEO
         else -> PreviewKind.TEXT
     }
 }
