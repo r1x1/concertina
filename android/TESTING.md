@@ -97,6 +97,7 @@ Use the host command above with a disposable API 57 server and one test filter a
 | --- | --- |
 | `live_create_browser_` | Test browser creation directly through JNI and verify detached helpers stay out of the catalog. The Android picker excludes the browser as well. |
 | `live_file_browser_` | Put at least two entries in the test home. The test navigates, cancels a rename, copies a path, invokes the pane’s advertised Clear action and reopens it. |
+| `live_file_dates_` | Set `REX_TEST_SESSION` to a session with a shell and `REX_TEST_DIR` to a folder with entries. Check that a date listing covers them all and closes its helper block. |
 | `live_launch_and_split_` | Set `REX_TEST_HOST` to a host record on a separate test machine. Check host inheritance, the selected renderer’s actions and rejection of an unknown host. |
 | `live_hosted_` | Use the same host record. Set `REX_TEST_FILE` to a path like `~/file-test`. Put the single line `remote archive fixture` there on the second machine and different text at the same path on the session server. Both single-file and archive downloads must use the second machine. |
 

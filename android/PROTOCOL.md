@@ -11,7 +11,7 @@ Concertina opens `/api/control` with the WebSocket subprotocol `rex.control.v1`.
 | Activity, program and pane catalogs | 48 | Read the block UI and placement on the same revision as the workspace when possible. |
 | [File upload](../docs/REX_UPLOADS.md) | 11 or 48 | Requires 11 and `upload_begin`. Hosted terminals use 48. |
 | [File download](../core/src/download.rs) | 19 or 48 | Requires `download_begin`. Hosted terminals use 48. |
-| [Files and archives](../core/src/files.rs) | 48 | Requires `list_dir` to browse and `fs.fs` for archive transfers. |
+| [Files and archives](../core/src/files.rs) | 48 | Requires `list_dir` to browse and `fs.fs` for archive transfers. Sorting by date runs one command in a detached `terminal.shell` block, because `list_dir` returns no dates. |
 | [TCP forwarding](../core/src/forward.rs) | 48 | Requires 14 and ownership of the tunnel block. Hosted forwards require 48. |
 
 The [workspace client](../core/jni/src/engine.rs) reads program resume records for the terminal menu. It passes status fields to Android and discards the command.
