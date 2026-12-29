@@ -1,13 +1,71 @@
 package io.github.r1x1.concertina
 
+import android.content.SharedPreferences
 import android.net.Uri
 import androidx.compose.runtime.*
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class RemoteItem(val name: String, val directory: Boolean, val link: Boolean = false)
+/** [modified] is in Unix seconds and known only for listings requested with dates. */
+internal data class RemoteItem(val name: String, val directory: Boolean, val link: Boolean = false, val modified: Long? = null)
+
+private val byName = compareBy(String.CASE_INSENSITIVE_ORDER, RemoteItem::name)
+
+/** Folders stay above files in every order. Items without a date go last. */
+internal enum class FileSort(val label: String, val dated: Boolean, order: Comparator<RemoteItem>) {
+    NAME("Name, A to Z", false, byName),
+    NAME_REVERSED("Name, Z to A", false, byName.reversed()),
+    NEWEST("Newest first", true, compareBy<RemoteItem, Long?>(nullsLast(reverseOrder())) { it.modified }.then(byName)),
+    OLDEST("Oldest first", true, compareBy<RemoteItem, Long?>(nullsLast(naturalOrder())) { it.modified }.then(byName));
+
+    val comparator: Comparator<RemoteItem> = compareByDescending<RemoteItem> { it.directory }.then(order)
+}
+
+/** The sort order applies everywhere. Favorites belong to a server and the host whose folders they name. */
+internal class RemoteFilesSettings(private val preferences: SharedPreferences? = null) {
+    var sort by mutableStateOf(FileSort.entries.find { it.name == preferences?.getString("file_sort", null) } ?: FileSort.NAME)
+        private set
+    private val favorites = mutableStateMapOf<String, Map<String, List<String>>>()
+
+    fun changeSort(value: FileSort) {
+        sort = value
+        preferences?.edit { putString("file_sort", value.name) }
+    }
+
+    private fun key(server: String) = "file_favorites:$server"
+    private fun hosts(server: String) = favorites[server] ?: decodeFavorites(preferences?.getString(key(server), null))
+
+    fun favorites(pane: RemotePane): List<String> = hosts(pane.server.id)[pane.route.id].orEmpty()
+
+    fun toggleFavorite(pane: RemotePane, path: String) {
+        val current = favorites(pane)
+        val hosts = hosts(pane.server.id) + (pane.route.id to if (path in current) current - path else current + path)
+        favorites[pane.server.id] = hosts
+        preferences?.edit {
+            putString(key(pane.server.id), JSONObject(hosts.mapValues { JSONArray(it.value) }).toString())
+        }
+    }
+
+    fun forget(server: String) {
+        favorites.remove(server)
+        preferences?.edit { remove(key(server)) }
+    }
+}
+
+internal fun decodeFavorites(saved: String?): Map<String, List<String>> = try {
+    val json = JSONObject(saved ?: "{}")
+    json.keys().asSequence().associateWith { host ->
+        val paths = json.getJSONArray(host)
+        List(paths.length()) { paths.getString(it) }.filter { remoteCrumbs(it).isNotEmpty() }
+    }
+} catch (_: Exception) {
+    emptyMap()
+}
+
 internal data class Crumb(val title: String, val path: String)
 
 internal fun remoteCrumbs(path: String): List<Crumb> {
@@ -38,12 +96,14 @@ internal fun remoteCrumbs(path: String): List<Crumb> {
 }
 
 internal data class RemoteListing(val path: String, val entries: List<RemoteItem>, val truncated: Boolean = false,
-    val failure: String? = null) {
+    val failure: String? = null, val undated: Boolean = false) {
     val crumbs = remoteCrumbs(path)
     val directory = if (crumbs.isEmpty()) "" else {
         val separator = crumbs.first().path.last()
         if (path.endsWith(separator)) path else path + separator
     }
+
+    val dated = entries.any { it.modified != null }
 
     fun visible(prefix: String, hidden: Boolean) = entries.filter {
         (hidden || prefix.startsWith('.') || !it.name.startsWith('.')) && it.name.startsWith(prefix, ignoreCase = true)
@@ -64,11 +124,10 @@ internal data class RemoteListing(val path: String, val entries: List<RemoteItem
             val array = json.optJSONArray("entries") ?: org.json.JSONArray()
             val entries = List(array.length()) { index ->
                 val item = array.getJSONObject(index)
-                RemoteItem(item.getString("name"), !item.optBoolean("file"), item.optBoolean("symlink"))
-            }.filter { safeComponent(it.name) }.distinctBy { it.name }
-                .sortedWith(compareByDescending<RemoteItem> { it.directory }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-            return RemoteListing(path, entries, json.optBoolean("truncated"))
+                RemoteItem(item.getString("name"), !item.optBoolean("file"), item.optBoolean("symlink"),
+                    if (item.has("modified")) item.getLong("modified") else null)
+            }.filter { safeComponent(it.name) }.distinctBy { it.name }.sortedWith(FileSort.NAME.comparator)
+            return RemoteListing(path, entries, json.optBoolean("truncated"), undated = json.optBoolean("undated"))
         }
     }
 }
@@ -83,13 +142,20 @@ internal class FolderVisit(val path: String) {
 }
 
 // Keep picker results, navigation and preview returns bound to the pane that opened Files.
-internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = null) {
+internal class RemoteBrowser(
+    val pane: RemotePane, initial: RemoteListing? = null, private val settings: RemoteFilesSettings = RemoteFilesSettings(),
+) {
     var listing by mutableStateOf(initial)
         private set
     var prefix by mutableStateOf("")
         private set
     var hidden by mutableStateOf(false)
-    val visibleEntries by derivedStateOf { listing?.visible(prefix, hidden).orEmpty() }
+    val sort get() = settings.sort
+    val visibleEntries by derivedStateOf {
+        val entries = listing?.visible(prefix, hidden).orEmpty()
+        if (sort == FileSort.NAME) entries else entries.sortedWith(sort.comparator)
+    }
+    val favorites get() = settings.favorites(pane)
     var selecting by mutableStateOf(false)
     var selected by mutableStateOf(setOf<RemoteItem>())
     var upload by mutableStateOf<PendingUpload?>(null)
@@ -162,6 +228,19 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
         refresh()
     }
 
+    fun sortBy(value: FileSort) {
+        if (value == sort) return
+        settings.changeSort(value)
+        if (value.dated && listing?.dated != true) refresh()
+    }
+
+    // The terminal folder and ~ have no absolute path until Rex answers.
+    val canFavorite get() = visit.path.isNotEmpty() && visit.path != "~"
+
+    fun toggleFavorite() {
+        if (canFavorite) settings.toggleFavorite(pane, visit.path)
+    }
+
     fun refresh() {
         loading = true
         revision++
@@ -171,10 +250,12 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
         val path = visit.path
         val filter = if (remoteFilter) prefix else ""
         val version = revision
+        val dated = sort.dated
         if (filter.isNotEmpty()) delay(220)
         val result = withContext(Dispatchers.IO) {
             try {
                 val request = pane.request().put("path", path).put("prefix", filter)
+                    .put("modified", dated)
                 if (pane.wsl && path.isEmpty()) request.put("wslRoot", wslFilePath("/", pane.server.wslDistribution))
                 RemoteListing.decode(JSONObject(fetch(request.toString())), path)
             } catch (_: Exception) {
@@ -189,7 +270,9 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
         if (result.failure == null) remoteFilter = filter.isNotEmpty() || result.truncated
         listing = result
         if (selecting) {
-            selected = selected.intersect(result.entries.toSet())
+            // A new date does not make it a different item.
+            val kept = selected.mapTo(mutableSetOf()) { it.name to it.directory }
+            selected = result.entries.filterTo(mutableSetOf()) { (it.name to it.directory) in kept }
             if (selected.isEmpty()) clearSelection()
         }
         // A refresh can discover a newly truncated folder while the user is filtering locally.
@@ -200,4 +283,9 @@ internal class RemoteBrowser(val pane: RemotePane, initial: RemoteListing? = nul
         val path = checkNotNull(listing).directory + item.name
         return FileDownloadTarget(pane.server, pane.session, pane.block, path, route = pane.route)
     }
+
+    /** Pictures and videos to swipe between from [item], in the order on screen. */
+    fun gallery(item: RemoteItem): List<FileDownloadTarget> =
+        if (!isGalleryFile(item.name)) emptyList()
+        else visibleEntries.filter { !it.directory && isGalleryFile(it.name) }.map(::target)
 }

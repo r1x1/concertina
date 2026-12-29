@@ -26,6 +26,48 @@ fun ProjectFiles() {
 }
 
 @PreviewTest
+@Preview(name = "newest", widthDp = 360, heightDp = 560)
+@Preview(name = "newest-large", widthDp = 320, heightDp = 580, fontScale = 1.6f, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun NewestFiles() {
+    val day = 86_400L
+    val folder = RemoteListing("/home/al/Projects/Concertina", listOf(
+        RemoteItem("android", true, modified = 1_766_000_000), RemoteItem("docs", true, true, 1_766_000_000 - 9 * day),
+        RemoteItem("BUILDING.md", false, modified = 1_766_000_000 - 40 * day),
+        RemoteItem("README.md", false, modified = 1_766_000_000 - 2 * day),
+        RemoteItem("screenshot.png", false, modified = 1_766_000_000 - day)))
+    FilesPreview(folder) {
+        sortBy(FileSort.NEWEST)
+        toggleFavorite()
+    }
+}
+
+@PreviewTest
+@Preview(name = "menu", widthDp = 360, heightDp = 460)
+@Preview(name = "menu-large", widthDp = 320, heightDp = 560, fontScale = 1.6f, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun FavoriteFoldersMenu() {
+    val browser = remember {
+        val settings = RemoteFilesSettings()
+        val pane = RemotePane(ServerProfile.Empty, "session", "pane", false)
+        for (path in listOf("/home/al/Projects/Concertina", "/var/log", "/")) settings.toggleFavorite(pane, path)
+        RemoteBrowser(pane, RemoteListing("/var/log", emptyList()), settings)
+    }
+    PreviewTheme { Surface { Column { FavoriteFolderActions(browser) {} } } }
+}
+
+@PreviewTest
+@Preview(name = "sort", widthDp = 280, heightDp = 260)
+@Composable
+fun SortMenu() {
+    val browser = remember {
+        RemoteBrowser(RemotePane(ServerProfile.Empty, "session", "pane", false), RemoteListing("/", emptyList()))
+            .apply { sortBy(FileSort.NEWEST) }
+    }
+    PreviewTheme { Surface { Column { SortActions(browser) {} } } }
+}
+
+@PreviewTest
 @Preview(name = "selection", widthDp = 344, heightDp = 380)
 @Preview(name = "selection-large", widthDp = 320, heightDp = 460, fontScale = 1.6f, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable

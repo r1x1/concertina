@@ -176,4 +176,75 @@ class RemoteFilesTest {
         assertNotNull(result.failure)
         assertTrue(result.entries.isEmpty())
     }
+
+    @Test fun ordersKeepFoldersFirstAndPutUndatedItemsLast() = runBlocking {
+        val files = RemoteBrowser(pane)
+        files.sortBy(FileSort.NEWEST)
+        files.load { encoded ->
+            assertTrue(JSONObject(encoded).getBoolean("modified"))
+            """{"status":"ok","path":"/dir","entries":[{"name":"b.txt","file":true,"modified":20},
+                {"name":"a.txt","file":true,"modified":10},{"name":"gone","file":true},
+                {"name":"old"  ,"modified":1},{"name":"new","modified":30}]}"""
+        }
+        fun names() = files.visibleEntries.map { it.name }
+        assertEquals(listOf("new", "old", "b.txt", "a.txt", "gone"), names())
+        val revision = files.revision
+        files.sortBy(FileSort.OLDEST)
+        assertEquals(listOf("old", "new", "a.txt", "b.txt", "gone"), names())
+        files.sortBy(FileSort.NAME_REVERSED)
+        assertEquals(listOf("old", "new", "gone", "b.txt", "a.txt"), names())
+        assertEquals("Dates already read are reused", revision, files.revision)
+    }
+
+    @Test fun choosingADateOrderReadsDatesAndFallsBackToNames() = runBlocking {
+        val entries = listOf(RemoteItem("a", false), RemoteItem("b", false))
+        val files = RemoteBrowser(pane, RemoteListing("/dir", entries))
+        files.toggle(entries.last())
+        files.sortBy(FileSort.NEWEST)
+        assertTrue(files.loading)
+        files.load { """{"status":"ok","path":"/dir","entries":[{"name":"a","file":true,"modified":1},{"name":"b","file":true,"modified":2}]}""" }
+        assertEquals("A date keeps the selection", listOf("b"), files.selected.map { it.name })
+        files.refresh()
+        files.load { """{"status":"ok","path":"/dir","undated":true,"entries":[{"name":"b","file":true},{"name":"a","file":true}]}""" }
+        assertTrue(files.listing!!.undated)
+        assertEquals(listOf("a", "b"), files.visibleEntries.map { it.name })
+    }
+
+    @Test fun favoritesStayOnTheirServerAndHost() {
+        val settings = RemoteFilesSettings()
+        val other = pane.copy(server = ServerProfile("other", "Other", "https://other.example"))
+        val hosted = pane.copy(route = RexHost("host:one", "Build"))
+        val files = RemoteBrowser(pane, RemoteListing("/repo", emptyList()), settings)
+        files.toggleFavorite()
+        assertEquals(listOf("/repo"), files.favorites)
+        assertEquals(emptyList<String>(), settings.favorites(other))
+        assertEquals(emptyList<String>(), settings.favorites(hosted))
+        settings.toggleFavorite(hosted, "/build")
+        files.navigate("/repo/src")
+        files.toggleFavorite()
+        assertEquals(listOf("/repo", "/repo/src"), files.favorites)
+        files.toggleFavorite()
+        assertEquals(listOf("/repo"), files.favorites)
+        files.navigate("~")
+        files.toggleFavorite()
+        assertEquals("An unresolved folder cannot be saved", listOf("/repo"), files.favorites)
+        settings.forget(pane.server.id)
+        assertTrue(files.favorites.isEmpty() && settings.favorites(hosted).isEmpty())
+    }
+
+    @Test fun damagedFavoritesAreIgnored() {
+        assertEquals(mapOf("" to listOf("/a", "C:\\src")), decodeFavorites("""{"":["/a","relative","C:\\src"]}"""))
+        assertTrue(decodeFavorites("nope").isEmpty())
+        assertTrue(decodeFavorites(null).isEmpty())
+    }
+
+    @Test fun galleryHoldsPicturesAndVideosInTheOrderShown() {
+        val entries = listOf(RemoteItem("folder.png", true), RemoteItem("a.JPG", false, modified = 1),
+            RemoteItem("b.txt", false, modified = 5), RemoteItem("c.mp4", false, modified = 3),
+            RemoteItem("d.svg", false, modified = 4), RemoteItem("e.webp", false, modified = 2))
+        val files = RemoteBrowser(pane, RemoteListing("/dir", entries))
+        files.sortBy(FileSort.NEWEST)
+        assertEquals(listOf("/dir/c.mp4", "/dir/e.webp", "/dir/a.JPG"), files.gallery(entries[1]).map { it.path })
+        assertTrue(files.gallery(entries[2]).isEmpty())
+    }
 }

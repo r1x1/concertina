@@ -79,6 +79,9 @@ Other apps on the phone can reach open ports. Use **Port forwarding → Stop** t
 
 Choose **⋮ → Files** in a connected terminal to open its working directory. Tap a folder to open it or a file to preview it. Tap a breadcrumb to move up. The **⋮** menu can return to the terminal folder, jump to the server’s home folder, or show hidden files. The filter matches the start of a name, ignoring case. Use a longer prefix if Rex returns only part of a large directory.
 
+- Tap the sort button beside the filter to order by name or by last modified time. Folders stay above files, and the choice applies to every folder. Rex listings have no dates, so a date order also runs a short, hidden `stat` command (PowerShell on Windows) in a detached block on the pane’s host.
+- Tap the star to add the current folder to your favorites or open one. Each server keeps its own favorites, and so does each host connected through it.
+- Swipe left or right on a picture or video to open the next or previous one in the folder. The order matches the list, including its sort and filter. Use the timeline to scrub a video opened this way.
 - Long-press a file or folder, or choose **⋮ → Select to download**. Tap any other items you want, then tap **Download**. For folders or multiple items, pick a destination folder on the device. Concertina skips symbolic links inside downloaded folders.
 - Tap the up arrow to upload files or a folder into the directory on screen. Check the server and path before confirming. Rex merges matching folders and replaces matching files. This leaves the terminal input untouched.
 

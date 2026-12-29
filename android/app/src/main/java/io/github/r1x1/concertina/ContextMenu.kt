@@ -34,6 +34,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -129,12 +132,22 @@ private val defaultActionMenuWidth = 256.dp
     icon: ChromeIcon,
     enabled: Boolean = true,
     destructive: Boolean = false,
+    detail: String? = null,
+    selected: Boolean? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = destructive && enabled
     DropdownMenuItem(
-        text = { Text(label, style = SettingsType.row, color = if (accent) colors.error else Color.Unspecified) },
+        modifier = if (selected == null) Modifier else Modifier.semantics { this.selected = selected },
+        text = {
+            Column(Modifier.padding(vertical = if (detail == null) 0.dp else 6.dp)) {
+                Text(label, style = SettingsType.row, color = if (accent) colors.error else Color.Unspecified)
+                if (detail != null) Text(detail, style = SettingsType.detail, color = colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.StartEllipsis)
+            }
+        },
+        trailingIcon = if (selected == true) ({ ChromeSymbol(ChromeIcon.CHECK, color = colors.primary) }) else null,
         leadingIcon = {
             ChromeSymbol(icon, color = if (accent) colors.error else colors.onSurface.copy(alpha = if (enabled) 0.85f else 0.38f))
         },

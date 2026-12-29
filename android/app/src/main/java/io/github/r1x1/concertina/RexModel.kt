@@ -98,6 +98,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal val downloads=FileDownloads(application,viewModelScope)
     internal val transfers = RemoteTransfers(application, viewModelScope)
     internal var files by mutableStateOf<RemoteBrowser?>(null)
+    internal val filesSettings = RemoteFilesSettings(preferences)
     private fun forgetFiles(id: String) {
         if (files?.pane?.server?.id == id) files = null
         transfers.forget(id)
@@ -868,6 +869,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         images.forget(id)
         drafts.forget(id)
         forgetFiles(id)
+        filesSettings.forget(id)
         if(activeServerId==id) serverSwitchSerial++
         rememberedConnections=rememberedConnections-id
         removeConnection(id)

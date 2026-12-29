@@ -1,5 +1,7 @@
 package io.github.r1x1.concertina
 
+import android.content.Context
+import android.text.format.DateUtils
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
@@ -27,6 +29,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -39,6 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.Year
+import java.time.ZoneId
 
 @Composable internal fun ColumnScope.RemoteFilesContent(
     browser: RemoteBrowser, canDownload: Boolean,
@@ -50,9 +56,12 @@ import androidx.compose.ui.unit.dp
     val entries = browser.visibleEntries
     val focus = LocalFocusManager.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -browser.direction else browser.direction
-    FolderPath(visit.path, listing, direction) {
-        focus.clearFocus()
-        browser.navigate(it)
+    Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        FolderPath(visit.path, listing, direction, Modifier.weight(1f)) {
+            focus.clearFocus()
+            browser.navigate(it)
+        }
+        FavoriteFolders(browser)
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).heightIn(min = 48.dp)
         .then(paneIdentityMotion(browser.selecting)), contentAlignment = Alignment.Center) {
@@ -62,8 +71,11 @@ import androidx.compose.ui.unit.dp
             }
         } else {
             val unavailable = listing?.failure != null && prefix.isEmpty()
-            WorkspaceSearch(prefix, browser::filter, Modifier.fillMaxWidth().graphicsLayer { alpha = if (unavailable) .5f else 1f },
-                placeholder = "Name starts with…", enabled = listing != null && !unavailable)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                WorkspaceSearch(prefix, browser::filter, Modifier.weight(1f).graphicsLayer { alpha = if (unavailable) .5f else 1f },
+                    placeholder = "Name starts with…", enabled = listing != null && !unavailable)
+                SortFiles(browser)
+            }
         }
     }
 
@@ -84,6 +96,67 @@ import androidx.compose.ui.unit.dp
         }
         CalmActivityHairline(browser.loading && !pending, Modifier.align(Alignment.TopCenter))
     }
+}
+
+@Composable private fun FavoriteFolders(browser: RemoteBrowser) {
+    var open by remember { mutableStateOf(false) }
+    val saved = browser.visit.path in browser.favorites
+    Box {
+        ChromeButton(if (saved) ChromeIcon.FAVORITED else ChromeIcon.FAVORITE, "Favorite folders",
+            tint = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) { open = true }
+        ContextActionMenu(open, { open = false }, maxWidth = 320.dp) { FavoriteFolderActions(browser) { open = false } }
+    }
+}
+
+@Composable internal fun FavoriteFolderActions(browser: RemoteBrowser, close: () -> Unit) {
+    val path = browser.visit.path
+    val favorites = browser.favorites
+    val saved = path in favorites
+    MenuAction(if (saved) "Remove from favorites" else "Add to favorites",
+        if (saved) ChromeIcon.FAVORITED else ChromeIcon.FAVORITE, enabled = browser.canFavorite) {
+        close()
+        browser.toggleFavorite()
+    }
+    if (favorites.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 6.dp))
+    for (favorite in favorites) {
+        val crumbs = remember(favorite) { remoteCrumbs(favorite) }
+        MenuAction(crumbs.last().title, ChromeIcon.FOLDER, detail = crumbs.getOrNull(crumbs.lastIndex - 1)?.path,
+            selected = favorite == path) {
+            close()
+            if (favorite != path) browser.navigate(favorite)
+        }
+    }
+}
+
+@Composable private fun SortFiles(browser: RemoteBrowser) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ChromeButton(ChromeIcon.SORT, "Sort files",
+            tint = if (browser.sort == FileSort.NAME) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary) { open = true }
+        ContextActionMenu(open, { open = false }) { SortActions(browser) { open = false } }
+    }
+}
+
+@Composable internal fun SortActions(browser: RemoteBrowser, close: () -> Unit) {
+    for (sort in FileSort.entries) {
+        MenuAction(sort.label, if (sort.dated) ChromeIcon.CLOCK else ChromeIcon.SORT, selected = sort == browser.sort) {
+            close()
+            browser.sortBy(sort)
+        }
+    }
+}
+
+/** Time alone for today, with the date this year, and the date alone before that. Android adds a past year itself. */
+private fun modifiedLabel(context: Context, seconds: Long): String {
+    val time = seconds * 1000
+    val date = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+    val zone = ZoneId.systemDefault()
+    val flags = when {
+        DateUtils.isToday(time) -> DateUtils.FORMAT_SHOW_TIME
+        Instant.ofEpochSecond(seconds).atZone(zone).year == Year.now(zone).value -> date or DateUtils.FORMAT_SHOW_TIME
+        else -> date
+    }
+    return DateUtils.formatDateTime(context, time, flags)
 }
 
 @Composable private fun EmptyFolder(browser: RemoteBrowser, listing: RemoteListing) {
@@ -118,7 +191,7 @@ import androidx.compose.ui.unit.dp
 }
 
 @Composable private fun FolderPath(
-    path: String, listing: RemoteListing?, direction: Int, onNavigate: (String) -> Unit,
+    path: String, listing: RemoteListing?, direction: Int, modifier: Modifier, onNavigate: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val crumbs = remember(path) {
@@ -129,7 +202,7 @@ import androidx.compose.ui.unit.dp
         }
     }
     val scroll = key(path) { rememberScrollState() }
-    Row(Modifier.fillMaxWidth().then(paneIdentityMotion(path, direction))
+    Row(modifier.then(paneIdentityMotion(path, direction))
         .drawWithCache {
             val fade = 26.dp.toPx()
             val left = Brush.horizontalGradient(listOf(colors.surface, Color.Transparent), endX = fade)
@@ -194,13 +267,26 @@ import androidx.compose.ui.unit.dp
         }
     }
     val state = if (prefix.isEmpty()) unfiltered else key(prefix) { rememberLazyListState() }
+    // Rows are keyed by name, so a reordered list would otherwise follow the old first row.
+    val order = browser.sort to listing.dated
+    var shown by remember { mutableStateOf(order) }
+    SideEffect {
+        if (shown != order) {
+            shown = order
+            state.requestScrollToItem(0)
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp)) {
         if (listing.truncated) item {
             Text("Showing a partial list. Type more of the name to narrow it down.",
                 Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = SettingsType.detail, color = colors.onSurfaceVariant)
         }
+        if (browser.sort.dated && listing.undated) item {
+            Text("Couldn’t read modified dates. Sorted by name.",
+                Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = SettingsType.detail, color = colors.onSurfaceVariant)
+        }
         items(entries, key = { it.name }) { entry ->
-            RemoteFileRow(entry, browser.selecting, entry in browser.selected,
+            RemoteFileRow(entry, browser.sort.dated, browser.selecting, entry in browser.selected,
                 modifier = Modifier.animateItem(fadeInSpec = tween(FeedbackMillis),
                     placementSpec = tween(FeedbackMillis), fadeOutSpec = tween(DismissMillis)),
                 onOpen = { if (browser.listing === listing) onOpen(entry) },
@@ -231,7 +317,7 @@ import androidx.compose.ui.unit.dp
 }
 
 @Composable private fun RemoteFileRow(
-    entry: RemoteItem, selecting: Boolean, selected: Boolean, modifier: Modifier,
+    entry: RemoteItem, dated: Boolean, selecting: Boolean, selected: Boolean, modifier: Modifier,
     onOpen: () -> Unit, onToggle: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -265,7 +351,10 @@ import androidx.compose.ui.unit.dp
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(entry.name, style = if (entry.directory) SettingsType.paneTitle else SettingsType.row,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (entry.link) Text("Symbolic link", style = SettingsType.detail, color = colors.onSurfaceVariant)
+            val context = LocalContext.current
+            val modified = entry.modified?.takeIf { dated }?.let { remember(it) { modifiedLabel(context, it) } }
+            val detail = listOfNotNull(modified, if (entry.link) "Symbolic link" else null).joinToString(" · ")
+            if (detail.isNotEmpty()) Text(detail, style = SettingsType.detail, color = colors.onSurfaceVariant)
         }
         if (selecting || entry.directory) {
             Box(Modifier.size(24.dp).then(trailing), contentAlignment = Alignment.Center) {

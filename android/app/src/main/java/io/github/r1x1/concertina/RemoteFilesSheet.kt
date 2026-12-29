@@ -112,7 +112,8 @@ import androidx.compose.ui.unit.dp
             if (item.directory) browser.navigate(browser.target(item).path)
             else if (canOpen) {
                 val target = browser.target(item)
-                withNetwork { downloads.open(target) }
+                val gallery = browser.gallery(item)
+                withNetwork { downloads.open(target, gallery) }
             } else downloads.notice = "Finish the current transfer before opening a file."
         }, onDownload = ::download)
     }

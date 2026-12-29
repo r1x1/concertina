@@ -705,7 +705,7 @@ private enum class Page { WORKSPACE, PREFERENCES, APPEARANCE, FONT, KEYBOARD, CT
                                                 block.details.route, block.details.hostId)
                                             withUploadNetwork {
                                                 if (model.activeServer == server) {
-                                                    model.files = RemoteBrowser(pane)
+                                                    model.files = RemoteBrowser(pane, settings = model.filesSettings)
                                                     go(Page.FILES)
                                                 }
                                             }
